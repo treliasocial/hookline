@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -75,6 +75,7 @@
       <label id="stCustomWrap" hidden>Describe your style<input id="stCustom" placeholder="e.g. hand-drawn paper cutout look"></label>
       <div id="stSeed"></div>
       <label>Your angle (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid…"></textarea></label>
+      <div class="aihint" id="stAiHint" hidden><span>Gemini isn't set up in this browser yet, so ideas come from templates.</span><button type="button" class="btn sm pri" data-act="settings">Add free Gemini key</button></div>
       <label class="check" id="stClaudeWrap" hidden><input type="checkbox" id="stClaude" checked> <span id="stClaudeLabel">Write it with AI</span></label>
       <button class="btn pri" type="submit" id="stGo">Generate content pack</button>
     </form>
@@ -110,7 +111,8 @@
   <form class="in" method="dialog" id="setForm">
     <div class="hd"><h2>Settings</h2><button class="icon" value="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <label class="form"><span class="note">YouTube Data API key (saved on this device only)</span>
-      <div class="keyrow"><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"><button type="button" class="btn sm" id="showKey">Show</button></div>
+      <div class="keyrow"><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"><button type="button" class="btn sm" data-paste="setKey">Paste</button></div>
+      <button type="button" class="btn sm" id="showKey" style="justify-self:start">Show keys</button>
     </label>
     <div class="row" style="margin:0"><button type="button" class="btn sm" id="testKey">Test key</button><span id="testOut" class="note"></span></div>
     <div class="grid2">
@@ -120,11 +122,12 @@
         <select id="setLang"><option value="en">English</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="fr">French</option><option value="de">German</option><option value="hi">Hindi</option><option value="ja">Japanese</option></select></label>
     </div>
     <label class="form"><span class="note">Gemini API key: free AI for the Studio. Get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></span>
-      <input id="setGkey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+      <div class="keyrow"><input id="setGkey" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.… or AIza…"><button type="button" class="btn sm" data-paste="setGkey">Paste</button></div></label>
     <div class="row" style="margin:0"><button type="button" class="btn sm" id="testGkey">Test Gemini key</button><span id="testGOut" class="note"></span></div>
     <label class="form"><span class="note">Anthropic API key (optional, paid: uses Claude when no Gemini key is set)</span>
       <input id="setAkey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
     <label class="form"><span class="note">Claude model</span><input id="setModel" spellcheck="false"></label>
+    <p class="note" id="keyStatus" style="margin:0"></p>
     <p class="note" id="quotaNote" style="margin:0"></p>
     <div class="row" style="margin:0">
       <button type="button" class="btn sm" id="clearCache">Clear cached scans</button>
@@ -134,6 +137,6 @@
   </form>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

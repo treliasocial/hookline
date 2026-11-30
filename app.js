@@ -885,6 +885,7 @@ async function saveThumb(url) {
 function openSettings() {
   $('#setKey').value = cfg.key; $('#setAkey').value = cfg.akey; $('#setGkey').value = cfg.gkey; $('#testGOut').textContent = ''; $('#setModel').value = cfg.model;
   $('#setRegion').value = cfg.region; $('#setLang').value = cfg.lang; $('#testOut').textContent = '';
+  $('#keyStatus').textContent = `Saved in this browser: YouTube ${cfg.key ? '✓' : '✗ not set'} · Gemini ${cfg.gkey ? '✓' : '✗ not set'}. Each browser (Safari, Chrome, a home-screen app, the Claude app's browser) keeps its own keys.`;
   $('#quotaNote').textContent = `Used today: ${num(quota().u)} of 10,000 free units. A niche scan costs about 300, analyzing a video costs 2. Scans are cached for 6 hours.`;
   const d = $('#settings'); if (!d.open) d.showModal();
 }
@@ -950,7 +951,7 @@ document.addEventListener('click', async e => {
   else if (a === 'regen') { if (!t.disabled) generate(); }
 });
 function syncAiToggle() {
-  const p = aiProvider(); $('#stClaudeWrap').hidden = !p;
+  const p = aiProvider(); $('#stClaudeWrap').hidden = !p; $('#stAiHint').hidden = !!p;
   $('#stClaudeLabel').textContent = p === 'gemini' ? 'Write it with AI (Gemini, free)' : 'Write it with AI (Claude)';
 }
 $('#testGkey').addEventListener('click', async () => {
@@ -972,7 +973,11 @@ $('#anPaste').addEventListener('click', async () => {
   catch { $('#anUrl').focus(); toast('Long-press the box and tap Paste'); }
 });
 $('#openSettings').addEventListener('click', openSettings);
-$('#showKey').addEventListener('click', () => { const i = $('#setKey'); i.type = i.type === 'password' ? 'text' : 'password'; $('#showKey').textContent = i.type === 'password' ? 'Show' : 'Hide'; });
+$('#showKey').addEventListener('click', () => { const show = $('#setKey').type === 'password'; ['#setKey', '#setGkey', '#setAkey'].forEach(x => $(x).type = show ? 'text' : 'password'); $('#showKey').textContent = show ? 'Hide keys' : 'Show keys'; });
+$$('[data-paste]').forEach(b => b.addEventListener('click', async () => {
+  const i = $('#' + b.dataset.paste);
+  try { i.value = (await navigator.clipboard.readText()).trim(); toast('Pasted. Tap Save'); } catch { i.focus(); toast('Long-press the box and tap Paste'); }
+}));
 $('#testKey').addEventListener('click', async () => {
   const k = $('#setKey').value.trim(), o = $('#testOut'); o.textContent = 'Testing…';
   try { await yt('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, k); o.textContent = '✓ Key works'; o.style.color = 'var(--green)'; }
