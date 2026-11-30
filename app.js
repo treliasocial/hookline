@@ -1,0 +1,763 @@
+/* HookLine — YouTube niche research + content studio. Runs fully in the browser.
+   The YouTube API key is never stored in this file: it lives in this device's localStorage. */
+(() => {
+'use strict';
+
+/* ---------- basics ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('hl_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('hl_' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('hl_' + k); } catch {} }
+};
+const cfg = Object.assign({ key: '', akey: '', model: 'claude-sonnet-5-5', region: 'US', lang: 'en' }, LS.get('cfg', {}));
+const saveCfg = () => LS.set('cfg', cfg);
+
+const nf = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const num = n => (n == null || isNaN(n)) ? '–' : nf.format(n);
+const pct = n => (n * 100).toFixed(n < 0.1 ? 1 : 0) + '%';
+const fx = r => r >= 100 ? Math.round(r) + '×' : r >= 10 ? r.toFixed(0) + '×' : r.toFixed(1) + '×';
+const ago = h => h < 1 ? 'just now' : h < 24 ? Math.round(h) + 'h' : h < 336 ? Math.round(h / 24) + 'd' : h < 1460 ? Math.round(h / 168) + 'w' : h < 17520 ? Math.round(h / 730) + 'mo' : Math.round(h / 8760) + 'y';
+const clock = s => { s = Math.round(s); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const hr = (h, long) => { const a = h % 24; return (a % 12 || 12) + (long ? (a < 12 ? ' AM' : ' PM') : (a < 12 ? 'a' : 'p')); };
+const blk = (b, long) => hr(b * 3, long) + '–' + hr(b * 3 + 3, long);
+const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'your time zone'; } })();
+const med = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const tcase = s => s.split(' ').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+const camel = s => '#' + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const iso = t => new Date(t).toISOString();
+
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1900); }
+const CLIP = new Map();
+const clip = text => { const k = 'c' + CLIP.size; CLIP.set(k, text); return k; };
+async function copy(text, label = 'Copied') {
+  try { await navigator.clipboard.writeText(text); toast(label); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:-999px';
+    document.body.append(ta); ta.select(); try { document.execCommand('copy'); toast(label); } catch { toast('Copy failed'); } ta.remove();
+  }
+}
+
+/* ---------- quota ---------- */
+const ptDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+const quota = () => { const q = LS.get('quota', { d: '', u: 0 }); return q.d === ptDay() ? q : { d: ptDay(), u: 0 }; };
+function addQuota(n) { const q = quota(); q.u += n; LS.set('quota', q); renderQuota(); }
+function renderQuota() {
+  const u = quota().u, el = $('#quota');
+  el.innerHTML = '<i></i>' + esc(num(u)) + ' / 10k';
+  el.className = 'quota' + (u > 9000 ? ' bad' : u > 7000 ? ' warn' : '');
+}
+
+/* ---------- YouTube API ---------- */
+const COST = { search: 100, videos: 1, channels: 1 };
+async function yt(ep, params, key = cfg.key) {
+  if (!key) { openSettings(); throw new Error('Add your YouTube API key in Settings first.'); }
+  const u = new URL('https://www.googleapis.com/youtube/v3/' + ep);
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.searchParams.set(k, v);
+  u.searchParams.set('key', key);
+  let r, j = {};
+  try { r = await fetch(u); } catch { throw new Error('Network error. Check your connection.'); }
+  try { j = await r.json(); } catch {}
+  addQuota(COST[ep] || 1);
+  if (!r.ok) {
+    const reason = j.error?.errors?.[0]?.reason || '';
+    if (reason === 'quotaExceeded') throw new Error('Daily YouTube quota is used up. It resets at midnight Pacific time.');
+    if (/keyInvalid|API key not valid/i.test(reason + (j.error?.message || ''))) throw new Error('That YouTube API key was rejected. Check it in Settings.');
+    if (r.status === 403 && /referer|referrer/i.test(j.error?.message || '')) throw new Error('Your API key blocks this website. Add this site to the key\'s website restrictions in Google Cloud.');
+    throw new Error(j.error?.message || ('YouTube error ' + r.status));
+  }
+  return j;
+}
+const isoDur = s => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(s || ''); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; };
+
+async function details(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const j = await yt('videos', { part: 'snippet,statistics,contentDetails,player', id: ids.slice(i, i + 50).join(','), maxHeight: 400 });
+    out.push(...(j.items || []));
+  }
+  return out;
+}
+async function channelsInfo(ids) {
+  const map = {};
+  for (let i = 0; i < ids.length; i += 50) {
+    const j = await yt('channels', { part: 'snippet,statistics', id: ids.slice(i, i + 50).join(',') });
+    for (const c of j.items || []) map[c.id] = {
+      subs: c.statistics?.hiddenSubscriberCount ? null : +c.statistics?.subscriberCount || 0,
+      vids: +c.statistics?.videoCount || 0, title: c.snippet?.title || ''
+    };
+  }
+  return map;
+}
+function norm(v, ch, full) {
+  const s = v.snippet || {}, st = v.statistics || {}, d = isoDur(v.contentDetails?.duration);
+  const w = +v.player?.embedWidth || 0, h = +v.player?.embedHeight || 0;
+  const isShort = d > 0 && d <= 180 && (w > 0 ? h > w : d <= 60);
+  const ageH = Math.max(3, (Date.now() - new Date(s.publishedAt)) / 36e5);
+  const views = +st.viewCount || 0, likes = +st.likeCount || 0, comments = +st.commentCount || 0;
+  const t = s.thumbnails || {};
+  const subs = ch ? ch.subs : null;
+  return {
+    id: v.id, title: s.title || '', desc: full ? (s.description || '') : (s.description || '').slice(0, 400),
+    tags: (s.tags || []).slice(0, full ? 500 : 25), ch: s.channelTitle || '', chId: s.channelId || '', pub: s.publishedAt,
+    cat: s.categoryId, lang: s.defaultAudioLanguage || s.defaultLanguage || '',
+    thumb: (t.medium || t.high || t.default || {}).url || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+    dur: d, isShort, views, likes, comments, ageH, vph: views / ageH, subs,
+    ratio: subs ? views / Math.max(subs, 100) : null, eng: views ? (likes + comments) / views : 0,
+    live: s.liveBroadcastContent || 'none'
+  };
+}
+
+/* ---------- niche scan ---------- */
+const scanKey = (q, days) => q.toLowerCase().replace(/\s+/g, ' ').trim() + '|' + days + '|' + cfg.region + '|' + cfg.lang;
+function putCached(k, scan) {
+  const idx = LS.get('scanidx', []).filter(x => x !== k); idx.unshift(k);
+  while (idx.length > 6) LS.del('scan:' + idx.pop());
+  LS.set('scanidx', idx);
+  if (!LS.set('scan:' + k, scan)) { while (idx.length > 1) LS.del('scan:' + idx.pop()); LS.set('scanidx', idx); LS.set('scan:' + k, scan); }
+}
+async function fetchScan(q, days) {
+  const now = Date.now();
+  const base = { part: 'id', type: 'video', q, maxResults: 50, regionCode: cfg.region, relevanceLanguage: cfg.lang };
+  const res = await Promise.all([
+    yt('search', { ...base, order: 'viewCount', publishedAfter: iso(now - days * 864e5) }),
+    yt('search', { ...base, order: 'viewCount', publishedAfter: iso(now - days * 864e5), videoDuration: 'short' }),
+    yt('search', { ...base, order: 'relevance', publishedAfter: iso(now - 7 * 864e5) })
+  ]);
+  const ids = [...new Set(res.flatMap(r => (r.items || []).map(i => i.id?.videoId)).filter(Boolean))];
+  if (!ids.length) throw new Error('No videos found for “' + q + '” in that window. Try a broader niche or a longer window.');
+  const raw = (await details(ids)).filter(v => (v.snippet?.liveBroadcastContent || 'none') === 'none');
+  const chs = await channelsInfo([...new Set(raw.map(v => v.snippet.channelId))]);
+  return { q, days, region: cfg.region, at: Date.now(), videos: raw.map(v => norm(v, chs[v.snippet.channelId])) };
+}
+
+/* ---------- analysis ---------- */
+const STOP = new Set(('the a an and or of to in on for with is are was be this that it its you your me my we our at by from as how what why when who vs but not no so if all just get got can will do did does has have had he she they them his her their im dont ' +
+  'new video videos shorts short official full part ep episode 2023 2024 2025 2026 amp de la el y que en es un una los las more most best top one out up into about after before day days time like subscribe channel watch viral trending ' +
+  'fyp foryou foryoupage shortsfeed ytshorts youtubeshorts shortvideo reels shortsvideo trend tiktok using use used make made making gets free still even ever never always really much very first last every two three way thing things here there now then than been being would could should only').split(' '));
+const GENERIC = new Set(('animation animations animated animator video videos shorts short asmr gameplay gaming game games tutorial tutorials compilation edit edits story stories challenge content cartoon cartoons funny memes meme vlog vlogs ideas tips ' +
+  'kids kid children child toddler toddlers baby babies family friendly comedy fun satisfying cute epic hd 4k 3d 2d movie film music song songs learning educational nursery rhymes rhyme storytime moments clip clips scene scenes').split(' '));
+const tok = s => s.toLowerCase().replace(/'s\b/g, '').replace(/[#@]/g, ' ').replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(w => w.length > 1);
+
+const PATS = [
+  ['vs', /\bvs\.?\b|\bversus\b/i, '“X vs Y” matchup'],
+  ['q', /\?/, 'Question'],
+  ['first', /^(i|we)\b|\b(i|we) (made|built|tried|survived|became|spent|tested|turned|put|gave)\b/i, 'First person (I / We)'],
+  ['num', /\b\d+\b/, 'Number in title'],
+  ['ell', /\.\.\.|…/, 'Cliffhanger “…”'],
+  ['caps', /\b[A-Z]{3,}\b/, 'ALL-CAPS power word'],
+  ['pov', /\bpov\b/i, 'POV framing'],
+  ['emoji', /\p{Extended_Pictographic}/u, 'Emoji'],
+  ['ex', /!/, 'Exclamation'],
+  ['hash', /#\w/, 'Hashtag in title'],
+  ['paren', /[([]/, 'Brackets / parentheses']
+];
+function patterns(list) {
+  if (!list.length) return [];
+  const top = [...list].sort((a, b) => b.vph - a.vph).slice(0, Math.max(5, Math.ceil(list.length / 4)));
+  const share = (arr, re) => arr.filter(v => re.test(v.title)).length / arr.length;
+  return PATS.map(([k, re, label]) => { const t = share(top, re), a = share(list, re); return { k, label, top: t, lift: t / Math.max(a, 0.02) }; })
+    .filter(p => p.top >= 0.15).sort((a, b) => b.top * Math.min(b.lift, 2) - a.top * Math.min(a.lift, 2));
+}
+function keywords(list, q) {
+  const qw = new Set(tok(q)), score = new Map(), cnt = new Map();
+  for (const v of list) {
+    const w = Math.log10(10 + v.vph), seen = new Map();
+    const t = tok(v.title);
+    t.forEach((x, i) => {
+      if (!STOP.has(x) && !qw.has(x) && x.length > 2 && !/^\d+$/.test(x)) seen.set(x, 1);
+      const y = t[i + 1];
+      if (y && !STOP.has(x) && !STOP.has(y) && !(qw.has(x) && qw.has(y)) && !/^\d+$/.test(x) && !/^\d+$/.test(y)) seen.set(x + ' ' + y, 1.2);
+    });
+    for (const tg of v.tags.slice(0, 15)) {
+      const s = tg.toLowerCase().trim();
+      if (s && s.length < 32 && s.split(' ').length <= 3 && !STOP.has(s) && !qw.has(s) && s !== q.toLowerCase() && !seen.has(s)) seen.set(s, 0.5);
+    }
+    for (const [k, m] of seen) { score.set(k, (score.get(k) || 0) + w * m); cnt.set(k, (cnt.get(k) || 0) + 1); }
+  }
+  const sq = x => x.replace(/[^\p{L}\p{N}]/gu, ''), qs = sq(q.toLowerCase());
+  const sorted = [...score].filter(([k]) => cnt.get(k) >= 2 && sq(k) !== qs).sort((a, b) => b[1] - a[1]);
+  const out = [];
+  for (const [t, s] of sorted) {
+    if (out.some(r => (' ' + r.t + ' ').includes(' ' + t + ' '))) continue;
+    const sub = out.findIndex(r => (' ' + t + ' ').includes(' ' + r.t + ' '));
+    if (sub >= 0) { if (s >= out[sub].s * 0.6) out[sub] = { t, s, n: cnt.get(t) }; continue; }
+    out.push({ t, s, n: cnt.get(t) });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+function heat(list) {
+  const base = med(list.map(v => v.vph)) || 1;
+  const g = [...Array(7)].map(() => [...Array(8)].map(() => ({ n: 0, s: 0 })));
+  for (const v of list) { const d = new Date(v.pub); const c = g[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 3)]; c.n++; c.s += Math.min(v.vph / base, 8); }
+  const cells = [];
+  g.forEach((row, d) => row.forEach((c, b) => { if (c.n) { c.avg = c.s / c.n; c.conf = c.avg * c.n / (c.n + 1); cells.push({ d, b, ...c }); } }));
+  const max = Math.max(0.01, ...cells.map(c => c.conf));
+  let pool = cells.filter(c => c.n >= 2); if (pool.length < 3) pool = cells;
+  const best = [...pool].sort((a, b) => b.conf - a.conf).slice(0, 3);
+  const agg = key => { const r = []; for (const c of cells) { const i = key(c); r[i] = r[i] || { n: 0, s: 0 }; r[i].n += c.n; r[i].s += c.s; } return r; };
+  return { g, max, best, n: list.length, days: agg(c => c.d), blocks: agg(c => c.b) };
+}
+const AN = new WeakMap();
+function analyze(scan) {
+  if (AN.has(scan)) return AN.get(scan);
+  const V = scan.videos, F = {};
+  for (const f of ['all', 'short', 'long']) {
+    const list = f === 'all' ? V : V.filter(v => f === 'short' ? v.isShort : !v.isShort);
+    const mv = med(list.map(v => v.views)) || 1, mvph = med(list.map(v => v.vph)) || 1;
+    const recent = list.filter(v => v.ageH <= 168);
+    const trend = [...(recent.length >= 6 ? recent : list)].sort((a, b) => b.vph - a.vph).slice(0, 20);
+    const scored = list.map(v => ({ v, out: v.views / mv, score: Math.log10(v.views + 10) * Math.sqrt(Math.min(v.ratio ?? v.views / mv, 200)) * Math.pow(v.vph / mvph, 0.35) }));
+    let bo = scored.filter(x => x.v.views >= mv * 0.8 && ((x.v.ratio != null && x.v.ratio >= 1.5) || x.out >= 3));
+    if (bo.length < 4) bo = scored;
+    bo = bo.sort((a, b) => b.score - a.score).slice(0, 15).map(x => x.v);
+    F[f] = { list, mv, mvph, trend, bo, heat: heat(list), pats: patterns(list) };
+  }
+  const a = { F, kw: keywords(V, scan.q) };
+  AN.set(scan, a);
+  return a;
+}
+
+/* ---------- niche view ---------- */
+let SCAN = null;
+const NS = Object.assign({ sub: 'trend', f: 'all' }, LS.get('ns', {}));
+const recentQ = () => LS.get('recentQ', []);
+function addRecent(q) { LS.set('recentQ', [q, ...recentQ().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8)); renderRecent(); }
+function renderRecent() {
+  const r = recentQ();
+  $('#recent').innerHTML = r.map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+}
+async function runScan(q, { force = false } = {}) {
+  q = (q || '').trim(); if (!q) return null;
+  $('#nicheQ').value = q;
+  const days = +$('#days').value || 30, k = scanKey(q, days);
+  const c = !force && LS.get('scan:' + k, null);
+  if (c && Date.now() - c.at < 6 * 36e5) { SCAN = c; addRecent(q); renderNiche(); return SCAN; }
+  $('#nicheOut').innerHTML = `<p class="status"><span class="spin"></span> Scanning “${esc(q)}”: pulling up to 150 recent videos (about 300 quota units)…</p>`;
+  try { SCAN = await fetchScan(q, days); putCached(k, SCAN); addRecent(q); renderNiche(); return SCAN; }
+  catch (e) { $('#nicheOut').innerHTML = `<div class="err">${esc(e.message)}</div>`; throw e; }
+}
+function card(v, i) {
+  return `<article class="vc"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'SHORT' : 'LONG'}</span>${i != null ? `<span class="rank">#${i + 1}</span>` : ''}<span class="d">${clock(v.dur)}</span></div>
+  <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? ' · ' + esc(num(v.subs)) + ' subs' : ''} · ${ago(v.ageH)} ago</div>
+  <div class="stats"><span><b>${esc(num(v.views))}</b> views</span><span><b>${esc(num(v.vph))}</b>/hr</span>${v.ratio != null ? `<span class="x"><b class="x">${fx(v.ratio)}</b> subs</span>` : ''}</div>
+  <div class="acts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">Use in Studio</button></div></div></article>`;
+}
+const HC = [[26, 31, 42], [107, 42, 58], [255, 90, 78], [255, 209, 102]];
+function heatColor(t) {
+  t = Math.max(0, Math.min(1, t)) * (HC.length - 1); const i = Math.min(HC.length - 2, Math.floor(t)), f = t - i;
+  const c = HC[i].map((x, k) => Math.round(x + (HC[i + 1][k] - x) * f)); return `rgb(${c})`;
+}
+function nextSlot(d, b) {
+  const now = new Date(), t = new Date(now);
+  t.setHours(b * 3, 0, 0, 0); t.setDate(now.getDate() + (d - (now.getDay() + 6) % 7 + 7) % 7);
+  if (t <= now) t.setDate(t.getDate() + 7);
+  return t;
+}
+const fmtWhen = t => t.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+function slotsHTML(best) {
+  if (!best.length) return '<p class="note">Not enough videos to rank posting times.</p>';
+  return '<div class="slots">' + best.map((c, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${DAYS[c.d]} ${blk(c.b, true)}</b><span>${c.n} video${c.n > 1 ? 's' : ''} · ${c.avg.toFixed(1)}× median speed · next: ${esc(fmtWhen(nextSlot(c.d, c.b)))}</span></div></div>`).join('') + '</div>';
+}
+function heatHTML(H) {
+  const bestSet = new Set(H.best.map(c => c.d + '-' + c.b));
+  let h = '<div class="heat"><span></span>' + [...Array(8)].map((_, b) => `<span class="h">${hr(b * 3)}</span>`).join('');
+  H.g.forEach((row, d) => {
+    h += `<span class="dlab">${DAYS[d]}</span>`;
+    row.forEach((c, b) => {
+      h += c.n ? `<button class="cell${bestSet.has(d + '-' + b) ? ' best' : ''}" data-act="cell" data-d="${d}" data-b="${b}" data-n="${c.n}" data-a="${c.avg.toFixed(1)}" style="background:${heatColor(c.conf / H.max)}" aria-label="${DAYS[d]} ${blk(b, true)}: ${c.n} videos"></button>`
+        : '<span class="cell"></span>';
+    });
+  });
+  return h + '</div>';
+}
+function barsHTML(arr, labels) {
+  const rows = labels.map((l, i) => { const a = arr[i]; return a ? { l, avg: a.s / a.n, conf: (a.s / a.n) * a.n / (a.n + 1), n: a.n } : { l, avg: 0, conf: 0, n: 0 }; });
+  const m = Math.max(0.01, ...rows.map(r => r.conf));
+  return '<div class="bars">' + rows.map(r => `<div class="br"><span>${r.l}</span><i style="width:${Math.max(2, r.conf / m * 100).toFixed(0)}%;opacity:${r.n ? 1 : .25}"></i><span>${r.n ? r.avg.toFixed(1) + '×' : '–'}</span></div>`).join('') + '</div>';
+}
+function emptyNiche() {
+  const ex = ['stickman animation', 'minecraft animation', 'satisfying asmr', 'roblox funny moments', 'ai short film'];
+  const grid = [...Array(28)].map((_, i) => { const x = (i % 7) * 34 + 30, y = Math.floor(i / 7) * 26 + 22, t = [0.1, .3, .15, .8, .5, .2, .95, .4, .25, .6, .1, .7, .35, .2, .5, .9, .3, .15, .6, .25, .45, .2, .65, .1, .4, .85, .3, .55][i];
+    return `<rect x="${x}" y="${y}" width="28" height="20" rx="4" fill="${heatColor(t)}"/>`; }).join('');
+  return `<div class="empty"><svg viewBox="0 0 300 150" aria-hidden="true">${grid}<path d="M268 8v70a14 14 0 0 1-28 0v-8" fill="none" stroke="#eef1f7" stroke-width="5" stroke-linecap="round"/><circle cx="268" cy="8" r="5" fill="#ff5a4e"/></svg>
+  <h2>Find what's working in any niche</h2><p>Scan a niche to see trending videos, breakout Shorts and longform, and the best times to post.</p>
+  ${cfg.key ? '' : '<p><button class="btn pri" data-act="settings">Add your YouTube API key</button></p>'}
+  <div class="chips" style="justify-content:center">${ex.map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+}
+function renderNiche() {
+  const o = $('#nicheOut');
+  if (!SCAN) { o.innerHTML = emptyNiche(); return; }
+  LS.set('ns', NS);
+  const A = analyze(SCAN), F = A.F[NS.f], all = A.F.all;
+  const ns = A.F.short.list.length, nl = A.F.long.list.length;
+  const top20 = [...all.list].sort((a, b) => b.vph - a.vph).slice(0, 20);
+  const shortShare = top20.length ? top20.filter(v => v.isShort).length / top20.length : 0;
+  const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
+  const b0 = F.heat.best[0];
+  let h = `<div class="status"><span>“${esc(SCAN.q)}” · last ${SCAN.days} days · ${esc(SCAN.region)} · scanned ${ago((Date.now() - SCAN.at) / 36e5)}${Date.now() - SCAN.at < 36e5 ? '' : ' ago'}</span>
+    <span class="btns"><button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm pri" data-act="to-studio">Open in Studio</button></span></div>
+  <div class="kpis">
+    <div class="kpi"><b>${all.list.length} videos</b><span>${ns} Shorts · ${nl} long</span></div>
+    <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' (Shorts)' : ' (long)'}</span></div>
+    <div class="kpi"><b>${fast ? esc(num(fast.vph)) + '/hr' : '–'}</b><span>fastest video</span></div>
+    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>${Math.round(shortShare * 100)}% of top 20 are Shorts</span></div>
+  </div>
+  <div class="row"><div class="seg">${[['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Post times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="seg">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button data-act="fmt" data-f="${k}" class="${NS.f === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+  if (NS.sub === 'trend') {
+    h += `<p class="note">Fastest-growing videos (views per hour) from the last 7 days.</p><div class="list">${F.trend.map((v, i) => card(v, i)).join('') || '<p class="note">No videos in this format.</p>'}</div>`;
+  } else if (NS.sub === 'bo') {
+    const sec = (f, label) => `<h3 style="margin-top:14px">${label}</h3><div class="list">${A.F[f].bo.slice(0, NS.f === 'all' ? 8 : 15).map((v, i) => card(v, i)).join('') || '<p class="note">None found in this scan.</p>'}</div>`;
+    h += `<p class="note">Videos that beat their channel's size: “× subs” = views ÷ channel subscribers. Ranked by views, that multiple and speed.</p>`;
+    h += NS.f === 'all' ? sec('short', 'Breakout Shorts') + sec('long', 'Breakout longform') : sec(NS.f, NS.f === 'short' ? 'Breakout Shorts' : 'Breakout longform');
+  } else if (NS.sub === 'times') {
+    h += `<div class="panel"><h3>When the best ${NS.f === 'short' ? 'Shorts' : NS.f === 'long' ? 'longform videos' : 'videos'} were posted</h3>
+      <p class="note" style="margin-top:0">Brighter = videos posted then grew faster than the niche median. Gold boxes are the top 3. Times are in your time zone (${esc(TZ)}); ${F.heat.n} videos.</p>
+      ${heatHTML(F.heat)}<div class="legend"><span>slower</span><span class="bar"></span><span>faster</span></div><div class="cellinfo" id="cellinfo">Tap a square for details.</div>
+      <h3 style="margin-top:12px">Best slots to post</h3>${slotsHTML(F.heat.best)}</div>
+      <div class="two"><div class="panel"><h3>By day</h3>${barsHTML(F.heat.days, DAYS)}</div><div class="panel"><h3>By time of day</h3>${barsHTML(F.heat.blocks, [...Array(8)].map((_, b) => hr(b * 3)))}</div></div>`;
+  } else {
+    h += `<div class="two"><div class="panel"><h3>Hot topics in this niche</h3><p class="note" style="margin-top:0">Words and tags that show up in fast-growing videos. Tap one to narrow your search.</p>
+      <div class="kw">${A.kw.map((k, i) => `<button class="chip${i < 5 ? ' hot' : ''}" data-act="kw" data-k="${esc(k.t)}">${esc(k.t)} <small>${k.n}</small></button>`).join('') || '<p class="note">Not enough repeat keywords.</p>'}</div></div>
+      <div class="panel"><h3>Title patterns that win${NS.f === 'all' ? '' : NS.f === 'short' ? ' (Shorts)' : ' (longform)'}</h3><p class="note" style="margin-top:0">Share of the top quarter of videos using each pattern.</p>
+      ${F.pats.map(p => `<div class="pat"><div>${esc(p.label)}<small>${p.lift >= 1.15 ? fx(p.lift) + ' more common than average' : 'common across the niche'}</small></div><span>${Math.round(p.top * 100)}%</span></div>`).join('') || '<p class="note">No clear pattern.</p>'}</div></div>`;
+  }
+  o.innerHTML = h;
+}
+
+/* ---------- studio ---------- */
+const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '' }, LS.get('st', {}));
+ST.seed = LS.get('seed', null); ST.packs = LS.get('packs', []); ST.view = 0;
+function saveST() { LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: $('#stNiche').value, custom: $('#stCustom').value }); }
+function setSeed(v) {
+  ST.seed = v ? { id: v.id, title: v.title, ch: v.ch, thumb: v.thumb, tags: (v.tags || []).slice(0, 30), views: v.views, ratio: v.ratio, isShort: v.isShort, desc: (v.desc || '').slice(0, 600) } : null;
+  LS.set('seed', ST.seed); renderSeed();
+}
+function renderSeed() {
+  const s = ST.seed;
+  $('#stSeed').innerHTML = s ? `<div class="seed"><img src="${esc(s.thumb)}" alt=""><div><span>Inspired by</span><b>${esc(s.title)}</b><span>${esc(s.ch)} · ${esc(num(s.views))} views</span></div><button type="button" class="icon" data-act="clear-seed" aria-label="Remove inspiration video"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`
+    : '<p class="note" style="margin:0">Tip: tap “Use in Studio” on any breakout video to base the idea on it.</p>';
+}
+function deriveNiche(v) {
+  const chName = (v.ch || '').toLowerCase(), tt = new Set(tok(v.title));
+  const hashes = ((v.title + ' ' + (v.desc || '')).match(/#[\p{L}\p{N}_]+/gu) || []).map(h => h.slice(1).toLowerCase());
+  const cands = [...(v.tags || []).map(t => t.toLowerCase().trim()), ...hashes]
+    .filter(t => t && t.length <= 30 && t.split(' ').length <= 3 && !/^shorts?$|^viral$|^fyp$|^trending$/.test(t) && !(chName && (chName.includes(t) || t.includes(chName))));
+  let best = null, bs = -1;
+  cands.forEach((t, i) => { const w = t.split(' '); const s = w.filter(x => tt.has(x)).length * 2 + (w.length === 2 ? 1 : 0) + Math.max(0, (10 - i) / 10); if (s > bs) { bs = s; best = t; } });
+  if (best) return best;
+  const words = tok(v.title).filter(w => !STOP.has(w) && !/^\d+$/.test(w));
+  return words.slice(0, 2).join(' ') || 'animation';
+}
+const subjectOf = n => { const w = tok(n).filter(x => !STOP.has(x) && x !== 'vs'); const k = w.filter(x => !GENERIC.has(x)); return tcase((k.length ? k : w.slice(0, 1)).join(' ') || 'Hero'); };
+function seedTerms(seed, niche) {
+  const nw = new Set(tok(niche)), t = tok(seed.title.replace(/#[\p{L}\p{N}_]+/gu, ' ')).filter(w => !STOP.has(w));
+  const out = [];
+  t.forEach((x, i) => { const y = t[i + 1]; if (y && !nw.has(x) && !nw.has(y)) out.push(x + ' ' + y); });
+  t.forEach(x => { if (!nw.has(x) && x.length > 3 && !/^\d+$/.test(x)) out.push(x); });
+  return out;
+}
+function context(scan, fmt, niche) {
+  const A = scan ? analyze(scan) : null, FA = A ? A.F[fmt] : null;
+  const seed = ST.seed, subject = subjectOf(niche);
+  const sw = new Set(tok(subject));
+  const kws = A ? A.kw.map(k => k.t) : [];
+  const nw = new Set(tok(niche)), chw = new Set(seed ? tok(seed.ch) : []);
+  const seedTags = seed ? (seed.tags || []).map(g => g.toLowerCase()) : [];
+  const cands = [...(seed ? seedTerms(seed, niche) : []), ...kws, ...seedTags];
+  const hot = [], squash = x => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  for (const c of cands) {
+    const w = tok(c);
+    if (!w.length || w.length > 3 || w.some(x => sw.has(x) || nw.has(x) || chw.has(x) || GENERIC.has(x)) || w.every(x => STOP.has(x)) || w.some(x => /^\d+$/.test(x))) continue;
+    if (!hot.some(h => squash(h) === squash(c) || squash(h).includes(squash(c)) || squash(c).includes(squash(h)))) hot.push(tcase(w.join(' ')));
+    if (hot.length >= 5) break;
+  }
+  const slots = FA && FA.heat.best.length ? FA.heat.best : A ? A.F.all.heat.best : [];
+  return {
+    niche, fmt, seed, subject, hot, kws, pats: FA ? FA.pats : (seed ? patterns([{ ...seed, vph: 1 }]) : []),
+    bo: FA ? FA.bo.slice(0, 5) : [], mv: FA ? FA.mv : 0, slots, n: FA ? FA.list.length : 0, scanAt: scan ? scan.at : null,
+    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, notes: $('#stNotes').value.trim()
+  };
+}
+
+const ARCH = {
+  vs: { name: (S, T) => `${S} vs ${T}`, log: (S, T) => `${S} goes head-to-head with ${T}. Every round raises the stakes until someone finds a way to cheat.`, hook: (S, T) => `Open mid-fight: ${S} and ${T} lock eyes, freeze-frame with huge “${S.toUpperCase()} VS ${T.toUpperCase()}” text.`, thumb: (S, T) => `${S} VS ${T}` },
+  q: { name: (S, T) => `Can ${S} Beat ${T}?`, log: (S, T) => `${S} tries to beat ${T}. Each attempt fails in a bigger, funnier way until one ridiculous idea works.`, hook: (S, T) => `First frame asks the question on screen: “CAN ${S.toUpperCase()} BEAT ${T.toUpperCase()}?” as ${T} towers over ${S}.`, thumb: () => `CAN HE WIN?!` },
+  first: { name: (S, T) => `I Made ${S} Fight ${T}`, log: (S, T) => `The creator drops ${S} into a world full of ${T} and keeps changing the rules mid-fight.`, hook: (S, T) => `A hand (or cursor) drops ${S} straight into ${T} in the first second.`, thumb: (S, T) => `${S} IN ${T}?!` },
+  num: { name: (S, T) => `${S} Survives 100 Levels of ${T}`, log: (S, T) => `${S} has to clear 100 levels of ${T}, each harder than the last, with a counter racing up on screen.`, hook: (S, T) => `Start on level 99 with ${S} barely hanging on, then cut to “LEVEL 1”.`, thumb: () => `LEVEL 100?!` },
+  cliff: { name: (S, T) => `${S} Has ONE Shot Left…`, log: (S, T) => `${S} is one mistake away from losing to ${T}. Every try gets closer, and the last one ends on a cliffhanger.`, hook: (S, T) => `First frame: ${S} at the edge with a blinking “1 LIFE LEFT” counter while ${T} closes in.`, thumb: () => `ONE SHOT LEFT…` },
+  pov: { name: (S, T) => `pov: you're ${S.toLowerCase()} and ${T.toLowerCase()} just showed up`, log: (S, T) => `First-person story: the viewer is ${S}, and ${T} turns an ordinary moment into chaos.`, hook: (S, T) => `Camera is the viewer's eyes; ${T} bursts into frame in the first second.`, thumb: (S, T) => `POV: ${T}` },
+  help: { name: (S, T) => `Help ${S} Escape ${T}!`, log: (S, T) => `${S} talks straight to the viewer and asks for help getting out of ${T}. The viewer's “help” changes what happens next.`, hook: (S, T) => `${S} looks into the camera and points: “Quick, I need your help!” as ${T} rumbles behind.`, thumb: () => `HELP HIM!` }
+};
+const PAT2ARCH = { vs: 'vs', q: 'q', first: 'first', num: 'num', ell: 'cliff', pov: 'pov', caps: 'help', ex: 'help', emoji: 'cliff' };
+const TITLE_T = {
+  vs: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}… Who Wins?`],
+  q: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Survive ${T}?`],
+  first: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Put ${S} Inside ${T}`],
+  num: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `${S} vs 100 Rounds of ${T}`],
+  cliff: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `${T} Wasn't Ready for This…`],
+  pov: [(S, T) => `pov: ${S.toLowerCase()} meets ${T.toLowerCase()}`],
+  help: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `${S} NEEDS Your Help…`]
+};
+function formula(c) {
+  const S = c.subject || 'Hero', T = c.hot[0] || 'the Giant Boss', T2 = c.hot[1] || T;
+  const pk = c.pats.map(p => p.k);
+  const archKey = pk.map(k => PAT2ARCH[k]).find(Boolean) || (c.fmt === 'short' ? 'vs' : 'num');
+  const A = ARCH[archKey];
+  const order = [archKey, ...pk.map(k => PAT2ARCH[k]).filter(Boolean), 'vs', 'q', 'cliff', 'first', 'num'];
+  const titles = [];
+  for (const k of order) for (const f of TITLE_T[k] || []) {
+    const t = f(S, titles.length % 2 ? T2 : T);
+    if (!titles.includes(t)) titles.push(t);
+    if (titles.length >= 5) break;
+  }
+  const useEmoji = c.pats.some(p => p.k === 'emoji' && p.top >= 0.3), useHash = c.fmt === 'short' && c.pats.some(p => p.k === 'hash' && p.top >= 0.3);
+  const titlesF = titles.slice(0, 5).map((t, i) => (useEmoji && i < 2 ? t + ' 😱' : t) + (useHash ? ' #shorts' : ''));
+  const beats = c.fmt === 'short' ? [
+    `0–2s · Hook: ${A.hook(S, T)}`,
+    `2–8s · Setup: show who ${S} is and what's at stake in one line of on-screen text.`,
+    `8–20s · Escalation: three attempts against ${T}, each bigger and faster than the last.`,
+    `20–30s · Twist: ${T} does something nobody expects${T2 !== T ? `, or ${T2} crashes in` : ''}.`,
+    `30–35s · Payoff or cliffhanger that cuts back to the first frame so the Short loops.`
+  ] : [
+    `0:00–0:30 · Cold open: ${A.hook(S, T)} Then “how did we get here?”`,
+    `0:30–2:00 · Setup: the rules, the stakes and who ${S} is up against.`,
+    `2:00–5:00 · Escalation: three rounds against ${T}, each harder, each ending on a small win or loss.`,
+    `5:00–7:00 · Midpoint twist: ${T2 !== T ? T2 + ' changes everything' : 'the rules flip and ' + S + ' has to adapt'}.`,
+    `7:00–9:00 · Climax: the all-out final round, biggest visuals of the video.`,
+    `Final 20s · Quick wrap and an end screen pointing to the next episode.`
+  ];
+  const tags = [];
+  const addTag = t => { t = t.toLowerCase().trim(); if (t && !tags.includes(t) && tags.join(',').length + t.length < 470) tags.push(t); };
+  [c.niche, S, `${S} vs ${T}`, T, T2, ...c.kws.slice(0, 10), ...(c.seed?.tags || []).slice(0, 8), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
+  const hashtags = [...new Set([camel(S), camel(c.hot[0] || c.niche), c.fmt === 'short' ? '#shorts' : camel(c.niche)])].slice(0, 3);
+  const chapters = ['Cold open', 'The setup', 'Round 1', 'Round 2', 'Round 3', 'The twist', 'Final showdown'];
+  const times = ['0:00', '0:30', '2:00', '3:00', '4:00', '5:00', '7:00'];
+  const description = c.fmt === 'short'
+    ? `${S} takes on ${T}, and it doesn't go how you think.\nWho should win? Comment below 👇\n\n${hashtags.join(' ')}`
+    : `${A.log(S, T)}\n\n${chapters.map((x, i) => times[i] + ' ' + x).join('\n')}\n\nSubscribe for more ${c.niche}.\n\n${hashtags.join(' ')}`;
+  return { idea: { name: A.name(S, T), logline: A.log(S, T), hook: A.hook(S, T), beats }, titles: titlesF, description, tags, hashtags, thumbText: A.thumb(S, T).toUpperCase() };
+}
+
+const STYLE = {
+  stickman: '2D stick-figure animation in the classic flash stick-fight tradition: bold, color-coded stick figures, snappy anticipation and overshoot, impact and smear frames, camera shake, punchy on-screen text.',
+  '3d': 'Stylized 3D animation: appealing chunky characters, soft cinematic lighting, expressive squash and stretch, dynamic camera moves.',
+  aivideo: 'Cinematic AI-generated video: consistent characters across every shot, dramatic lighting, natural camera motion.',
+  voxel: 'Blocky voxel-world animation with original block characters and textures (no Minecraft assets), chunky physics and satisfying block breaks.',
+  asmr: 'Satisfying ASMR visuals: macro close-ups, slow deliberate motion, crisp layered foley, no talking, one clear reveal moment.',
+  faceless: 'Faceless narrated video: confident voiceover, motion graphics, kinetic text and B-roll, a cut every 2–4 seconds.'
+};
+const FMT_SPEC = { short: 'YouTube Short, vertical 9:16 (1080×1920), 30–45 seconds, loops cleanly back to the first frame', long: 'long-form YouTube video, 16:9 (1920×1080), 8–10 minutes' };
+function buildPrompt(p, c) {
+  const style = c.style === 'custom' ? (c.custom || 'Custom style') : STYLE[c.style];
+  const research = [];
+  if (c.bo.length) research.push('Breakout videos right now:\n' + c.bo.slice(0, 3).map(v => `- “${v.title}” (${num(v.views)} views${v.ratio != null ? ', ' + fx(v.ratio) + ' the channel\'s subscribers' : ''}, ${ago(v.ageH)} old)`).join('\n'));
+  if (c.pats.length) research.push('Title patterns used by the top videos: ' + c.pats.slice(0, 4).map(x => `${x.label} (${Math.round(x.top * 100)}%)`).join(', ') + '.');
+  if (c.kws.length) research.push('Hot topics: ' + c.kws.slice(0, 10).join(', ') + '.');
+  if (c.seed) research.push(`Inspiration video: “${c.seed.title}” by ${c.seed.ch}. Ride what made it work, but make something original.`);
+  const head = `Make a ${FMT_SPEC[c.fmt]} in the “${c.niche}” niche.\n\nSTYLE: ${style}\n\nCONCEPT: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLE: ${p.titles[0] || ''}\nTHUMBNAIL / COVER TEXT: ${p.thumbText}${c.notes ? `\n\nCREATOR NOTES: ${c.notes}` : ''}${research.length ? `\n\nWHAT'S WORKING IN THIS NICHE (live YouTube data, ${new Date(c.scanAt || Date.now()).toLocaleDateString()}):\n${research.join('\n')}` : ''}`;
+  if (c.tool === 'video') {
+    const look = `${style} ${c.fmt === 'short' ? 'Vertical 9:16.' : 'Widescreen 16:9.'}`;
+    const shots = p.idea.beats.map((b, i) => `SHOT ${i + 1} — ${look} ${p.idea.name}. ${b.replace(/^[^·]*·\s*/, '')} Keep ${c.subject}'s look identical to the other shots. Natural sound effects, no text artifacts.`.slice(0, 900));
+    return `${head}\n\nSHOT PROMPTS (paste one per clip, each under 900 characters):\n\n${shots.join('\n\n')}`;
+  }
+  const build = c.tool === 'other'
+    ? `DELIVERABLES:\n1. A shot list with timings that follows the beats.\n2. The finished ${c.fmt === 'short' ? 'vertical' : 'widescreen'} video with music and sound effects.\n3. A cover frame with the thumbnail text.`
+    : `WHAT TO BUILD:\n1. If you can make the hook stronger, improve it first, then lock a shot list with timings.\n2. Build the full animation at the format above, 30 fps${c.style === 'stickman' && c.tool === 'claude' ? ' (use your stickman animation skill if you have one)' : ''}.\n3. Add sound: a music bed plus a sound effect on every hit, whoosh and reveal.\n4. Export the final MP4 and a ${c.fmt === 'short' ? '9:16 cover' : '16:9 thumbnail'} with the text “${p.thumbText}”.\nUse only original characters, music and assets you're allowed to use.`;
+  return head + '\n\n' + build;
+}
+
+async function claudePacks(ctxs) {
+  const research = ctxs.map(c => ({
+    format: c.fmt, niche: c.niche, videosAnalyzed: c.n,
+    breakouts: c.bo.map(v => ({ title: v.title, views: v.views, timesChannelSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1) })),
+    winningTitlePatterns: c.pats.slice(0, 5).map(p => `${p.label}: ${Math.round(p.top * 100)}% of top videos`),
+    hotKeywords: c.kws.slice(0, 15),
+    inspirationVideo: c.seed ? { title: c.seed.title, channel: c.seed.ch, views: c.seed.views, tags: c.seed.tags.slice(0, 12) } : null
+  }));
+  const c0 = ctxs[0];
+  const style = c0.style === 'custom' ? (c0.custom || 'custom') : STYLE[c0.style];
+  const prompt = `You are a YouTube strategist for an animation creator. Using the live research below, write one ORIGINAL video idea per format that rides what is working in the niche without copying any video. Use original characters only: no copyrighted characters or brands as the main characters.
+
+Visual style: ${style}
+Creator notes: ${c0.notes || 'none'}
+
+Research (live YouTube data):
+${JSON.stringify(research)}
+
+Rules:
+- titles: 5 options, under 70 characters, using the winning title patterns. Shorts titles may end with #shorts only if the top videos do.
+- description: concise. Shorts: 2–3 short lines then the hashtags. Longform: a 2-sentence summary, a chapter list (0:00 style), one subscribe line, then hashtags.
+- tags: 15–25 lowercase tags, total under 480 characters.
+- hashtags: exactly 3.
+- thumbText: 2–5 punchy words.
+- beats: 5–6 beats with timings (seconds for Shorts, minutes for longform), the first beat is the hook.
+
+Return ONLY JSON, no prose:
+{"packs":[{"format":"short|long","idea":{"name":"","logline":"","hook":"","beats":[""]},"titles":[""],"description":"","tags":[""],"hashtags":[""],"thumbText":""}]}`;
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': cfg.akey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 4000, messages: [{ role: 'user', content: prompt }] })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || 'Claude error ' + r.status);
+  const text = (j.content || []).map(b => b.text || '').join('');
+  const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Claude returned no JSON');
+  const data = JSON.parse(m[0]);
+  const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
+  return (data.packs || []).map(p => ({
+    format: s(p.format), idea: { name: s(p.idea?.name), logline: s(p.idea?.logline), hook: s(p.idea?.hook), beats: a(p.idea?.beats) },
+    titles: a(p.titles).slice(0, 6), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText)
+  }));
+}
+
+async function generate() {
+  saveST();
+  const out = $('#studioOut');
+  let niche = $('#stNiche').value.trim();
+  if (!niche && ST.seed) { niche = deriveNiche(ST.seed); $('#stNiche').value = niche; }
+  if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
+  const btn = $('#stGo'); btn.disabled = true;
+  out.innerHTML = `<p class="status"><span class="spin"></span> Reading the “${esc(niche)}” niche…</p>`;
+  let scan = null, warn = '';
+  try {
+    if (SCAN && SCAN.q.toLowerCase() === niche.toLowerCase() && Date.now() - SCAN.at < 6 * 36e5) scan = SCAN;
+    else scan = await runScan(niche);
+  } catch (e) { warn = 'Couldn\'t load niche data (' + e.message + '). The pack below is built from the inspiration video only, with no post times.'; }
+  const fmts = ST.fmt === 'both' ? ['short', 'long'] : [ST.fmt];
+  const ctxs = fmts.map(f => context(scan, f, niche));
+  let ai = null, mode = 'formula';
+  if (cfg.akey && $('#stClaude').checked) {
+    out.innerHTML = `<p class="status"><span class="spin"></span> Claude is writing your pack…</p>`;
+    try { ai = await claudePacks(ctxs); mode = 'claude'; } catch (e) { warn += (warn ? ' ' : '') + 'Claude couldn\'t write this one (' + e.message + '), so the formula engine was used.'; }
+  }
+  const at = Date.now();
+  ST.packs = ctxs.map(c => {
+    const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
+    const base = g && g.titles.length && g.idea.name ? g : formula(c);
+    const p = {
+      id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? 'claude' : 'formula',
+      seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
+      idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
+      times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
+      n: c.n, warn
+    };
+    p.prompt = buildPrompt(p, c);
+    return p;
+  });
+  ST.view = 0; LS.set('packs', ST.packs);
+  btn.disabled = false;
+  renderPacks();
+  out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const packText = p => `IDEA: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST TIMES (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+function packHTML(p, saved) {
+  const blk2 = (title, body, copyText, extra = '') => `<section class="blk"><header><h3>${title}</h3>${extra}${copyText != null ? `<button class="btn sm" data-act="copy" data-c="${clip(copyText)}">Copy</button>` : ''}</header>${body}</section>`;
+  const tagStr = p.tags.join(', ');
+  return `<div class="pack">
+    ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
+    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea · ${esc(p.niche)}</h3><span class="engine">${p.mode === 'claude' ? 'Written by <b>Claude</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
+      ${p.mode === 'claude' ? '' : '<p class="note" style="margin:0 0 6px">Formula titles fill proven templates with the niche\'s hot topics. For sharper ideas, paste the build prompt below into Claude, or add an Anthropic key in Settings.</p>'}
+      <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p><div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
+      <ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol></section>
+    ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
+    ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
+    ${blk2(`Tags · ${tagStr.length}/500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
+    <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, p.hashtags.join(' '))}
+    ${blk2('Thumbnail / cover text', `<h2 style="margin:0">${esc(p.thumbText)}</h2>`, p.thumbText)}</div>
+    ${blk2(`Best post times · ${esc(TZ)}`, p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>', null)}
+    ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
+    <div class="row"><button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
+  </div>`;
+}
+function renderPacks(saved) {
+  const o = $('#studioOut');
+  if (!ST.packs.length) { o.innerHTML = ''; return; }
+  const p = ST.packs[Math.min(ST.view, ST.packs.length - 1)];
+  o.innerHTML = (ST.packs.length > 1 ? `<div class="seg" style="margin-bottom:10px">${ST.packs.map((x, i) => `<button data-act="pack-tab" data-i="${i}" data-f="${x.fmt}" class="${i === ST.view ? 'on' : ''}">${x.fmt === 'short' ? 'Shorts pack' : 'Longform pack'}</button>`).join('')}</div>` : '') + packHTML(p, saved);
+}
+function syncStudioForm() {
+  $('#stNiche').value = ST.niche || '';
+  $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt));
+  $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
+  $('#stCustomWrap').hidden = ST.style !== 'custom';
+  $('#stClaudeWrap').hidden = !cfg.akey;
+  renderSeed();
+}
+
+/* ---------- saved ---------- */
+function renderSaved() {
+  const s = LS.get('saved', []);
+  $('#savedOut').innerHTML = s.length ? '<div class="list">' + s.map(p => `<article class="vc">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="th" style="display:grid;place-items:center;font:700 13px 'Space Grotesk';color:var(--mut);padding:6px;text-align:center">${esc(p.thumbText)}</div>`}
+    <div><h4>${esc(p.idea.name)}</h4><div class="by">${p.fmt === 'short' ? 'Short' : 'Longform'} · ${esc(p.niche)} · ${new Date(p.at).toLocaleDateString()}</div>
+    <div class="acts" style="margin-top:8px"><button class="btn sm" data-act="open-saved" data-id="${esc(p.id)}">Open</button><button class="btn sm" data-act="copy" data-c="${clip(packText(p))}">Copy</button><button class="btn sm" data-act="del-saved" data-id="${esc(p.id)}">Delete</button></div></div></article>`).join('') + '</div>'
+    : '<div class="empty"><h2>No saved packs yet</h2><p>Generate a pack in the Studio and tap “Save pack”.</p></div>';
+}
+
+/* ---------- analyzer ---------- */
+let AV = LS.get('anLast', null);
+const CATS = { 1: 'Film & Animation', 2: 'Autos & Vehicles', 10: 'Music', 15: 'Pets & Animals', 17: 'Sports', 19: 'Travel & Events', 20: 'Gaming', 22: 'People & Blogs', 23: 'Comedy', 24: 'Entertainment', 25: 'News & Politics', 26: 'Howto & Style', 27: 'Education', 28: 'Science & Tech', 29: 'Nonprofits' };
+function vidId(s) {
+  s = (s || '').trim(); if (/^[\w-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(/^https?:/i.test(s) ? s : 'https://' + s);
+    if (/youtu\.be$/i.test(u.hostname)) return u.pathname.slice(1, 12) || null;
+    const v = u.searchParams.get('v'); if (v) return v.slice(0, 11);
+    const m = u.pathname.match(/\/(shorts|embed|live|v)\/([\w-]{11})/); if (m) return m[2];
+  } catch {}
+  return null;
+}
+async function analyzeVideo(input) {
+  const id = vidId(input), o = $('#anOut');
+  if (!id) { o.innerHTML = '<div class="err">That doesn\'t look like a YouTube link.</div>'; return; }
+  $('#anUrl').value = 'https://youtu.be/' + id;
+  o.innerHTML = '<p class="status"><span class="spin"></span> Loading video…</p>';
+  try {
+    const j = await yt('videos', { part: 'snippet,statistics,contentDetails,player,status,topicDetails', id, maxHeight: 400 });
+    const raw = (j.items || [])[0]; if (!raw) throw new Error('Video not found. It may be private or deleted.');
+    const ch = (await channelsInfo([raw.snippet.channelId]))[raw.snippet.channelId];
+    const v = norm(raw, ch, true);
+    const th = raw.snippet.thumbnails || {};
+    v.thumbs = ['maxres', 'standard', 'high', 'medium'].filter(k => th[k]).map(k => ({ k, url: th[k].url, w: th[k].width, h: th[k].height }));
+    v.caption = raw.contentDetails?.caption === 'true'; v.def = (raw.contentDetails?.definition || '').toUpperCase();
+    v.kids = !!raw.status?.madeForKids; v.chVids = ch?.vids || 0;
+    v.topics = (raw.topicDetails?.topicCategories || []).map(u => decodeURIComponent(u.split('/').pop()).replace(/_/g, ' '));
+    AV = v; LS.set('anLast', v);
+    LS.set('anRecent', [{ id: v.id, title: v.title }, ...LS.get('anRecent', []).filter(x => x.id !== v.id)].slice(0, 8));
+    renderAnRecent(); renderAnalyzer();
+  } catch (e) { o.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+function renderAnRecent() {
+  $('#anRecent').innerHTML = LS.get('anRecent', []).map(x => `<button class="chip" data-act="an-recent" data-id="${esc(x.id)}">${esc(x.title.length > 34 ? x.title.slice(0, 33) + '…' : x.title)}</button>`).join('');
+}
+function renderAnalyzer() {
+  const v = AV, o = $('#anOut');
+  if (!v) { o.innerHTML = ''; return; }
+  const hashes = [...new Set((v.desc.match(/#[\p{L}\p{N}_]+/gu) || []))];
+  const pats = PATS.filter(([, re]) => re.test(v.title)).map(p => p[2]);
+  const best = v.thumbs?.[0]?.url || v.thumb;
+  const m = (val, lab) => `<div class="m"><b>${esc(val)}</b><span>${lab}</span></div>`;
+  o.innerHTML = `<div class="an2"><div>
+    <div class="player${v.isShort ? ' v' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v.id)}?playsinline=1&rel=0" title="${esc(v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <h2>${esc(v.title)}</h2><p class="note" style="margin:0 0 10px">${esc(v.ch)} · ${esc(num(v.subs))} subscribers · ${esc(num(v.chVids))} videos</p>
+    <div class="row"><button class="btn pri" data-act="an-gen">Generate idea from this video</button><button class="btn" data-act="an-scan">Scan this niche</button><a class="btn" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">Open on YouTube</a></div>
+    <div class="mgrid">${m(num(v.views), 'views')}${m(num(v.likes), 'likes')}${m(num(v.comments), 'comments')}${m(pct(v.eng), 'engagement')}${m(num(v.vph) + '/hr', 'views per hour')}${m(v.ratio != null ? fx(v.ratio) : '–', 'views ÷ subs')}${m(clock(v.dur), v.isShort ? 'Short' : 'long-form')}${m(ago(v.ageH), 'old')}${m(new Date(v.pub).toLocaleDateString([], { month: 'short', day: 'numeric' }), 'posted ' + new Date(v.pub).getFullYear() + ', ' + new Date(v.pub).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${m(CATS[v.cat] || '–', 'category')}${m((v.def || '–') + (v.caption ? ' · CC' : ''), 'quality')}${m(v.kids ? 'Yes' : 'No', 'made for kids')}</div>
+    ${v.topics.length ? `<p class="note">Topics: ${esc(v.topics.join(', '))}</p>` : ''}
+  </div><div class="pack">
+    <section class="blk"><header><h3>Title · ${[...v.title].length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.title)}">Copy</button></header><b>${esc(v.title)}</b>${pats.length ? `<div class="tags" style="margin-top:8px">${pats.map(p => `<span class="tag">${esc(p)}</span>`).join('')}</div>` : ''}</section>
+    <section class="blk"><header><h3>Description · ${v.desc.length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.desc)}">Copy</button></header><pre class="txt">${esc(v.desc) || '<span class="note">No description.</span>'}</pre></section>
+    <section class="blk"><header><h3>Tags · ${v.tags.length} · ${v.tags.join(', ').length}/500</h3>${v.tags.length ? `<button class="btn sm" data-act="copy" data-c="${clip(v.tags.join(', '))}">Copy</button>` : ''}</header>${v.tags.length ? `<div class="tags">${v.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '<p class="note" style="margin:0">This video has no public tags.</p>'}</section>
+    ${hashes.length ? `<section class="blk"><header><h3>Hashtags</h3><button class="btn sm" data-act="copy" data-c="${clip(hashes.join(' '))}">Copy</button></header><div class="tags">${hashes.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></section>` : ''}
+    <section class="blk thumbbox"><header><h3>Thumbnail</h3></header><img src="${esc(best)}" alt="Video thumbnail"><div class="acts">${(v.thumbs || []).map(t => `<button class="btn sm${t.k === 'maxres' || t === v.thumbs[0] ? ' pri' : ''}" data-act="thumb" data-u="${esc(t.url)}">Save ${t.w}×${t.h}</button>`).join('')}</div></section>
+  </div></div>`;
+}
+async function saveThumb(url) {
+  const name = (AV ? AV.id : 'thumbnail') + '-thumbnail.jpg';
+  try {
+    const r = await fetch(url); if (!r.ok) throw new Error();
+    const b = await r.blob(); const f = new File([b], name, { type: b.type || 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [f] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) { await navigator.share({ files: [f] }); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Thumbnail saved');
+  } catch (e) { if (e && e.name === 'AbortError') return; window.open(url, '_blank', 'noopener'); toast('Opened image: press and hold to save'); }
+}
+
+/* ---------- settings ---------- */
+function openSettings() {
+  $('#setKey').value = cfg.key; $('#setAkey').value = cfg.akey; $('#setModel').value = cfg.model;
+  $('#setRegion').value = cfg.region; $('#setLang').value = cfg.lang; $('#testOut').textContent = '';
+  $('#quotaNote').textContent = `Used today: ${num(quota().u)} of 10,000 free units. A niche scan costs about 300, analyzing a video costs 2. Scans are cached for 6 hours.`;
+  const d = $('#settings'); if (!d.open) d.showModal();
+}
+function readSetup() {
+  const m = location.hash.match(/^#(?:setup|key)=([A-Za-z0-9_-]{20,})/);
+  if (m) { cfg.key = m[1]; saveCfg(); history.replaceState(null, '', location.pathname + location.search + '#niche'); setTimeout(() => toast('YouTube key saved on this device'), 300); }
+}
+
+/* ---------- routing + events ---------- */
+const VIEWS = ['niche', 'studio', 'analyzer', 'saved'];
+function show() {
+  let v = location.hash.slice(1); if (!VIEWS.includes(v)) v = 'niche';
+  $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'saved') renderSaved();
+}
+const go = v => { if (location.hash !== '#' + v) location.hash = v; else show(); window.scrollTo(0, 0); };
+const findVid = id => (SCAN && SCAN.videos.find(v => v.id === id)) || (AV && AV.id === id ? AV : null);
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act],[data-v]'); if (!t) return;
+  if (t.dataset.v && !t.dataset.act) { go(t.dataset.v); return; }
+  const a = t.dataset.act, d = t.dataset;
+  if (a === 'copy') copy(CLIP.get(d.c) || '');
+  else if (a === 'q') { go('niche'); runScan(d.q).catch(() => {}); }
+  else if (a === 'refresh') runScan(SCAN.q, { force: true }).catch(() => {});
+  else if (a === 'sub') { NS.sub = d.k; renderNiche(); }
+  else if (a === 'fmt') { NS.f = d.f; renderNiche(); }
+  else if (a === 'kw') { $('#nicheQ').value = (SCAN.q + ' ' + d.k).trim(); $('#nicheQ').focus(); window.scrollTo(0, 0); toast('Tap Scan niche to search this'); }
+  else if (a === 'cell') { $$('.cell.sel').forEach(c => c.classList.remove('sel')); t.classList.add('sel'); $('#cellinfo').textContent = `${DAYS[d.d]} ${blk(+d.b, true)} · ${d.n} video${d.n > 1 ? 's' : ''} posted · ${d.a}× the niche's median views per hour`; }
+  else if (a === 'analyze') { go('analyzer'); analyzeVideo(d.id); }
+  else if (a === 'an-recent') analyzeVideo(d.id);
+  else if (a === 'seed') { const v = findVid(d.id); if (v) { setSeed(v); if (SCAN && !$('#stNiche').value) $('#stNiche').value = SCAN.q; go('studio'); toast('Added as inspiration'); } }
+  else if (a === 'clear-seed') setSeed(null);
+  else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; go('studio'); }
+  else if (a === 'an-gen') { setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = 'both'; syncFmt(); go('studio'); generate(); }
+  else if (a === 'an-scan') { go('niche'); runScan(deriveNiche(AV)).catch(() => {}); }
+  else if (a === 'thumb') saveThumb(d.u);
+  else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
+  else if (a === 'save-pack') {
+    const p = ST.packs.find(x => x.id === d.id); if (!p) return;
+    const s = LS.get('saved', []).filter(x => x.id !== p.id); s.unshift(p);
+    if (LS.set('saved', s.slice(0, 60))) { t.textContent = 'Saved ✓'; t.disabled = true; toast('Saved'); } else toast('Storage full: delete some saved packs');
+  }
+  else if (a === 'del-saved') { LS.set('saved', LS.get('saved', []).filter(x => x.id !== d.id)); renderSaved(); toast('Deleted'); if (location.hash === '#studio') { ST.packs = []; renderPacks(); } }
+  else if (a === 'open-saved') { const p = LS.get('saved', []).find(x => x.id === d.id); if (p) { ST.packs = [p]; ST.view = 0; go('studio'); renderPacks(true); } }
+  else if (a === 'settings') openSettings();
+});
+function syncFmt() { $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt)); }
+$('#stFmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.fmt = b.dataset.f; syncFmt(); saveST(); });
+$('#stStyle').addEventListener('change', e => { ST.style = e.target.value; $('#stCustomWrap').hidden = ST.style !== 'custom'; saveST(); });
+$('#stTool').addEventListener('change', e => { ST.tool = e.target.value; saveST(); });
+$('#nicheForm').addEventListener('submit', e => { e.preventDefault(); runScan($('#nicheQ').value).catch(() => {}); });
+$('#days').addEventListener('change', () => { if (SCAN) runScan(SCAN.q).catch(() => {}); });
+$('#studioForm').addEventListener('submit', e => { e.preventDefault(); generate(); });
+$('#anForm').addEventListener('submit', e => { e.preventDefault(); analyzeVideo($('#anUrl').value); });
+$('#anPaste').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); $('#anUrl').value = t; if (vidId(t)) analyzeVideo(t); }
+  catch { $('#anUrl').focus(); toast('Long-press the box and tap Paste'); }
+});
+$('#openSettings').addEventListener('click', openSettings);
+$('#showKey').addEventListener('click', () => { const i = $('#setKey'); i.type = i.type === 'password' ? 'text' : 'password'; $('#showKey').textContent = i.type === 'password' ? 'Show' : 'Hide'; });
+$('#testKey').addEventListener('click', async () => {
+  const k = $('#setKey').value.trim(), o = $('#testOut'); o.textContent = 'Testing…';
+  try { await yt('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, k); o.textContent = '✓ Key works'; o.style.color = 'var(--green)'; }
+  catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
+});
+$('#clearCache').addEventListener('click', () => { LS.get('scanidx', []).forEach(k => LS.del('scan:' + k)); LS.set('scanidx', []); toast('Cached scans cleared'); });
+$('#setForm').addEventListener('submit', e => {
+  if (e.submitter && e.submitter.value === 'save') {
+    const changedRegion = cfg.region !== $('#setRegion').value || cfg.lang !== $('#setLang').value;
+    cfg.key = $('#setKey').value.trim(); cfg.akey = $('#setAkey').value.trim(); cfg.model = $('#setModel').value.trim() || 'claude-sonnet-5-5';
+    cfg.region = $('#setRegion').value; cfg.lang = $('#setLang').value; saveCfg();
+    $('#stClaudeWrap').hidden = !cfg.akey; toast('Settings saved');
+    if (!SCAN) renderNiche(); else if (changedRegion) toast('Region changed: refresh your scan');
+  }
+});
+window.addEventListener('hashchange', () => { readSetup(); show(); });
+
+/* ---------- init ---------- */
+readSetup();
+renderQuota(); renderRecent(); renderAnRecent(); syncStudioForm();
+const lastKey = LS.get('scanidx', [])[0];
+if (lastKey) { SCAN = LS.get('scan:' + lastKey, null); if (SCAN) { $('#nicheQ').value = SCAN.q; $('#days').value = String(SCAN.days); } }
+renderNiche(); renderAnalyzer(); renderPacks();
+show();
+if (!cfg.key) setTimeout(openSettings, 400);
+})();
