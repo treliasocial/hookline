@@ -1,25 +1,43 @@
 # HookLine
 
-A phone-first YouTube research and content studio that runs entirely in the browser.
+**Live app: https://treliasocial.github.io/hookline/**
 
-- **Niche scan**: trending videos (views per hour), breakout Shorts and longform (views ÷ channel subscribers), a posting-time heat map, hot keywords and winning title patterns.
-- **Content Studio**: turns the scan into a ready-to-post pack (idea, hook, beats, titles, description, tags, hashtags, cover text, best post times) plus a build prompt for Claude, ChatGPT or a video AI.
-- **Video Analyzer**: paste any YouTube link to play it, see its stats, copy the title, description and tags, save the thumbnail, or send it to the Studio.
+HookLine is a phone-first YouTube research tool and content studio. It runs entirely in your browser: there's no server and no account.
 
-## Setup
+| Tab | What it does |
+| --- | --- |
+| **Niche** | Search any niche to see trending videos (views per hour) and breakout Shorts and longform (views compared with the channel's subscriber count). Also shows a heat map of the best posting times, hot keywords and the title patterns that win. |
+| **Studio** | Turns a niche scan into a ready-to-post pack: idea, hook, beats, titles, description, tags, hashtags, cover text, best post times and a build prompt for Claude, ChatGPT or a video AI. |
+| **Analyzer** | Paste any YouTube link to play the video and see its stats, copy its title, description and tags, and save its thumbnail. One tap generates a new idea from it. |
+| **Saved** | Content packs you've saved. |
 
-The YouTube Data API key is **not** stored in this repo. Open the app once with:
+## First-time setup (once per device)
 
-```
-https://treliasocial.github.io/hookline/#key=YOUR_KEY
-```
+1. Open your private setup link on your phone. It's the app link with `#key=` and your YouTube API key on the end: `https://treliasocial.github.io/hookline/#key=YOUR_KEY`
+2. HookLine saves the key in that browser only and removes it from the address bar.
+3. Add it to your home screen. On iPhone: **Share → Add to Home Screen**. On Android: **⋮ → Add to Home screen**.
 
-The key is saved in that browser only, and the address bar is cleaned. You can also paste it under Settings (⚙️).
+The key is **not** stored in this repo, so it stays private even though the repo is public. You can change it anytime under **⚙️ Settings**.
 
-In Google Cloud Console → Credentials, restrict the key to **Website restrictions: `treliasocial.github.io/*`** and **API restrictions: YouTube Data API v3**.
+### Lock down the API key (recommended)
 
-Optional: add an Anthropic API key in Settings to have Claude write the Studio packs. Without one, the Studio uses its built-in formula engine.
+In [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials), open your key and set:
+
+- **Application restrictions → Websites:** `https://treliasocial.github.io/*`
+- **API restrictions → Restrict key:** YouTube Data API v3
+
+With these set, the key won't work on any other site, even if someone copies it.
+
+### Optional: Claude-written packs
+
+Add an Anthropic API key in **⚙️ Settings** to have Claude write the Studio packs. Without a key, the Studio uses its built-in formula engine, and you can paste its build prompt into Claude yourself.
 
 ## Quota
 
-The free YouTube quota is 10,000 units a day. A niche scan costs about 300 units (three searches plus video and channel lookups), and analyzing a video costs 2. Scans are cached on the device for 6 hours.
+YouTube gives you 10,000 free units a day, and the counter at the top of the app shows how many you've used. A niche scan costs about 300 units and analyzing a video costs 2. A scan is reused for 6 hours, so repeat searches of the same niche cost nothing. The quota resets at midnight Pacific time.
+
+## How it's hosted
+
+The site is served by GitHub Pages from the `gh-pages` branch. To ship a change, push it to both `main` and `gh-pages`. The live site updates within about a minute.
+
+Files: `index.html` (layout), `styles.css` (look), `app.js` (all logic), `manifest.webmanifest` + `icon-*.png` (home-screen app icon).
