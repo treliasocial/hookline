@@ -376,7 +376,7 @@ function context(scan, fmt, niche) {
     const w = tok(c);
     if (!w.length || w.length > 3 || w.some(x => sw.has(x) || nw.has(x) || chw.has(x) || GENERIC.has(x)) || w.every(x => STOP.has(x)) || w.some(x => /^\d+$/.test(x))) continue;
     if (!hot.some(h => squash(h) === squash(c) || squash(h).includes(squash(c)) || squash(c).includes(squash(h)))) hot.push(tcase(w.join(' ')));
-    if (hot.length >= 5) break;
+    if (hot.length >= 8) break;
   }
   const slots = FA && FA.heat.best.length ? FA.heat.best : A ? A.F.all.heat.best : [];
   return {
@@ -386,63 +386,133 @@ function context(scan, fmt, niche) {
   };
 }
 
+/* ---------- idea engine: every Generate picks a fresh angle ---------- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const wpick = (items, w) => { const tot = w.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < items.length; i++) { r -= w[i]; if (r <= 0) return items[i]; } return items[items.length - 1]; };
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const lc = s => s.toLowerCase();
 const ARCH = {
-  vs: { name: (S, T) => `${S} vs ${T}`, log: (S, T) => `${S} goes head-to-head with ${T}. Every round raises the stakes until someone finds a way to cheat.`, hook: (S, T) => `Open mid-fight: ${S} and ${T} lock eyes, freeze-frame with huge “${S.toUpperCase()} VS ${T.toUpperCase()}” text.`, thumb: (S, T) => `${S} VS ${T}` },
-  q: { name: (S, T) => `Can ${S} Beat ${T}?`, log: (S, T) => `${S} tries to beat ${T}. Each attempt fails in a bigger, funnier way until one ridiculous idea works.`, hook: (S, T) => `First frame asks the question on screen: “CAN ${S.toUpperCase()} BEAT ${T.toUpperCase()}?” as ${T} towers over ${S}.`, thumb: () => `CAN HE WIN?!` },
-  first: { name: (S, T) => `I Made ${S} Fight ${T}`, log: (S, T) => `The creator drops ${S} into a world full of ${T} and keeps changing the rules mid-fight.`, hook: (S, T) => `A hand (or cursor) drops ${S} straight into ${T} in the first second.`, thumb: (S, T) => `${S} IN ${T}?!` },
-  num: { name: (S, T) => `${S} Survives 100 Levels of ${T}`, log: (S, T) => `${S} has to clear 100 levels of ${T}, each harder than the last, with a counter racing up on screen.`, hook: (S, T) => `Start on level 99 with ${S} barely hanging on, then cut to “LEVEL 1”.`, thumb: () => `LEVEL 100?!` },
-  cliff: { name: (S, T) => `${S} Has ONE Shot Left…`, log: (S, T) => `${S} is one mistake away from losing to ${T}. Every try gets closer, and the last one ends on a cliffhanger.`, hook: (S, T) => `First frame: ${S} at the edge with a blinking “1 LIFE LEFT” counter while ${T} closes in.`, thumb: () => `ONE SHOT LEFT…` },
-  pov: { name: (S, T) => `pov: you're ${S.toLowerCase()} and ${T.toLowerCase()} just showed up`, log: (S, T) => `First-person story: the viewer is ${S}, and ${T} turns an ordinary moment into chaos.`, hook: (S, T) => `Camera is the viewer's eyes; ${T} bursts into frame in the first second.`, thumb: (S, T) => `POV: ${T}` },
-  help: { name: (S, T) => `Help ${S} Escape ${T}!`, log: (S, T) => `${S} talks straight to the viewer and asks for help getting out of ${T}. The viewer's “help” changes what happens next.`, hook: (S, T) => `${S} looks into the camera and points: “Quick, I need your help!” as ${T} rumbles behind.`, thumb: () => `HELP HIM!` }
+  vs: { pats: ['vs'], names: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}: The Rematch`],
+    log: [(S, T) => `${S} goes head-to-head with ${T}. Every round raises the stakes until someone finds a way to cheat.`, (S, T) => `A straight fight between ${S} and ${T}, scored round by round, where the underdog keeps finding dirtier tricks.`],
+    hooks: [(S, T) => `Open mid-fight: ${S} and ${T} lock eyes, freeze-frame with huge “${S.toUpperCase()} VS ${T.toUpperCase()}” text.`, (S, T) => `Two corners light up, ${S} on the left and ${T} on the right, and the bell rings on frame one.`],
+    titles: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}… Who Wins?`, (S, T) => `${S} vs ${T} (Rematch)`], thumbs: [(S, T) => `${S} VS ${T}`, () => 'WHO WINS?'] },
+  can: { pats: ['q'], names: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Escape ${T}?`],
+    log: [(S, T) => `${S} tries to beat ${T}. Each attempt fails in a bigger, funnier way until one ridiculous idea works.`, (S, T) => `${S} is trapped with ${T} and has to think their way out, one failed plan at a time.`],
+    hooks: [(S, T) => `The question fills the screen: “CAN ${S.toUpperCase()} BEAT ${T.toUpperCase()}?” as ${T} towers over ${S}.`, (S, T) => `${S} looks up at ${T}, gulps, and a countdown starts.`],
+    titles: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Survive ${T}?`, (S, T) => `Can ${S} Escape ${T}?`], thumbs: [() => 'CAN HE WIN?!', () => 'IMPOSSIBLE?'] },
+  made: { pats: ['first'], names: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Trapped ${S} Inside ${T}`],
+    log: [(S, T) => `The creator drops ${S} into a world full of ${T} and keeps changing the rules mid-fight.`, (S, T) => `The creator's hand keeps “helping” ${S} against ${T}, and every helpful edit makes it worse.`],
+    hooks: [(S, T) => `A hand drops ${S} straight into ${T} in the first second.`, (S, T) => `A cursor drags ${S} onto the screen and clicks “START”. ${T} appears instantly.`],
+    titles: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Trapped ${S} Inside ${T}`, (S, T) => `I Gave ${S} the Power of ${T}`], thumbs: [(S, T) => `${S} IN ${T}?!`, () => 'I MADE THIS?'] },
+  levels: { pats: ['num'], names: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `Every Level, ${T} Gets Harder`],
+    log: [(S, T) => `${S} has to clear level after level of ${T}, each harder than the last, with a counter racing up on screen.`, (S, T) => `A level-select run through ${T}: easy, hard, insane, and a secret level nobody expected.`],
+    hooks: [(S, T) => `Start on level 99 with ${S} barely hanging on, then smash-cut to “LEVEL 1”.`, (S, T) => `A level counter spins from 1 to 100 while ${S} gets flung across the screen.`],
+    titles: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `Every Level, ${T} Gets Harder`, (S, T) => `${S} vs Level 100 ${T}`], thumbs: [() => 'LEVEL 100?!', () => 'LEVEL 1 vs 100'] },
+  cliff: { pats: ['ell', 'emoji'], names: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `This Is ${S}'s Last Chance…`],
+    log: [(S, T) => `${S} is one mistake away from losing to ${T}. Every try gets closer, and the last one ends on a cliffhanger.`, (S, T) => `Down to the last life against ${T}, ${S} has to land a move that has never worked before.`],
+    hooks: [(S, T) => `First frame: ${S} at the edge with a blinking “1 LIFE LEFT” counter while ${T} closes in.`, (S, T) => `A heartbeat sound, a red vignette, and ${S}'s health bar at 1%.`],
+    titles: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `${T} Wasn't Ready for This…`, (S, T) => `This Is ${S}'s Last Chance…`], thumbs: [() => 'ONE SHOT LEFT…', () => 'LAST CHANCE…'] },
+  pov: { pats: ['pov'], names: [(S, T) => `pov: you're ${lc(S)} and ${lc(T)} just showed up`, (S, T) => `pov: ${lc(T)} picked the wrong ${lc(S)}`],
+    log: [(S, T) => `First-person story: the viewer is ${S}, and ${T} turns an ordinary moment into chaos.`, (S, T) => `Told from ${S}'s eyes: ${T} thinks this will be easy and finds out the hard way.`],
+    hooks: [(S, T) => `The camera is the viewer's eyes; ${T} bursts into frame in the first second.`, (S, T) => `Over-the-shoulder shot of ${S} as ${T} slowly turns around.`],
+    titles: [(S, T) => `pov: ${lc(S)} meets ${lc(T)}`, (S, T) => `pov: ${lc(T)} picked the wrong ${lc(S)}`], thumbs: [(S, T) => `POV: ${T}`, () => 'POV…'] },
+  help: { pats: ['caps', 'ex', 'emoji'], names: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `Only YOU Can Save ${S}`],
+    log: [(S, T) => `${S} talks straight to the viewer and asks for help getting out of ${T}. The viewer's “help” changes what happens next.`, (S, T) => `An interactive Short: the viewer is told to tap, like or swipe, and ${S} reacts as if it worked.`],
+    hooks: [(S, T) => `${S} looks into the camera and points: “Quick, I need your help!” as ${T} rumbles behind.`, (S, T) => `${S} knocks on the screen from the inside: “Hey! Tap here!”`],
+    titles: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `${S} NEEDS Your Help…`, (S, T) => `Only YOU Can Save ${S}`], thumbs: [() => 'HELP HIM!', () => 'TAP TO SAVE HIM'] },
+  grow: { pats: ['caps', 'num'], names: [(S, T) => `Every Time ${S} Wins, ${T} Gets Bigger`, (S, T) => `${T} Keeps Getting Bigger…`],
+    log: [(S, T) => `Each time ${S} wins a round, ${T} comes back bigger, until it fills the whole screen.`, (S, T) => `A size-escalation battle: ${T} grows every 5 seconds and ${S} has to keep up.`],
+    hooks: [(S, T) => `A tiny ${T} pops into frame, ${S} laughs, and it doubles in size.`, (S, T) => `A size meter on screen jumps from “S” to “XXL” as ${T} grows.`],
+    titles: [(S, T) => `Every Time ${S} Wins, ${T} Gets Bigger`, (S, T) => `${T} Keeps Getting Bigger…`, (S, T) => `${S} vs GIANT ${T}`], thumbs: [() => 'IT KEEPS GROWING', (S, T) => `GIANT ${T}?!`] },
+  swap: { pats: ['q', 'vs'], names: [(S, T) => `What If ${S} Became ${T}?`, (S, T) => `${S} and ${T} Swapped Places`],
+    log: [(S, T) => `${S} wakes up with ${T}'s powers, and everything they know stops working.`, (S, T) => `${S} and ${T} swap places for one day and each tries to ruin the other.`],
+    hooks: [(S, T) => `A flash, a swap sound, and ${S} is suddenly in ${T}'s body.`, (S, T) => `“WHAT IF…” text slams in over ${S} glitching into ${T}.`],
+    titles: [(S, T) => `What If ${S} Became ${T}?`, (S, T) => `${S} and ${T} Swapped Places`, (S, T) => `${S} but It's ${T}`], thumbs: [() => 'WHAT IF?!', () => 'SWAPPED!'] },
+  team: { pats: ['vs'], names: [(S, T) => `${S} and ${T} Team Up`, (S, T) => `${S} + ${T} vs Everyone`],
+    log: [(S, T) => `Sworn enemies ${S} and ${T} have to work together against something worse than either of them.`, (S, T) => `${S} and ${T} hate each other, but the only way out is together.`],
+    hooks: [(S, T) => `${S} and ${T} mid-fight, then both freeze and slowly look up at something huge.`, (S, T) => `A handshake between ${S} and ${T}… and one of them is clearly lying.`],
+    titles: [(S, T) => `${S} and ${T} Team Up`, (S, T) => `${S} + ${T} vs Everyone`, (S, T) => `${S} and ${T} Had to Work Together`], thumbs: [() => 'TEAM UP?!', () => 'ENEMIES → ALLIES'] },
+  secret: { pats: ['ell'], names: [(S, T) => `${S} Found Something Inside ${T}…`, (S, T) => `The Secret Behind ${T}`],
+    log: [(S, T) => `${S} discovers a hidden door inside ${T}, and what's behind it changes the whole fight.`, (S, T) => `Everyone thinks they know ${T}, until ${S} finds the hidden layer underneath.`],
+    hooks: [(S, T) => `A crack of light inside ${T}; ${S} leans in, and we cut before we see it.`, (S, T) => `${S} whispers “wait… what is THAT?” while zooming toward a hidden detail.`],
+    titles: [(S, T) => `${S} Found Something Inside ${T}…`, (S, T) => `The Secret Behind ${T}`, (S, T) => `Nobody Noticed This About ${T}…`], thumbs: [() => 'WHAT IS THAT?', () => 'HIDDEN…'] },
+  timer: { pats: ['num', 'caps'], names: [(S, T) => `${S} Has 60 Seconds to Beat ${T}`, (S, T) => `${S} vs ${T}, but It Changes Every 10 Seconds`],
+    log: [(S, T) => `A ticking clock: ${S} has exactly 60 seconds to beat ${T}, shown in real time.`, (S, T) => `Every 10 seconds the rules of the fight between ${S} and ${T} randomly change.`],
+    hooks: [(S, T) => `A big timer starts at 0:60 and ${S} sprints toward ${T} on frame one.`, (S, T) => `A slot machine spins “NEW RULE!” and lands as ${S} faces ${T}.`],
+    titles: [(S, T) => `${S} Has 60 Seconds to Beat ${T}`, (S, T) => `${S} vs ${T}, but It Changes Every 10 Seconds`], thumbs: [() => '60 SECONDS', () => 'NEW RULE!'] },
+  origin: { pats: ['ell'], names: [(S, T) => `How ${S} Met ${T}`, (S, T) => `The Day ${T} Changed ${S} Forever`],
+    log: [(S, T) => `The origin story nobody asked for but everyone needs: how the rivalry between ${S} and ${T} started.`, (S, T) => `A flashback episode: ${S} before the fame, and the moment ${T} showed up.`],
+    hooks: [(S, T) => `Sepia flashback filter with “10 YEARS AGO…”, then ${T} walks in.`, (S, T) => `${S}, older and scarred, says: “Let me tell you how it started.”`],
+    titles: [(S, T) => `How ${S} Met ${T}`, (S, T) => `The Day ${T} Changed ${S} Forever`, (S, T) => `${S}'s Origin Story`], thumbs: [() => 'THE ORIGIN', () => 'HOW IT STARTED'] },
+  rank: { pats: ['num'], longOnly: true, names: [(S, T) => `${S} Tries Every ${T} Ever`, (S, T) => `Ranking Every ${T} Fight`],
+    log: [(S, T) => `${S} works through every kind of ${T}, rating each one, until the S-tier one nearly wins.`, (S, T) => `A tier list come to life: each ${T} gets a fight with ${S} and a rank.`],
+    hooks: [(S, T) => `A tier list on screen with one empty S-tier slot, and ${S} glaring at it.`, (S, T) => `A montage of 10 different ${T} in 10 seconds, then “let's rank them”.`],
+    titles: [(S, T) => `${S} Tries Every ${T} Ever`, (S, T) => `Ranking Every ${T} Fight`, (S, T) => `${S} Fights Every Type of ${T}`], thumbs: [() => 'S TIER?', () => 'EVERY ONE?!'] }
 };
-const PAT2ARCH = { vs: 'vs', q: 'q', first: 'first', num: 'num', ell: 'cliff', pov: 'pov', caps: 'help', ex: 'help', emoji: 'cliff' };
-const TITLE_T = {
-  vs: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}… Who Wins?`],
-  q: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Survive ${T}?`],
-  first: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Put ${S} Inside ${T}`],
-  num: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `${S} vs 100 Rounds of ${T}`],
-  cliff: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `${T} Wasn't Ready for This…`],
-  pov: [(S, T) => `pov: ${S.toLowerCase()} meets ${T.toLowerCase()}`],
-  help: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `${S} NEEDS Your Help…`]
-};
+const PAT_BOOST = {};
+for (const [k, a] of Object.entries(ARCH)) for (const p of a.pats) (PAT_BOOST[p] = PAT_BOOST[p] || []).push(k);
+const RIVALS = ['the Giant Boss', 'an Evil Clone', 'the Final Level', 'a Tiny Menace', 'the Animator', 'a Glitch', 'the Shadow Version'];
+const ESC_S = [(S, T) => `three attempts against ${T}, each bigger and faster than the last`, (S, T) => `${T} copies every move ${S} makes, so ${S} has to improvise`, (S, T) => `the arena shrinks every few seconds while ${S} dodges ${T}`, (S, T) => `${S} tries three gadgets on ${T}; each one backfires in a funnier way`, (S, T) => `each round gets faster and the music speeds up with it`];
+const TWISTS = [(S, T, T2) => `${T2} crashes in and takes out both sides`, (S, T) => `the animator's cursor reaches in and changes the rules`, (S, T) => `${S} and ${T} realise they're being controlled and turn on the controller`, (S, T) => `the roles flip and ${T} becomes the underdog`, (S, T) => `a tiny side character steals the win`, (S, T) => `the scene rewinds and ${S} uses what they learned`, (S, T) => `${T} was a disguise; something bigger was behind it all along`];
+const END_S = [() => 'Payoff that cuts back to the first frame so the Short loops.', () => 'Cliffhanger: freeze right before the final hit with “PART 2?” text.', () => 'Punchline reaction shot, then a hard cut to black.', () => 'Freeze on two outcomes and ask viewers to pick the winner in the comments.'];
+const END_L = [(S, T, T2) => `Wrap up and tease ${T2} as the next rival on the end screen.`, () => 'Quiet epilogue scene, then an end screen pointing to part 2.', () => 'Post-credits sting that sets up the next episode.'];
+const OPEN_S = [(S, T) => `${S} takes on ${T}, and it doesn't go how you think.`, (S, T) => `${S} thought this would be easy. ${T} had other plans.`, (S, T) => `${S} vs ${T}. Only one walks away.`, (S, T, l) => l];
+const CTA_S = ['Who should win? Comment below 👇', 'Would you have done it differently? 👇', 'Part 2? Let me know in the comments 👇', 'Tag someone who needs to see this 👇'];
+const SUB_L = [n => `Subscribe for more ${n}.`, n => `New ${n} every week. Subscribe so you don't miss part 2.`, () => 'Which round was your favorite? Tell me in the comments.'];
+const EMOJI = ['😱', '🔥', '💀', '😳', '⚡', '🤯'];
+const cap = x => /^pov/.test(x) ? x : x.charAt(0).toUpperCase() + x.slice(1);
+const histKey = c => 'gens:' + c.niche.toLowerCase() + '|' + c.fmt;
 function formula(c) {
-  const S = c.subject || 'Hero', T = c.hot[0] || 'the Giant Boss', T2 = c.hot[1] || T;
-  const pk = c.pats.map(p => p.k);
-  const archKey = pk.map(k => PAT2ARCH[k]).find(Boolean) || (c.fmt === 'short' ? 'vs' : 'num');
+  const S = c.subject || 'Hero';
+  const pool = c.hot.length ? c.hot.slice(0, 8) : RIVALS;
+  const hist = LS.get(histKey(c), []);
+  const boost = {}; c.pats.forEach((p, i) => (PAT_BOOST[p.k] || []).forEach(k => { boost[k] = (boost[k] || 0) + (3 - Math.min(i, 2)) * p.top; }));
+  const keys = Object.keys(ARCH).filter(k => !(ARCH[k].longOnly && c.fmt === 'short'));
+  let archKey, T, tries = 0;
+  do {
+    archKey = wpick(keys, keys.map(k => 1 + 4 * (boost[k] || 0)));
+    T = wpick(pool, pool.map((_, i) => 1 / (i + 1)));
+    tries++;
+  } while (tries < 25 && (hist.includes(archKey + '|' + T) || (hist[0] || '').startsWith(archKey + '|')));
+  const others = pool.filter(x => x !== T), T2 = others.length ? pick(others.slice(0, 4)) : pick(RIVALS.filter(x => x !== T));
+  LS.set(histKey(c), [archKey + '|' + T, ...hist].slice(0, 20));
   const A = ARCH[archKey];
-  const order = [archKey, ...pk.map(k => PAT2ARCH[k]).filter(Boolean), 'vs', 'q', 'cliff', 'first', 'num'];
+  const name = cap(pick(A.names)(S, T)), log = cap(pick(A.log)(S, T)), hook = cap(pick(A.hooks)(S, T));
+  // titles: the chosen angle first, then pattern-matched angles, never repeated
+  const titleAngles = [archKey, ...shuffle(Object.keys(boost)).sort((a, b) => boost[b] - boost[a]), ...shuffle(keys)];
   const titles = [];
-  for (const k of order) for (const f of TITLE_T[k] || []) {
-    const t = f(S, titles.length % 2 ? T2 : T);
-    if (!titles.includes(t)) titles.push(t);
+  for (const k of [...new Set(titleAngles)]) {
+    for (const f of shuffle(ARCH[k].titles)) {
+      const t = cap(f(S, titles.length % 3 === 2 ? T2 : T));
+      if (!titles.includes(t) && [...t].length <= 80) { titles.push(t); break; }
+    }
     if (titles.length >= 5) break;
   }
   const useEmoji = c.pats.some(p => p.k === 'emoji' && p.top >= 0.3), useHash = c.fmt === 'short' && c.pats.some(p => p.k === 'hash' && p.top >= 0.3);
-  const titlesF = titles.slice(0, 5).map((t, i) => (useEmoji && i < 2 ? t + ' 😱' : t) + (useHash ? ' #shorts' : ''));
+  const titlesF = titles.map((t, i) => (useEmoji && i < 2 ? t + ' ' + pick(EMOJI) : t) + (useHash ? ' #shorts' : ''));
+  const twist = pick(TWISTS)(S, T, T2);
   const beats = c.fmt === 'short' ? [
-    `0–2s · Hook: ${A.hook(S, T)}`,
-    `2–8s · Setup: show who ${S} is and what's at stake in one line of on-screen text.`,
-    `8–20s · Escalation: three attempts against ${T}, each bigger and faster than the last.`,
-    `20–30s · Twist: ${T} does something nobody expects${T2 !== T ? `, or ${T2} crashes in` : ''}.`,
-    `30–35s · Payoff or cliffhanger that cuts back to the first frame so the Short loops.`
+    `0–2s · Hook: ${hook}`,
+    `2–8s · Setup: ${pick([`show who ${S} is and what's at stake in one line of on-screen text`, `a quick title card sets the rule, then ${T} appears`, `${S} is calm and confident until ${T} shows up`])}.`,
+    `8–20s · Escalation: ${pick(ESC_S)(S, T)}.`,
+    `20–30s · Twist: ${twist}.`,
+    `30–35s · ${pick(END_S)(S, T, T2)}`
   ] : [
-    `0:00–0:30 · Cold open: ${A.hook(S, T)} Then “how did we get here?”`,
-    `0:30–2:00 · Setup: the rules, the stakes and who ${S} is up against.`,
-    `2:00–5:00 · Escalation: three rounds against ${T}, each harder, each ending on a small win or loss.`,
-    `5:00–7:00 · Midpoint twist: ${T2 !== T ? T2 + ' changes everything' : 'the rules flip and ' + S + ' has to adapt'}.`,
-    `7:00–9:00 · Climax: the all-out final round, biggest visuals of the video.`,
-    `Final 20s · Quick wrap and an end screen pointing to the next episode.`
+    `0:00–0:30 · Cold open: ${hook} Then “how did we get here?”`,
+    `0:30–2:00 · Setup: ${pick([`the rules, the stakes and who ${S} is up against`, `${S}'s normal day, interrupted by ${T}`, `a training montage that clearly isn't enough`])}.`,
+    `2:00–5:00 · Escalation: ${pick(ESC_S)(S, T)}, each round ending on a small win or loss.`,
+    `5:00–7:00 · Midpoint twist: ${twist}.`,
+    `7:00–9:00 · Climax: ${pick([`the all-out final round, the biggest visuals of the video`, `${S} uses everything learned so far in one long take`, `a comeback from 1% health`])}.`,
+    `Final 20s · ${pick(END_L)(S, T, T2)}`
   ];
   const tags = [];
   const addTag = t => { t = t.toLowerCase().trim(); if (t && !tags.includes(t) && tags.join(',').length + t.length < 470) tags.push(t); };
-  [c.niche, S, `${S} vs ${T}`, T, T2, ...c.kws.slice(0, 10), ...(c.seed?.tags || []).slice(0, 8), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
-  const hashtags = [...new Set([camel(S), camel(c.hot[0] || c.niche), c.fmt === 'short' ? '#shorts' : camel(c.niche)])].slice(0, 3);
-  const chapters = ['Cold open', 'The setup', 'Round 1', 'Round 2', 'Round 3', 'The twist', 'Final showdown'];
-  const times = ['0:00', '0:30', '2:00', '3:00', '4:00', '5:00', '7:00'];
+  [c.niche, S, `${S} vs ${T}`, T, T2, ...shuffle(c.kws.slice(0, 14)), ...shuffle((c.seed?.tags || []).slice(0, 10)), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
+  const hashtags = [...new Set([camel(S), camel(pick([T, T2, c.niche])), c.fmt === 'short' ? '#shorts' : camel(c.niche)])].slice(0, 3);
   const description = c.fmt === 'short'
-    ? `${S} takes on ${T}, and it doesn't go how you think.\nWho should win? Comment below 👇\n\n${hashtags.join(' ')}`
-    : `${A.log(S, T)}\n\n${chapters.map((x, i) => times[i] + ' ' + x).join('\n')}\n\nSubscribe for more ${c.niche}.\n\n${hashtags.join(' ')}`;
-  return { idea: { name: A.name(S, T), logline: A.log(S, T), hook: A.hook(S, T), beats }, titles: titlesF, description, tags, hashtags, thumbText: A.thumb(S, T).toUpperCase() };
+    ? `${pick(OPEN_S)(S, T, log)}\n${pick(CTA_S)}\n\n${hashtags.join(' ')}`
+    : `${log}\n\n0:00 Cold open\n0:30 The setup\n2:00 Round 1\n3:00 Round 2\n4:00 Round 3\n5:00 The twist\n7:00 ${pick(['Final showdown', 'The comeback', 'Last round'])}\n\n${pick(SUB_L)(c.niche)}\n\n${hashtags.join(' ')}`;
+  return { idea: { name, logline: log, hook, beats }, titles: titlesF, description, tags, hashtags, thumbText: pick(A.thumbs)(S, T).toUpperCase(), angle: archKey };
 }
 
 const STYLE = {
@@ -482,12 +552,16 @@ async function claudePacks(ctxs) {
     inspirationVideo: c.seed ? { title: c.seed.title, channel: c.seed.ch, views: c.seed.views, tags: c.seed.tags.slice(0, 12) } : null
   }));
   const c0 = ctxs[0];
+  const past = ctxs.flatMap(c => LS.get('names:' + c.niche.toLowerCase() + '|' + c.fmt, [])).slice(0, 15);
+  const angle = pick(Object.values(ARCH)).names[0]('[hero]', '[rival]');
   const style = c0.style === 'custom' ? (c0.custom || 'custom') : STYLE[c0.style];
   const prompt = `You are a YouTube strategist for an animation creator. Using the live research below, write one ORIGINAL video idea per format that rides what is working in the niche without copying any video. Use original characters only: no copyrighted characters or brands as the main characters.
 
 Visual style: ${style}
 Creator notes: ${c0.notes || 'none'}
-
+Fresh angle to consider this time (use it or beat it): "${angle}"
+${past.length ? `Do NOT repeat or lightly reword these earlier ideas: ${JSON.stringify(past)}
+` : ''}
 Research (live YouTube data):
 ${JSON.stringify(research)}
 
@@ -504,7 +578,7 @@ Return ONLY JSON, no prose:
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': cfg.akey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 4000, messages: [{ role: 'user', content: prompt }] })
+    body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 4000, temperature: 1, messages: [{ role: 'user', content: prompt }] })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error?.message || 'Claude error ' + r.status);
@@ -525,6 +599,8 @@ async function generate() {
   if (!niche && ST.seed) { niche = deriveNiche(ST.seed); $('#stNiche').value = niche; }
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true;
+  $$('[data-act=regen]').forEach(b => b.disabled = true);
+  try {
   out.innerHTML = `<p class="status"><span class="spin"></span> Reading the “${esc(niche)}” niche…</p>`;
   let scan = null, warn = '';
   try {
@@ -539,6 +615,7 @@ async function generate() {
     try { ai = await claudePacks(ctxs); mode = 'claude'; } catch (e) { warn += (warn ? ' ' : '') + 'Claude couldn\'t write this one (' + e.message + '), so the formula engine was used.'; }
   }
   const at = Date.now();
+  const prevView = ST.view, prevLen = ST.packs.length;
   ST.packs = ctxs.map(c => {
     const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
     const base = g && g.titles.length && g.idea.name ? g : formula(c);
@@ -550,12 +627,21 @@ async function generate() {
       n: c.n, warn
     };
     p.prompt = buildPrompt(p, c);
+    const nk = 'names:' + niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
+    p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
+    LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
     return p;
   });
-  ST.view = 0; LS.set('packs', ST.packs);
-  btn.disabled = false;
+  const keepView = prevLen === fmts.length ? prevView : 0;
+  ST.view = Math.min(keepView, fmts.length - 1); LS.set('packs', ST.packs);
   renderPacks();
   out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  toast(ST.packs.length > 1 ? 'New Shorts + longform ideas' : 'New idea generated');
+  } catch (e) {
+    out.innerHTML = `<div class="err">Something went wrong: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Generate new idea';
+  }
 }
 const packText = p => `IDEA: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST TIMES (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
 function packHTML(p, saved) {
@@ -563,10 +649,11 @@ function packHTML(p, saved) {
   const tagStr = p.tags.join(', ');
   return `<div class="pack">
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
-    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea · ${esc(p.niche)}</h3><span class="engine">${p.mode === 'claude' ? 'Written by <b>Claude</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
+    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea${p.num ? ' #' + p.num : ''} · ${esc(p.niche)}</h3><span class="engine">${p.mode === 'claude' ? 'Written by <b>Claude</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
       ${p.mode === 'claude' ? '' : '<p class="note" style="margin:0 0 6px">Formula titles fill proven templates with the niche\'s hot topics. For sharper ideas, paste the build prompt below into Claude, or add an Anthropic key in Settings.</p>'}
       <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p><div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
-      <ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol></section>
+      <ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
+      ${saved ? '' : '<div class="row" style="margin-bottom:0"><button class="btn" data-act="regen">↻ Give me another idea</button></div>'}</section>
     ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
     ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
     ${blk2(`Tags · ${tagStr.length}/500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
@@ -574,7 +661,7 @@ function packHTML(p, saved) {
     ${blk2('Thumbnail / cover text', `<h2 style="margin:0">${esc(p.thumbText)}</h2>`, p.thumbText)}</div>
     ${blk2(`Best post times · ${esc(TZ)}`, p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>', null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
-    <div class="row"><button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
+    <div class="row">${saved ? '' : '<button class="btn" data-act="regen">↻ New idea</button>'}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
   </div>`;
 }
 function renderPacks(saved) {
@@ -589,6 +676,7 @@ function syncStudioForm() {
   $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
   $('#stCustomWrap').hidden = ST.style !== 'custom';
   $('#stClaudeWrap').hidden = !cfg.akey;
+  if (ST.packs.length) $('#stGo').textContent = 'Generate new idea';
   renderSeed();
 }
 
@@ -708,7 +796,7 @@ document.addEventListener('click', async e => {
   else if (a === 'seed') { const v = findVid(d.id); if (v) { setSeed(v); if (SCAN && !$('#stNiche').value) $('#stNiche').value = SCAN.q; go('studio'); toast('Added as inspiration'); } }
   else if (a === 'clear-seed') setSeed(null);
   else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; go('studio'); }
-  else if (a === 'an-gen') { setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = 'both'; syncFmt(); go('studio'); generate(); }
+  else if (a === 'an-gen') { if ($('#stGo').disabled) return; setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = 'both'; syncFmt(); go('studio'); generate(); }
   else if (a === 'an-scan') { go('niche'); runScan(deriveNiche(AV)).catch(() => {}); }
   else if (a === 'thumb') saveThumb(d.u);
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
@@ -720,6 +808,7 @@ document.addEventListener('click', async e => {
   else if (a === 'del-saved') { LS.set('saved', LS.get('saved', []).filter(x => x.id !== d.id)); renderSaved(); toast('Deleted'); if (location.hash === '#studio') { ST.packs = []; renderPacks(); } }
   else if (a === 'open-saved') { const p = LS.get('saved', []).find(x => x.id === d.id); if (p) { ST.packs = [p]; ST.view = 0; go('studio'); renderPacks(true); } }
   else if (a === 'settings') openSettings();
+  else if (a === 'regen') { if (!t.disabled) generate(); }
 });
 function syncFmt() { $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt)); }
 $('#stFmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.fmt = b.dataset.f; syncFmt(); saveST(); });
