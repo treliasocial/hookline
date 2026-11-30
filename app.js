@@ -337,13 +337,14 @@ function renderNiche() {
 const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '' }, LS.get('st', {}));
 ST.seed = LS.get('seed', null); ST.packs = LS.get('packs', []); ST.view = 0;
 function saveST() { LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: $('#stNiche').value, custom: $('#stCustom').value }); }
+const hashesOf = v => [...new Set(((v.title || '') + ' ' + (v.desc || '')).match(/#[\p{L}\p{N}_]+/gu) || [])];
 function setSeed(v) {
-  ST.seed = v ? { id: v.id, title: v.title, ch: v.ch, thumb: v.thumb, tags: (v.tags || []).slice(0, 30), views: v.views, ratio: v.ratio, isShort: v.isShort, desc: (v.desc || '').slice(0, 600) } : null;
+  ST.seed = v ? { id: v.id, title: v.title, ch: v.ch, thumb: v.thumb, tags: (v.tags || []).slice(0, 80), hashtags: hashesOf(v).slice(0, 15), views: v.views, ratio: v.ratio, isShort: v.isShort, desc: (v.desc || '').slice(0, 1500) } : null;
   LS.set('seed', ST.seed); renderSeed();
 }
 function renderSeed() {
   const s = ST.seed;
-  $('#stSeed').innerHTML = s ? `<div class="seed"><img src="${esc(s.thumb)}" alt=""><div><span>Inspired by</span><b>${esc(s.title)}</b><span>${esc(s.ch)} · ${esc(num(s.views))} views</span></div><button type="button" class="icon" data-act="clear-seed" aria-label="Remove inspiration video"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`
+  $('#stSeed').innerHTML = s ? `<div class="seed"><img src="${esc(s.thumb)}" alt=""><div><span>Building on this video · same theme, tags &amp; hashtags</span><b>${esc(s.title)}</b><span>${esc(s.ch)} · ${esc(num(s.views))} views</span></div><button type="button" class="icon" data-act="clear-seed" aria-label="Remove inspiration video"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`
     : '<p class="note" style="margin:0">Tip: tap “Use in Studio” on any breakout video to base the idea on it.</p>';
 }
 function deriveNiche(v) {
@@ -543,6 +544,7 @@ function formula(c) {
 }
 
 const STYLE = {
+  match: 'Match the source video exactly: same visual style, same kind of characters, same world and tone.',
   stickman: '2D stick-figure animation in the classic flash stick-fight tradition: bold, color-coded stick figures, snappy anticipation and overshoot, impact and smear frames, camera shake, punchy on-screen text.',
   '3d': 'Stylized 3D animation: appealing chunky characters, soft cinematic lighting, expressive squash and stretch, dynamic camera moves.',
   aivideo: 'Cinematic AI-generated video: consistent characters across every shot, dramatic lighting, natural camera motion.',
@@ -552,12 +554,12 @@ const STYLE = {
 };
 const FMT_SPEC = { short: 'YouTube Short, vertical 9:16 (1080×1920), 30–45 seconds, loops cleanly back to the first frame', long: 'long-form YouTube video, 16:9 (1920×1080), 8–10 minutes' };
 function buildPrompt(p, c) {
-  const style = c.style === 'custom' ? (c.custom || 'Custom style') : STYLE[c.style];
+  const style = c.style === 'custom' ? (c.custom || 'Custom style') : c.style === 'match' && !c.seed ? 'Match the look of the top videos in this niche.' : STYLE[c.style];
   const research = [];
   if (c.bo.length) research.push('Breakout videos right now:\n' + c.bo.slice(0, 3).map(v => `- “${v.title}” (${num(v.views)} views${v.ratio != null ? ', ' + fx(v.ratio) + ' the channel\'s subscribers' : ''}, ${ago(v.ageH)} old)`).join('\n'));
   if (c.pats.length) research.push('Title patterns used by the top videos: ' + c.pats.slice(0, 4).map(x => `${x.label} (${Math.round(x.top * 100)}%)`).join(', ') + '.');
   if (c.kws.length) research.push('Hot topics: ' + c.kws.slice(0, 10).join(', ') + '.');
-  if (c.seed) research.push(`Inspiration video: “${c.seed.title}” by ${c.seed.ch}. Ride what made it work, but make something original.`);
+  if (c.seed) research.unshift(`Based on this video (stay on its theme): “${c.seed.title}” by ${c.seed.ch}, ${num(c.seed.views)} views. Keep its topic, characters and format, but make a fresh new episode, not a copy.`);
   const head = `Make a ${FMT_SPEC[c.fmt]} in the “${c.niche}” niche.\n\nSTYLE: ${style}\n\nCONCEPT: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLE: ${p.titles[0] || ''}\nTHUMBNAIL / COVER TEXT: ${p.thumbText}${c.notes ? `\n\nCREATOR NOTES: ${c.notes}` : ''}${research.length ? `\n\nWHAT'S WORKING IN THIS NICHE (live YouTube data, ${new Date(c.scanAt || Date.now()).toLocaleDateString()}):\n${research.join('\n')}` : ''}`;
   if (c.tool === 'video') {
     const look = `${style} ${c.fmt === 'short' ? 'Vertical 9:16.' : 'Widescreen 16:9.'}`;
@@ -576,15 +578,18 @@ async function aiPacks(ctxs, prov) {
     breakouts: c.bo.map(v => ({ title: v.title, views: v.views, timesChannelSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1) })),
     winningTitlePatterns: c.pats.slice(0, 5).map(p => `${p.label}: ${Math.round(p.top * 100)}% of top videos`),
     hotKeywords: c.kws.slice(0, 15),
-    inspirationVideo: c.seed ? { title: c.seed.title, channel: c.seed.ch, views: c.seed.views, tags: c.seed.tags.slice(0, 12) } : null
+    sourceVideo: c.seed ? { title: c.seed.title, channel: c.seed.ch, views: c.seed.views, format: c.seed.isShort ? 'Short' : 'longform', description: (c.seed.desc || '').slice(0, 700), tags: c.seed.tags.slice(0, 30), hashtags: (c.seed.hashtags || []).slice(0, 10) } : null
   }));
   const c0 = ctxs[0];
   const past = ctxs.flatMap(c => LS.get('names:' + c.niche.toLowerCase() + '|' + c.fmt, [])).slice(0, 15);
   const angle = pick(Object.values(ARCH)).names[0]('[hero]', '[rival]');
-  const style = c0.style === 'custom' ? (c0.custom || 'custom') : STYLE[c0.style];
+  const style = c0.style === 'custom' ? (c0.custom || 'custom') : c0.style === 'match' && !c0.seed ? 'Match the look of the top videos in this niche.' : STYLE[c0.style];
+  const hasSeed = !!c0.seed;
   const prompt = `You are a YouTube strategist for an animation creator. Using the live research below, write one ORIGINAL video idea per format that rides what is working in the niche without copying any video. Use original characters only: no copyrighted characters or brands as the main characters.
-
-Visual style: ${style}
+${hasSeed ? `
+MOST IMPORTANT: the creator picked a source video (sourceVideo in the research). The new idea MUST stay on the same theme as that video: same topic, same kind of characters, same tone and format. Use the creator's OWN original characters: never the source channel's named characters, channel name or branding. Make it feel like the next episode or a fresh twist on it, not a copy and not a different subject. Its title, description, tags and hashtags must fit that same theme.
+` : ''}
+Visual style: ${style}${hasSeed && c0.style !== 'match' ? ' (apply this style to the source video\'s theme; the theme comes first)' : ''}
 Creator notes: ${c0.notes || 'none'}
 Fresh angle to consider this time (use it or beat it): "${angle}"
 ${past.length ? `Do NOT repeat or lightly reword these earlier ideas: ${JSON.stringify(past)}
@@ -595,8 +600,8 @@ ${JSON.stringify(research)}
 Rules:
 - titles: 5 options, under 70 characters, using the winning title patterns. Shorts titles may end with #shorts only if the top videos do.
 - description: concise. Shorts: 2–3 short lines then the hashtags. Longform: a 2-sentence summary, a chapter list (0:00 style), one subscribe line, then hashtags.
-- tags: 15–25 lowercase tags, total under 480 characters.
-- hashtags: exactly 3.
+- tags: 15–25 lowercase tags, total under 480 characters.${hasSeed ? ' Start from the source video\'s tags.' : ''}
+- hashtags: exactly 3.${hasSeed ? ' Use the source video\'s hashtags.' : ''}
 - thumbText: 2–5 punchy words.
 - beats: 5–6 beats with timings (seconds for Shorts, minutes for longform), the first beat is the hook.
 
@@ -687,6 +692,23 @@ async function geminiText(prompt, key = cfg.gkey, schema) {
   throw last;
 }
 
+/* Keep a pack on the source video's theme: reuse its tags and hashtags exactly. */
+function themeToSeed(base, c) {
+  const sd = c.seed, seen = new Set(), tags = [];
+  const sq = x => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), chq = sq(sd.ch || '').replace(/minecraftanimations?|animations?|official|tv|channel$/g, '');
+  const theirs = t => chq.length > 2 && sq(t).includes(chq);
+  const add = t => { t = String(t || '').trim(); const k = t.toLowerCase(); if (t && !theirs(t) && !seen.has(k) && [...tags, t].join(', ').length <= 500) { seen.add(k); tags.push(t); } };
+  (sd.tags || []).forEach(add);
+  if (tags.length < 8) (sd.hashtags || []).map(h => h.slice(1)).filter(h => !/^shorts?$/i.test(h)).forEach(add);
+  if (tags.length < 15) base.tags.forEach(add);
+  base.tags = tags.length ? tags : base.tags;
+  const hs = (sd.hashtags || []).filter(h => h.length > 1 && !theirs(h));
+  if (hs.length) {
+    base.hashtags = hs.slice(0, 5);
+    base.description = base.description.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + base.hashtags.join(' ');
+  }
+}
+
 async function generate() {
   saveST();
   const out = $('#studioOut');
@@ -715,6 +737,7 @@ async function generate() {
   ST.packs = ctxs.map(c => {
     const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
     const base = g && g.titles.length && g.idea.name ? g : formula(c);
+    if (c.seed) themeToSeed(base, c);
     const p = {
       id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula',
       seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
@@ -800,16 +823,19 @@ function vidId(s) {
   } catch {}
   return null;
 }
+async function fetchVideoFull(id) {
+  const j = await yt('videos', { part: 'snippet,statistics,contentDetails,player,status,topicDetails', id, maxHeight: 400 });
+  const raw = (j.items || [])[0]; if (!raw) throw new Error('Video not found. It may be private or deleted.');
+  const ch = (await channelsInfo([raw.snippet.channelId]))[raw.snippet.channelId];
+  return { raw, ch, v: norm(raw, ch, true) };
+}
 async function analyzeVideo(input) {
   const id = vidId(input), o = $('#anOut');
   if (!id) { o.innerHTML = '<div class="err">That doesn\'t look like a YouTube link.</div>'; return; }
   $('#anUrl').value = 'https://youtu.be/' + id;
   o.innerHTML = '<p class="status"><span class="spin"></span> Loading video…</p>';
   try {
-    const j = await yt('videos', { part: 'snippet,statistics,contentDetails,player,status,topicDetails', id, maxHeight: 400 });
-    const raw = (j.items || [])[0]; if (!raw) throw new Error('Video not found. It may be private or deleted.');
-    const ch = (await channelsInfo([raw.snippet.channelId]))[raw.snippet.channelId];
-    const v = norm(raw, ch, true);
+    const { raw, ch, v } = await fetchVideoFull(id);
     const th = raw.snippet.thumbnails || {};
     v.thumbs = ['maxres', 'standard', 'high', 'medium'].filter(k => th[k]).map(k => ({ k, url: th[k].url, w: th[k].width, h: th[k].height }));
     v.caption = raw.contentDetails?.caption === 'true'; v.def = (raw.contentDetails?.definition || '').toUpperCase();
@@ -898,10 +924,18 @@ document.addEventListener('click', async e => {
   else if (a === 'cell') { $$('.cell.sel').forEach(c => c.classList.remove('sel')); t.classList.add('sel'); $('#cellinfo').textContent = `${DAYS[d.d]} ${blk(+d.b, true)} · ${d.n} video${d.n > 1 ? 's' : ''} posted · ${d.a}× the niche's median views per hour`; }
   else if (a === 'analyze') { go('analyzer'); analyzeVideo(d.id); }
   else if (a === 'an-recent') analyzeVideo(d.id);
-  else if (a === 'seed') { const v = findVid(d.id); if (v) { setSeed(v); if (SCAN && !$('#stNiche').value) $('#stNiche').value = SCAN.q; go('studio'); toast('Added as inspiration'); } }
+  else if (a === 'seed') {
+    const v = findVid(d.id); if (!v || $('#stGo').disabled) return;
+    t.disabled = true; t.textContent = 'Loading…';
+    let full = v; try { full = (await fetchVideoFull(d.id)).v; } catch {}
+    t.disabled = false; t.textContent = 'Use in Studio';
+    setSeed(full); if (SCAN) $('#stNiche').value = SCAN.q;
+    ST.fmt = full.isShort ? 'short' : 'long'; syncFmt(); ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; saveST();
+    go('studio'); generate();
+  }
   else if (a === 'clear-seed') setSeed(null);
-  else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; go('studio'); }
-  else if (a === 'an-gen') { if ($('#stGo').disabled) return; setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = 'both'; syncFmt(); go('studio'); generate(); }
+  else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; setSeed(null); saveST(); go('studio'); }
+  else if (a === 'an-gen') { if ($('#stGo').disabled) return; setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = AV.isShort ? 'short' : 'long'; syncFmt(); ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; saveST(); go('studio'); generate(); }
   else if (a === 'an-scan') { go('niche'); runScan(deriveNiche(AV)).catch(() => {}); }
   else if (a === 'thumb') saveThumb(d.u);
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
