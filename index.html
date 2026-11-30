@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -74,7 +74,7 @@
       <label id="stCustomWrap" hidden>Describe your style<input id="stCustom" placeholder="e.g. hand-drawn paper cutout look"></label>
       <div id="stSeed"></div>
       <label>Your angle (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid…"></textarea></label>
-      <label class="check" id="stClaudeWrap" hidden><input type="checkbox" id="stClaude" checked> Write it with Claude (uses your Anthropic key)</label>
+      <label class="check" id="stClaudeWrap" hidden><input type="checkbox" id="stClaude" checked> <span id="stClaudeLabel">Write it with AI</span></label>
       <button class="btn pri" type="submit" id="stGo">Generate content pack</button>
     </form>
     <div id="studioOut" class="out"></div>
@@ -118,7 +118,10 @@
       <label class="form"><span class="note">Language</span>
         <select id="setLang"><option value="en">English</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="fr">French</option><option value="de">German</option><option value="hi">Hindi</option><option value="ja">Japanese</option></select></label>
     </div>
-    <label class="form"><span class="note">Anthropic API key (optional: lets the Studio write packs with Claude)</span>
+    <label class="form"><span class="note">Gemini API key: free AI for the Studio. Get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></span>
+      <input id="setGkey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+    <div class="row" style="margin:0"><button type="button" class="btn sm" id="testGkey">Test Gemini key</button><span id="testGOut" class="note"></span></div>
+    <label class="form"><span class="note">Anthropic API key (optional, paid: uses Claude when no Gemini key is set)</span>
       <input id="setAkey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
     <label class="form"><span class="note">Claude model</span><input id="setModel" spellcheck="false"></label>
     <p class="note" id="quotaNote" style="margin:0"></p>
@@ -130,6 +133,6 @@
   </form>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

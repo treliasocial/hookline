@@ -12,7 +12,9 @@ const LS = {
   set(k, v) { try { localStorage.setItem('hl_' + k, JSON.stringify(v)); return true; } catch { return false; } },
   del(k) { try { localStorage.removeItem('hl_' + k); } catch {} }
 };
-const cfg = Object.assign({ key: '', akey: '', model: 'claude-sonnet-5-5', region: 'US', lang: 'en' }, LS.get('cfg', {}));
+const cfg = Object.assign({ key: '', akey: '', gkey: '', model: 'claude-sonnet-5-5', region: 'US', lang: 'en' }, LS.get('cfg', {}));
+const aiProvider = () => cfg.gkey ? 'gemini' : cfg.akey ? 'claude' : null;
+const AI_NAME = { gemini: 'Gemini', claude: 'Claude' };
 const saveCfg = () => LS.set('cfg', cfg);
 
 const nf = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -568,7 +570,7 @@ function buildPrompt(p, c) {
   return head + '\n\n' + build;
 }
 
-async function claudePacks(ctxs) {
+async function aiPacks(ctxs, prov) {
   const research = ctxs.map(c => ({
     format: c.fmt, niche: c.niche, videosAnalyzed: c.n,
     breakouts: c.bo.map(v => ({ title: v.title, views: v.views, timesChannelSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1) })),
@@ -600,6 +602,17 @@ Rules:
 
 Return ONLY JSON, no prose:
 {"packs":[{"format":"short|long","idea":{"name":"","logline":"","hook":"","beats":[""]},"titles":[""],"description":"","tags":[""],"hashtags":[""],"thumbText":""}]}`;
+  const text = prov === 'gemini' ? await geminiText(prompt) : await claudeText(prompt);
+  const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error(AI_NAME[prov] + ' returned no JSON');
+  const data = JSON.parse(m[0]);
+  const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
+  return (data.packs || []).map(p => ({
+    format: s(p.format), idea: { name: s(p.idea?.name), logline: s(p.idea?.logline), hook: s(p.idea?.hook), beats: a(p.idea?.beats) },
+    titles: a(p.titles).slice(0, 6), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText)
+  }));
+}
+
+async function claudeText(prompt) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': cfg.akey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
@@ -607,14 +620,43 @@ Return ONLY JSON, no prose:
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error?.message || 'Claude error ' + r.status);
-  const text = (j.content || []).map(b => b.text || '').join('');
-  const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Claude returned no JSON');
-  const data = JSON.parse(m[0]);
-  const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
-  return (data.packs || []).map(p => ({
-    format: s(p.format), idea: { name: s(p.idea?.name), logline: s(p.idea?.logline), hook: s(p.idea?.hook), beats: a(p.idea?.beats) },
-    titles: a(p.titles).slice(0, 6), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText)
-  }));
+  return (j.content || []).map(b => b.text || '').join('');
+}
+/* Gemini: free tier via a Google AI Studio key. Picks the best stable Flash model the key can use. */
+async function geminiModels(key) {
+  const cached = LS.get('gmodels', null);
+  if (cached && cached.k === key.slice(-6) && Date.now() - cached.at < 7 * 864e5) return cached.list;
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || 'Gemini error ' + r.status);
+  const ver = n => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|vision|thinking|computer|robotics/.test(n))
+    .map(n => ({ n, score: ver(n) * 10 - (/lite/.test(n) ? 3 : 0) - (/preview|exp/.test(n) ? 4 : 0) - (/-\d{2,}/.test(n.replace(/gemini-[\d.]+/, '')) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score).map(x => x.n);
+  const out = list.length ? list.slice(0, 4) : ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  LS.set('gmodels', { k: key.slice(-6), at: Date.now(), list: out });
+  return out;
+}
+async function geminiText(prompt, key = cfg.gkey) {
+  const models = await geminiModels(key);
+  let last;
+  for (const m of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+      if (text) { LS.set('gmodelUsed', m); return text; }
+      last = new Error('Gemini returned an empty answer');
+    } else {
+      last = new Error(j.error?.message || 'Gemini error ' + r.status);
+      if (r.status === 400 || r.status === 401 || (r.status === 403 && /key/i.test(j.error?.message || ''))) break;
+    }
+  }
+  throw last;
 }
 
 async function generate() {
@@ -635,9 +677,10 @@ async function generate() {
   const fmts = ST.fmt === 'both' ? ['short', 'long'] : [ST.fmt];
   const ctxs = fmts.map(f => context(scan, f, niche));
   let ai = null, mode = 'formula';
-  if (cfg.akey && $('#stClaude').checked) {
-    out.innerHTML = `<p class="status"><span class="spin"></span> Claude is writing your pack…</p>`;
-    try { ai = await claudePacks(ctxs); mode = 'claude'; } catch (e) { warn += (warn ? ' ' : '') + 'Claude couldn\'t write this one (' + e.message + '), so the formula engine was used.'; }
+  const prov = aiProvider();
+  if (prov && $('#stClaude').checked) {
+    out.innerHTML = `<p class="status"><span class="spin"></span> ${AI_NAME[prov]} is writing your pack…</p>`;
+    try { ai = await aiPacks(ctxs, prov); mode = prov; } catch (e) { warn += (warn ? ' ' : '') + AI_NAME[prov] + ' couldn\'t write this one (' + e.message + '), so the formula engine was used.'; }
   }
   const at = Date.now();
   const prevView = ST.view, prevLen = ST.packs.length;
@@ -645,7 +688,7 @@ async function generate() {
     const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
     const base = g && g.titles.length && g.idea.name ? g : formula(c);
     const p = {
-      id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? 'claude' : 'formula',
+      id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula',
       seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
       idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
       times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
@@ -675,8 +718,8 @@ function packHTML(p, saved) {
   const tagStr = p.tags.join(', ');
   return `<div class="pack">
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
-    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea${p.num ? ' #' + p.num : ''} · ${esc(p.niche)}</h3><span class="engine">${p.mode === 'claude' ? 'Written by <b>Claude</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
-      ${p.mode === 'claude' ? '' : '<p class="note" style="margin:0 0 6px">Formula titles fill proven templates with the niche\'s hot topics. For sharper ideas, paste the build prompt below into Claude, or add an Anthropic key in Settings.</p>'}
+    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea${p.num ? ' #' + p.num : ''} · ${esc(p.niche)}</h3><span class="engine">${AI_NAME[p.mode] ? 'Written by <b>' + AI_NAME[p.mode] + '</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
+      ${AI_NAME[p.mode] ? '' : '<p class="note" style="margin:0 0 6px">Formula engine (no AI): templates filled with the niche\'s hot topics. For real AI ideas, add a free Gemini key in ⚙️ Settings.</p>'}
       <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p><div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
       <ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
       ${saved ? '' : '<div class="row" style="margin-bottom:0"><button class="btn" data-act="regen">↻ Give me another idea</button></div>'}</section>
@@ -702,7 +745,7 @@ function syncStudioForm() {
   $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt));
   $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
   $('#stCustomWrap').hidden = ST.style !== 'custom';
-  $('#stClaudeWrap').hidden = !cfg.akey;
+  syncAiToggle();
   if (ST.packs.length) $('#stGo').textContent = 'Generate new idea';
   renderSeed();
 }
@@ -786,7 +829,7 @@ async function saveThumb(url) {
 
 /* ---------- settings ---------- */
 function openSettings() {
-  $('#setKey').value = cfg.key; $('#setAkey').value = cfg.akey; $('#setModel').value = cfg.model;
+  $('#setKey').value = cfg.key; $('#setAkey').value = cfg.akey; $('#setGkey').value = cfg.gkey; $('#testGOut').textContent = ''; $('#setModel').value = cfg.model;
   $('#setRegion').value = cfg.region; $('#setLang').value = cfg.lang; $('#testOut').textContent = '';
   $('#quotaNote').textContent = `Used today: ${num(quota().u)} of 10,000 free units. A niche scan costs about 300, analyzing a video costs 2. Scans are cached for 6 hours.`;
   const d = $('#settings'); if (!d.open) d.showModal();
@@ -837,6 +880,16 @@ document.addEventListener('click', async e => {
   else if (a === 'settings') openSettings();
   else if (a === 'regen') { if (!t.disabled) generate(); }
 });
+function syncAiToggle() {
+  const p = aiProvider(); $('#stClaudeWrap').hidden = !p;
+  $('#stClaudeLabel').textContent = p === 'gemini' ? 'Write it with AI (Gemini, free)' : 'Write it with AI (Claude)';
+}
+$('#testGkey').addEventListener('click', async () => {
+  const k = $('#setGkey').value.trim(), o = $('#testGOut'); if (!k) { o.textContent = 'Paste a key first'; return; }
+  o.textContent = 'Testing…'; o.style.color = '';
+  try { LS.del('gmodels'); const t = await geminiText('Reply with JSON {"ok":true}', k); o.textContent = '✓ Gemini works (' + LS.get('gmodelUsed', '') + ')'; o.style.color = 'var(--green)'; }
+  catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
+});
 function syncFmt() { $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt)); }
 $('#stFmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.fmt = b.dataset.f; syncFmt(); saveST(); });
 $('#stStyle').addEventListener('change', e => { ST.style = e.target.value; $('#stCustomWrap').hidden = ST.style !== 'custom'; saveST(); });
@@ -860,9 +913,9 @@ $('#clearCache').addEventListener('click', () => { LS.get('scanidx', []).forEach
 $('#setForm').addEventListener('submit', e => {
   if (e.submitter && e.submitter.value === 'save') {
     const changedRegion = cfg.region !== $('#setRegion').value || cfg.lang !== $('#setLang').value;
-    cfg.key = $('#setKey').value.trim(); cfg.akey = $('#setAkey').value.trim(); cfg.model = $('#setModel').value.trim() || 'claude-sonnet-5-5';
+    cfg.key = $('#setKey').value.trim(); cfg.akey = $('#setAkey').value.trim(); cfg.gkey = $('#setGkey').value.trim(); cfg.model = $('#setModel').value.trim() || 'claude-sonnet-5-5';
     cfg.region = $('#setRegion').value; cfg.lang = $('#setLang').value; saveCfg();
-    $('#stClaudeWrap').hidden = !cfg.akey; toast('Settings saved');
+    syncAiToggle(); toast('Settings saved');
     if (!SCAN) renderNiche(); else if (changedRegion) toast('Region changed: refresh your scan');
   }
 });

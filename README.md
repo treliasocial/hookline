@@ -28,9 +28,11 @@ In [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/
 
 With these set, the key won't work on any other site, even if someone copies it.
 
-### Optional: Claude-written packs
+### Free AI ideas (recommended)
 
-Add an Anthropic API key in **⚙️ Settings** to have Claude write the Studio packs. Without a key, the Studio uses its built-in formula engine, and you can paste its build prompt into Claude yourself.
+Get a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and paste it into **⚙️ Settings → Gemini API key**. Tap **Test Gemini key**, then **Save**. The Studio then has Gemini write every pack from the live niche data and tells it not to repeat earlier ideas. Gemini's free tier has daily limits but needs no credit card.
+
+You can add an Anthropic key instead if you prefer Claude (paid). With neither key, the Studio falls back to its built-in formula engine, which fills templates with the niche's hot topics.
 
 ## Quota
 
