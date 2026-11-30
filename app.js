@@ -602,16 +602,36 @@ Rules:
 
 Return ONLY JSON, no prose:
 {"packs":[{"format":"short|long","idea":{"name":"","logline":"","hook":"","beats":[""]},"titles":[""],"description":"","tags":[""],"hashtags":[""],"thumbText":""}]}`;
-  const text = prov === 'gemini' ? await geminiText(prompt) : await claudeText(prompt);
-  const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error(AI_NAME[prov] + ' returned no JSON');
-  const data = JSON.parse(m[0]);
+  const text = prov === 'gemini' ? await geminiText(prompt, cfg.gkey, PACK_SCHEMA) : await claudeText(prompt);
+  const vals = parseLoose(text);
+  const packs = vals.flatMap(v => Array.isArray(v) ? v : v && Array.isArray(v.packs) ? v.packs : v && (v.idea || v.titles) ? [v] : []).filter(p => p && typeof p === 'object');
+  if (!packs.length) throw new Error(AI_NAME[prov] + ' returned an answer HookLine couldn\'t read');
   const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
-  return (data.packs || []).map(p => ({
+  return packs.map(p => ({
     format: s(p.format), idea: { name: s(p.idea?.name), logline: s(p.idea?.logline), hook: s(p.idea?.hook), beats: a(p.idea?.beats) },
     titles: a(p.titles).slice(0, 6), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText)
   }));
 }
 
+/* Reads JSON even when a model wraps it in fences or sends more than one object. */
+function parseLoose(text) {
+  const t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+  try { return [JSON.parse(t)]; } catch {}
+  const vals = []; let depth = 0, start = -1, inStr = false, bs = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (inStr) { if (bs) bs = false; else if (ch === '\\') bs = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{' || ch === '[') { if (depth === 0) start = i; depth++; }
+    else if ((ch === '}' || ch === ']') && depth > 0) { depth--; if (depth === 0 && start >= 0) { try { vals.push(JSON.parse(t.slice(start, i + 1))); } catch {} start = -1; } }
+  }
+  return vals;
+}
+const STR = { type: 'STRING' }, STRS = { type: 'ARRAY', items: STR };
+const PACK_SCHEMA = { type: 'OBJECT', required: ['packs'], properties: { packs: { type: 'ARRAY', items: { type: 'OBJECT',
+  required: ['format', 'idea', 'titles', 'description', 'tags', 'hashtags', 'thumbText'],
+  properties: { format: STR, idea: { type: 'OBJECT', required: ['name', 'logline', 'hook', 'beats'], properties: { name: STR, logline: STR, hook: STR, beats: STRS } },
+    titles: STRS, description: STR, tags: STRS, hashtags: STRS, thumbText: STR } } } } };
 async function claudeText(prompt) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -632,20 +652,28 @@ async function geminiModels(key) {
   const ver = n => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
     .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|vision|thinking|computer|robotics/.test(n))
-    .map(n => ({ n, score: ver(n) * 10 - (/lite/.test(n) ? 3 : 0) - (/preview|exp/.test(n) ? 4 : 0) - (/-\d{2,}/.test(n.replace(/gemini-[\d.]+/, '')) ? 1 : 0) }))
-    .sort((a, b) => b.score - a.score).map(x => x.n);
-  const out = list.length ? list.slice(0, 4) : ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    .map(n => ({ n, lite: /lite/.test(n), score: ver(n) * 10 - (/preview|exp/.test(n) ? 40 : 0) - (/-\d{2,}/.test(n.replace(/gemini-[\d.]+/, '')) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score);
+  // Flash-Lite first: answers in seconds. Full Flash models think for a minute or more, so they're the backup.
+  const out = [...list.filter(x => x.lite).slice(0, 2), ...list.filter(x => !x.lite).slice(0, 2)].map(x => x.n);
+  if (!out.length) out.push('gemini-flash-lite-latest', 'gemini-flash-latest');
   LS.set('gmodels', { k: key.slice(-6), at: Date.now(), list: out });
   return out;
 }
-async function geminiText(prompt, key = cfg.gkey) {
-  const models = await geminiModels(key);
+async function geminiText(prompt, key = cfg.gkey, schema) {
+  const all = await geminiModels(key), used = LS.get('gmodelUsed', '');
+  const models = all.includes(used) ? [used, ...all.filter(m => m !== used)] : all;
   let last;
   for (const m of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
-    });
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 90000);
+    let r;
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: ac.signal,
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, responseMimeType: 'application/json', maxOutputTokens: 8192, ...(schema ? { responseSchema: schema } : {}) } })
+      });
+    } catch (e) { clearTimeout(timer); last = new Error(e.name === 'AbortError' ? 'Gemini took too long' : 'Network error reaching Gemini'); continue; }
+    clearTimeout(timer);
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
       const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
@@ -835,8 +863,15 @@ function openSettings() {
   const d = $('#settings'); if (!d.open) d.showModal();
 }
 function readSetup() {
-  const m = location.hash.match(/^#(?:setup|key)=([A-Za-z0-9_-]{20,})/);
-  if (m) { cfg.key = m[1]; saveCfg(); history.replaceState(null, '', location.pathname + location.search + '#niche'); setTimeout(() => toast('YouTube key saved on this device'), 300); }
+  const h = location.hash.slice(1); if (!/(^|&)(setup|key|gkey)=/.test(h)) return;
+  const got = [];
+  for (const part of h.split('&')) {
+    const [k, v] = part.split('='); if (!v) continue;
+    if ((k === 'key' || k === 'setup') && /^[A-Za-z0-9_.-]{20,}$/.test(v)) { cfg.key = v; got.push('YouTube'); }
+    if (k === 'gkey' && /^[A-Za-z0-9_.-]{20,}$/.test(v)) { cfg.gkey = v; LS.del('gmodels'); got.push('Gemini'); }
+  }
+  saveCfg(); history.replaceState(null, '', location.pathname + location.search + '#niche');
+  if (got.length) setTimeout(() => toast(got.join(' + ') + ' key saved on this device'), 300);
 }
 
 /* ---------- routing + events ---------- */
@@ -919,7 +954,7 @@ $('#setForm').addEventListener('submit', e => {
     if (!SCAN) renderNiche(); else if (changedRegion) toast('Region changed: refresh your scan');
   }
 });
-window.addEventListener('hashchange', () => { readSetup(); show(); });
+window.addEventListener('hashchange', () => { readSetup(); syncAiToggle(); show(); });
 
 /* ---------- init ---------- */
 readSetup();
