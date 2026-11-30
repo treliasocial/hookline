@@ -372,9 +372,11 @@ function context(scan, fmt, niche) {
   const seedTags = seed ? (seed.tags || []).map(g => g.toLowerCase()) : [];
   const cands = [...(seed ? seedTerms(seed, niche) : []), ...kws, ...seedTags];
   const hot = [], squash = x => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const chans = new Set(scan ? scan.videos.map(v => squash(v.ch)) : []); if (seed) chans.add(squash(seed.ch));
   for (const c of cands) {
     const w = tok(c);
     if (!w.length || w.length > 3 || w.some(x => sw.has(x) || nw.has(x) || chw.has(x) || GENERIC.has(x)) || w.every(x => STOP.has(x)) || w.some(x => /^\d+$/.test(x))) continue;
+    if (chans.has(squash(c))) continue;
     if (!hot.some(h => squash(h) === squash(c) || squash(h).includes(squash(c)) || squash(c).includes(squash(h)))) hot.push(tcase(w.join(' ')));
     if (hot.length >= 8) break;
   }
@@ -461,6 +463,27 @@ const CTA_S = ['Who should win? Comment below 👇', 'Would you have done it dif
 const SUB_L = [n => `Subscribe for more ${n}.`, n => `New ${n} every week. Subscribe so you don't miss part 2.`, () => 'Which round was your favorite? Tell me in the comments.'];
 const EMOJI = ['😱', '🔥', '💀', '😳', '⚡', '🤯'];
 const cap = x => /^pov/.test(x) ? x : x.charAt(0).toUpperCase() + x.slice(1);
+const ATAGS = {
+  vs: (s, t) => [`${s} vs ${t}`, `${t} vs ${s}`, 'who wins'], can: (s, t) => [`can ${s} beat ${t}`, 'impossible challenge'],
+  made: (s, t) => [`i made ${s} fight ${t}`, 'animator vs animation'], levels: s => [`${s} 100 levels`, 'level 100', 'levels challenge'],
+  cliff: () => ['last chance', 'one life left', 'cliffhanger'], pov: (s, t) => [`pov ${t}`, 'pov animation'],
+  help: s => ['interactive shorts', `help ${s}`, 'save him'], grow: (s, t) => [`giant ${t}`, 'gets bigger every time'],
+  swap: (s, t) => [`${s} becomes ${t}`, 'what if', 'body swap'], team: (s, t) => [`${s} and ${t}`, 'team up', 'enemies to allies'],
+  secret: (s, t) => [`${t} secret`, 'hidden details', 'mystery'], timer: s => ['60 second challenge', `${s} 60 seconds`, 'rules change'],
+  origin: s => [`${s} origin story`, 'how it started', 'backstory'], rank: (s, t) => [`every ${t} ranked`, 'tier list']
+};
+function bookSlot(c) {
+  if (!c.slots.length) return null;
+  const k = 'booked:' + c.niche.toLowerCase() + '|' + c.fmt, now = Date.now();
+  const booked = LS.get(k, []).filter(t => t > now);
+  const cands = [];
+  for (let w = 0; w < 8; w++) for (const sl of c.slots) { const d = nextSlot(sl.d, sl.b); d.setDate(d.getDate() + 7 * w); cands.push({ d, sl }); }
+  cands.sort((x, y) => x.d - y.d);
+  const f = cands.find(x => !booked.includes(x.d.getTime()));
+  if (!f) return null;
+  booked.push(f.d.getTime()); LS.set(k, booked);
+  return { when: fmtWhen(f.d), label: `${DAYS[f.sl.d]} ${blk(f.sl.b, true)}`, avg: f.sl.avg, n: f.sl.n };
+}
 const histKey = c => 'gens:' + c.niche.toLowerCase() + '|' + c.fmt;
 function formula(c) {
   const S = c.subject || 'Hero';
@@ -480,14 +503,16 @@ function formula(c) {
   const name = cap(pick(A.names)(S, T)), log = cap(pick(A.log)(S, T)), hook = cap(pick(A.hooks)(S, T));
   // titles: the chosen angle first, then pattern-matched angles, never repeated
   const titleAngles = [archKey, ...shuffle(Object.keys(boost)).sort((a, b) => boost[b] - boost[a]), ...shuffle(keys)];
+  const tk = 'titles:' + histKey(c), usedT = LS.get(tk, []);
   const titles = [];
-  for (const k of [...new Set(titleAngles)]) {
+  for (const pass of [0, 1]) for (const k of [...new Set(titleAngles)]) {
+    if (titles.length >= 5) break;
     for (const f of shuffle(ARCH[k].titles)) {
       const t = cap(f(S, titles.length % 3 === 2 ? T2 : T));
-      if (!titles.includes(t) && [...t].length <= 80) { titles.push(t); break; }
+      if (!titles.includes(t) && [...t].length <= 80 && (pass || !usedT.includes(t))) { titles.push(t); break; }
     }
-    if (titles.length >= 5) break;
   }
+  LS.set(tk, [...titles, ...usedT].slice(0, 40));
   const useEmoji = c.pats.some(p => p.k === 'emoji' && p.top >= 0.3), useHash = c.fmt === 'short' && c.pats.some(p => p.k === 'hash' && p.top >= 0.3);
   const titlesF = titles.map((t, i) => (useEmoji && i < 2 ? t + ' ' + pick(EMOJI) : t) + (useHash ? ' #shorts' : ''));
   const twist = pick(TWISTS)(S, T, T2);
@@ -507,8 +532,8 @@ function formula(c) {
   ];
   const tags = [];
   const addTag = t => { t = t.toLowerCase().trim(); if (t && !tags.includes(t) && tags.join(',').length + t.length < 470) tags.push(t); };
-  [c.niche, S, `${S} vs ${T}`, T, T2, ...shuffle(c.kws.slice(0, 14)), ...shuffle((c.seed?.tags || []).slice(0, 10)), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
-  const hashtags = [...new Set([camel(S), camel(pick([T, T2, c.niche])), c.fmt === 'short' ? '#shorts' : camel(c.niche)])].slice(0, 3);
+  [c.niche, S, T, ...ATAGS[archKey](lc(S), lc(T)), T2, ...shuffle(c.kws.slice(0, 16)).slice(0, 8), ...shuffle((c.seed?.tags || []).slice(0, 12)).slice(0, 5), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
+  const hashtags = [...new Set([camel(S), camel(T), c.fmt === 'short' ? pick(['#shorts', '#shorts', camel(ATAGS[archKey](lc(S), lc(T))[0])]) : pick([camel(c.niche), camel(ATAGS[archKey](lc(S), lc(T))[0])])])].slice(0, 3);
   const description = c.fmt === 'short'
     ? `${pick(OPEN_S)(S, T, log)}\n${pick(CTA_S)}\n\n${hashtags.join(' ')}`
     : `${log}\n\n0:00 Cold open\n0:30 The setup\n2:00 Round 1\n3:00 Round 2\n4:00 Round 3\n5:00 The twist\n7:00 ${pick(['Final showdown', 'The comeback', 'Last round'])}\n\n${pick(SUB_L)(c.niche)}\n\n${hashtags.join(' ')}`;
@@ -624,6 +649,7 @@ async function generate() {
       seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
       idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
       times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
+      slot: bookSlot(c),
       n: c.n, warn
     };
     p.prompt = buildPrompt(p, c);
@@ -634,7 +660,7 @@ async function generate() {
   });
   const keepView = prevLen === fmts.length ? prevView : 0;
   ST.view = Math.min(keepView, fmts.length - 1); LS.set('packs', ST.packs);
-  renderPacks();
+  renderPacks(false, true);
   out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   toast(ST.packs.length > 1 ? 'New Shorts + longform ideas' : 'New idea generated');
   } catch (e) {
@@ -643,7 +669,7 @@ async function generate() {
     btn.disabled = false; btn.textContent = 'Generate new idea';
   }
 }
-const packText = p => `IDEA: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST TIMES (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+const packText = p => `IDEA: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.slot ? p.slot.when + ' (' + TZ + ')' : 'no data'}\n\nBEST WINDOWS (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
 function packHTML(p, saved) {
   const blk2 = (title, body, copyText, extra = '') => `<section class="blk"><header><h3>${title}</h3>${extra}${copyText != null ? `<button class="btn sm" data-act="copy" data-c="${clip(copyText)}">Copy</button>` : ''}</header>${body}</section>`;
   const tagStr = p.tags.join(', ');
@@ -659,15 +685,16 @@ function packHTML(p, saved) {
     ${blk2(`Tags · ${tagStr.length}/500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
     <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, p.hashtags.join(' '))}
     ${blk2('Thumbnail / cover text', `<h2 style="margin:0">${esc(p.thumbText)}</h2>`, p.thumbText)}</div>
-    ${blk2(`Best post times · ${esc(TZ)}`, p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>', null)}
+    ${blk2(`Post time · ${esc(TZ)}`, (p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.slot.when)}</b><small>${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Each new idea gets the next open slot so they don't clash.</small></div><h3 style="margin:12px 0 0;font-size:13px;color:var(--mut)">Best windows in this niche</h3>` : '') + (p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.slot ? p.slot.when : null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
     <div class="row">${saved ? '' : '<button class="btn" data-act="regen">↻ New idea</button>'}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
   </div>`;
 }
-function renderPacks(saved) {
+function renderPacks(saved, fresh) {
   const o = $('#studioOut');
   if (!ST.packs.length) { o.innerHTML = ''; return; }
   const p = ST.packs[Math.min(ST.view, ST.packs.length - 1)];
+  setTimeout(() => { if (fresh) $$('#studioOut .blk').forEach((b, i) => { b.style.animationDelay = i * 60 + 'ms'; b.classList.add('fresh'); }); });
   o.innerHTML = (ST.packs.length > 1 ? `<div class="seg" style="margin-bottom:10px">${ST.packs.map((x, i) => `<button data-act="pack-tab" data-i="${i}" data-f="${x.fmt}" class="${i === ST.view ? 'on' : ''}">${x.fmt === 'short' ? 'Shorts pack' : 'Longform pack'}</button>`).join('')}</div>` : '') + packHTML(p, saved);
 }
 function syncStudioForm() {
