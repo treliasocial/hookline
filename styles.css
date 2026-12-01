@@ -200,3 +200,5 @@ dialog .hd h2{margin-right:auto}
 
 .aihint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#4cc9f014;border:1px solid #4cc9f055;border-radius:12px;padding:10px 12px;font-size:13.5px}
 .aihint span{flex:1 1 200px}
+.theme{padding:9px 0;border-bottom:1px solid var(--line)}.theme:last-child{border:0}.theme p{margin:3px 0}.theme small{color:var(--mut);font-size:12.5px}
+.score{color:var(--gold);font-weight:700;margin-left:6px;font-family:'Space Grotesk'}

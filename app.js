@@ -310,9 +310,11 @@ function renderNiche() {
     <div class="kpi"><b>${fast ? esc(num(fast.vph)) + '/hr' : '–'}</b><span>fastest video</span></div>
     <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>${Math.round(shortShare * 100)}% of top 20 are Shorts</span></div>
   </div>
-  <div class="row"><div class="seg">${[['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Post times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="row"><div class="seg">${[['ai', '✦ AI briefing'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Post times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="seg">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button data-act="fmt" data-f="${k}" class="${NS.f === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
-  if (NS.sub === 'trend') {
+  if (NS.sub === 'ai') {
+    h += '<div id="briefOut"></div>';
+  } else if (NS.sub === 'trend') {
     h += `<p class="note">Fastest-growing videos (views per hour) from the last 7 days.</p><div class="list">${F.trend.map((v, i) => card(v, i)).join('') || '<p class="note">No videos in this format.</p>'}</div>`;
   } else if (NS.sub === 'bo') {
     const sec = (f, label) => `<h3 style="margin-top:14px">${label}</h3><div class="list">${A.F[f].bo.slice(0, NS.f === 'all' ? 8 : 15).map((v, i) => card(v, i)).join('') || '<p class="note">None found in this scan.</p>'}</div>`;
@@ -331,6 +333,7 @@ function renderNiche() {
       ${F.pats.map(p => `<div class="pat"><div>${esc(p.label)}<small>${p.lift >= 1.15 ? fx(p.lift) + ' more common than average' : 'common across the niche'}</small></div><span>${Math.round(p.top * 100)}%</span></div>`).join('') || '<p class="note">No clear pattern.</p>'}</div></div>`;
   }
   o.innerHTML = h;
+  if (NS.sub === 'ai') fillBrief();
 }
 
 /* ---------- studio ---------- */
@@ -665,7 +668,7 @@ async function geminiModels(key) {
   LS.set('gmodels', { k: key.slice(-6), at: Date.now(), list: out });
   return out;
 }
-async function geminiText(prompt, key = cfg.gkey, schema) {
+async function geminiText(prompt, key = cfg.gkey, schema, images = [], temp = 1.1) {
   const all = await geminiModels(key), used = LS.get('gmodelUsed', '');
   const models = all.includes(used) ? [used, ...all.filter(m => m !== used)] : all;
   let last;
@@ -675,7 +678,7 @@ async function geminiText(prompt, key = cfg.gkey, schema) {
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: ac.signal,
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, responseMimeType: 'application/json', maxOutputTokens: 8192, ...(schema ? { responseSchema: schema } : {}) } })
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [...images.map(i => ({ inline_data: { mime_type: i.mime, data: i.data } })), { text: prompt }] }], generationConfig: { temperature: temp, responseMimeType: 'application/json', maxOutputTokens: 8192, ...(schema ? { responseSchema: schema } : {}) } })
       });
     } catch (e) { clearTimeout(timer); last = new Error(e.name === 'AbortError' ? 'Gemini took too long' : 'Network error reaching Gemini'); continue; }
     clearTimeout(timer);
@@ -863,12 +866,14 @@ function renderAnalyzer() {
     <div class="mgrid">${m(num(v.views), 'views')}${m(num(v.likes), 'likes')}${m(num(v.comments), 'comments')}${m(pct(v.eng), 'engagement')}${m(num(v.vph) + '/hr', 'views per hour')}${m(v.ratio != null ? fx(v.ratio) : '–', 'views ÷ subs')}${m(clock(v.dur), v.isShort ? 'Short' : 'long-form')}${m(ago(v.ageH), 'old')}${m(new Date(v.pub).toLocaleDateString([], { month: 'short', day: 'numeric' }), 'posted ' + new Date(v.pub).getFullYear() + ', ' + new Date(v.pub).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${m(CATS[v.cat] || '–', 'category')}${m((v.def || '–') + (v.caption ? ' · CC' : ''), 'quality')}${m(v.kids ? 'Yes' : 'No', 'made for kids')}</div>
     ${v.topics.length ? `<p class="note">Topics: ${esc(v.topics.join(', '))}</p>` : ''}
   </div><div class="pack">
+    <div id="aiBreak" class="pack"></div>
     <section class="blk"><header><h3>Title · ${[...v.title].length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.title)}">Copy</button></header><b>${esc(v.title)}</b>${pats.length ? `<div class="tags" style="margin-top:8px">${pats.map(p => `<span class="tag">${esc(p)}</span>`).join('')}</div>` : ''}</section>
     <section class="blk"><header><h3>Description · ${v.desc.length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.desc)}">Copy</button></header><pre class="txt">${esc(v.desc) || '<span class="note">No description.</span>'}</pre></section>
     <section class="blk"><header><h3>Tags · ${v.tags.length} · ${v.tags.join(', ').length}/500</h3>${v.tags.length ? `<button class="btn sm" data-act="copy" data-c="${clip(v.tags.join(', '))}">Copy</button>` : ''}</header>${v.tags.length ? `<div class="tags">${v.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '<p class="note" style="margin:0">This video has no public tags.</p>'}</section>
     ${hashes.length ? `<section class="blk"><header><h3>Hashtags</h3><button class="btn sm" data-act="copy" data-c="${clip(hashes.join(' '))}">Copy</button></header><div class="tags">${hashes.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></section>` : ''}
     <section class="blk thumbbox"><header><h3>Thumbnail</h3></header><img src="${esc(best)}" alt="Video thumbnail"><div class="acts">${(v.thumbs || []).map(t => `<button class="btn sm${t.k === 'maxres' || t === v.thumbs[0] ? ' pri' : ''}" data-act="thumb" data-u="${esc(t.url)}">Save ${t.w}×${t.h}</button>`).join('')}</div></section>
   </div></div>`;
+  fillBreakdown();
 }
 async function saveThumb(url) {
   const name = (AV ? AV.id : 'thumbnail') + '-thumbnail.jpg';
@@ -879,6 +884,164 @@ async function saveThumb(url) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Thumbnail saved');
   } catch (e) { if (e && e.name === 'AbortError') return; window.open(url, '_blank', 'noopener'); toast('Opened image: press and hold to save'); }
+}
+
+/* ---------- AI everywhere (Gemini first) ---------- */
+async function aiJSON(prompt, schema, images = [], temp = 0.8) {
+  const prov = aiProvider(); if (!prov) throw new Error('Add your free Gemini key in ⚙️ Settings to use AI.');
+  const text = prov === 'gemini' ? await geminiText(prompt, cfg.gkey, schema, images, temp)
+    : await claudeText(prompt + '\n\nReturn ONLY JSON in this shape: ' + JSON.stringify(schema));
+  const v = parseLoose(text).find(x => x && typeof x === 'object' && !Array.isArray(x));
+  if (!v) throw new Error(AI_NAME[prov] + ' returned an answer HookLine couldn\'t read');
+  return v;
+}
+function lsKeep(group, k, v, max = 20) {
+  const idx = LS.get('idx:' + group, []).filter(x => x !== k); idx.unshift(k);
+  while (idx.length > max) LS.del(idx.pop());
+  LS.set('idx:' + group, idx); LS.set(k, v);
+}
+const IDEAS = new Map();
+const ideaRef = o => { const k = 'i' + IDEAS.size; IDEAS.set(k, o); return k; };
+const aS = x => typeof x === 'string' ? x : '', aA = x => Array.isArray(x) ? x : [];
+const noAiHint = what => `<div class="aihint"><span>Add your free Gemini key to get ${what}.</span><button class="btn sm pri" data-act="settings">Add Gemini key</button></div>`;
+
+/* Niche briefing */
+const BRIEF_SCHEMA = { type: 'OBJECT', required: ['headline', 'summary', 'themes', 'shorts', 'longform', 'titleFormulas', 'gaps', 'ideas'], properties: {
+  headline: STR, summary: STR, themes: { type: 'ARRAY', items: { type: 'OBJECT', required: ['name', 'why'], properties: { name: STR, why: STR, examples: STRS } } },
+  shorts: STR, longform: STR, titleFormulas: STRS, gaps: STRS,
+  ideas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'format', 'hook'], properties: { title: STR, format: STR, hook: STR } } } } };
+async function loadBrief(scan, force) {
+  const k = 'brief:' + scan.q.toLowerCase() + '|' + scan.at;
+  if (!force) { const c = LS.get(k, null); if (c) return c; }
+  const A = analyze(scan);
+  const vid = v => ({ title: v.title, format: v.isShort ? 'short' : 'long', views: v.views, viewsPerHour: Math.round(v.vph), timesSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1), channel: v.ch });
+  const data = { niche: scan.q, windowDays: scan.days, videosAnalyzed: A.F.all.list.length, shorts: A.F.short.list.length, longform: A.F.long.list.length,
+    medianViewsShorts: Math.round(A.F.short.mv), medianViewsLong: Math.round(A.F.long.mv), trending: A.F.all.trend.slice(0, 12).map(vid),
+    breakoutShorts: A.F.short.bo.slice(0, 8).map(vid), breakoutLong: A.F.long.bo.slice(0, 8).map(vid), hotKeywords: A.kw.slice(0, 15).map(x => x.t),
+    titlePatterns: A.F.all.pats.slice(0, 6).map(p => `${p.label}: ${Math.round(p.top * 100)}% of top videos`),
+    bestPostTimes: A.F.all.heat.best.map(c => `${DAYS[c.d]} ${blk(c.b, true)} (${c.avg.toFixed(1)}x median speed)`) };
+  const prompt = `You are a sharp YouTube strategist. Read this live data about the "${scan.q}" niche and brief a creator who makes animated videos. Be specific to these videos: name real patterns you see in the titles and numbers, not generic advice.
+
+Data:
+${JSON.stringify(data)}
+
+Write:
+- headline: the single biggest finding, one sentence.
+- summary: 2-3 sentences on what is working right now and why.
+- themes: the 3-4 content themes driving views, each with why it works and 1-2 example titles from the data.
+- shorts: one sentence on what wins in Shorts here.
+- longform: one sentence on what wins in longform here.
+- titleFormulas: 3-4 reusable title formulas the winners use, like "Which X Is the Y? 1, 2 or 3?".
+- gaps: 2-3 openings nobody is covering well yet.
+- ideas: 4 original video ideas (a mix of "short" and "long") that use these findings, each with a title, format and a one-line hook. Original characters only, never another creator's characters or channel name.`;
+  const b = await aiJSON(prompt, BRIEF_SCHEMA, [], 0.7);
+  lsKeep('brief', k, b, 10); return b;
+}
+function briefHTML(b, scan) {
+  return `<div class="pack">
+  <section class="blk idea"><header><h3>AI briefing · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="brief-retry">Refresh</button></header><h2>${esc(aS(b.headline))}</h2><p class="log">${esc(aS(b.summary))}</p></section>
+  <section class="blk"><header><h3>What's driving views</h3></header>${aA(b.themes).map(t => `<div class="theme"><b>${esc(aS(t.name))}</b><p>${esc(aS(t.why))}</p>${aA(t.examples).length ? `<small>${aA(t.examples).map(x => '“' + esc(aS(x)) + '”').join(' · ')}</small>` : ''}</div>`).join('')}</section>
+  <div class="two"><section class="blk"><header><h3>What wins in Shorts</h3></header><p style="margin:0">${esc(aS(b.shorts))}</p></section><section class="blk"><header><h3>What wins in longform</h3></header><p style="margin:0">${esc(aS(b.longform))}</p></section></div>
+  <section class="blk"><header><h3>Title formulas that win here</h3></header><div class="titles">${aA(b.titleFormulas).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
+  <section class="blk"><header><h3>Openings nobody owns yet</h3></header><ul class="beats">${aA(b.gaps).map(g => `<li>${esc(aS(g))}</li>`).join('')}</ul></section>
+  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${aS(i.format) === 'long' ? 'Longform' : 'Short'} · ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
+}
+async function fillBrief(force) {
+  const o = $('#briefOut'), scan = SCAN; if (!o || !scan) return;
+  if (!aiProvider()) { o.innerHTML = noAiHint('an AI briefing on this niche'); return; }
+  o.innerHTML = '<section class="blk"><p class="status" style="margin:0"><span class="spin"></span> Gemini is reading this niche…</p></section>';
+  try { const b = await loadBrief(scan, force); if (SCAN === scan && $('#briefOut')) $('#briefOut').innerHTML = briefHTML(b, scan); }
+  catch (e) { if ($('#briefOut')) $('#briefOut').innerHTML = `<div class="err">${esc(e.message)}</div><button class="btn sm" data-act="brief-retry">Try again</button>`; }
+}
+
+/* Video breakdown (reads the thumbnail image too) */
+const BREAK_SCHEMA = { type: 'OBJECT', required: ['verdict', 'whyItWorked', 'thumbnail', 'title', 'seo', 'remixIdeas'], properties: {
+  verdict: STR, whyItWorked: STRS,
+  thumbnail: { type: 'OBJECT', required: ['score', 'notes'], properties: { score: { type: 'NUMBER' }, notes: STR } },
+  title: { type: 'OBJECT', required: ['score', 'notes', 'alternatives'], properties: { score: { type: 'NUMBER' }, notes: STR, alternatives: STRS } },
+  seo: STRS, remixIdeas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'angle'], properties: { title: STR, angle: STR } } } } };
+async function thumbB64(v) {
+  try {
+    const u = (v.thumbs || []).find(t => t.k === 'high' || t.k === 'standard')?.url || v.thumb;
+    const r = await fetch(u); if (!r.ok) return null;
+    const b = await r.blob();
+    const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(b); });
+    return { mime: b.type || 'image/jpeg', data };
+  } catch { return null; }
+}
+const score10 = n => { n = Math.max(0, Math.min(10, +n || 0)); return `<span class="score">${Number.isInteger(n) ? n : n.toFixed(1)}/10</span>`; };
+function breakHTML(b, v) {
+  return `<section class="blk idea"><header><h3>AI breakdown · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="break-retry">Redo</button></header>
+  <h2 style="font-size:19px">${esc(aS(b.verdict))}</h2><ul class="beats">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>
+  <section class="blk"><header><h3>Thumbnail ${score10(b.thumbnail?.score)}</h3></header><p style="margin:0">${esc(aS(b.thumbnail?.notes))}</p></section>
+  <section class="blk"><header><h3>Title ${score10(b.title?.score)}</h3></header><p style="margin:0 0 8px">${esc(aS(b.title?.notes))}</p><div class="titles">${aA(b.title?.alternatives).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
+  <section class="blk"><header><h3>SEO fixes</h3></header><ul class="beats">${aA(b.seo).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>
+  <section class="blk"><header><h3>Remix ideas</h3></header><div class="titles">${aA(b.remixIdeas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${esc(aS(i.angle))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ fromVideo: true, fmt: v.isShort ? 'short' : 'long', title: aS(i.title), hook: aS(i.angle) })}">Build</button></div>`).join('')}</div></section>`;
+}
+async function fillBreakdown(force) {
+  const o = $('#aiBreak'), v = AV; if (!o || !v) return;
+  if (!aiProvider()) { o.innerHTML = noAiHint('an AI breakdown of why this video works'); return; }
+  const k = 'break:' + v.id, c = !force && LS.get(k, null);
+  if (c) { o.innerHTML = breakHTML(c, v); return; }
+  o.innerHTML = '<section class="blk"><p class="status" style="margin:0"><span class="spin"></span> Gemini is breaking this video down…</p></section>';
+  try {
+    const img = aiProvider() === 'gemini' ? await thumbB64(v) : null;
+    const data = { title: v.title, format: v.isShort ? 'Short' : 'longform', duration: clock(v.dur), views: v.views, likes: v.likes, comments: v.comments, engagementRate: pct(v.eng),
+      viewsPerHour: Math.round(v.vph), channelSubscribers: v.subs, viewsDividedBySubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1),
+      description: (v.desc || '').slice(0, 1500), tags: (v.tags || []).slice(0, 40) };
+    const prompt = `You are a YouTube growth analyst. ${img ? 'The image is this video\'s thumbnail. ' : ''}Analyze this video's packaging and performance for a creator who makes animated videos.
+
+Video data:
+${JSON.stringify(data)}
+
+Write:
+- verdict: one sentence on why this video performed the way it did (compare its views to the channel's subscribers).
+- whyItWorked: 3-5 specific reasons (title, thumbnail, topic, format, timing).
+- thumbnail: a 1-10 score and notes on what grabs attention and what to improve${img ? '' : ' (no image was given: judge from the title and say so)'}.
+- title: a 1-10 score, notes, and 3 stronger alternative titles in the same style.
+- seo: 2-4 specific fixes for the description, tags or hashtags.
+- remixIdeas: 3 original ideas that ride the same appeal without copying, each with a title and a one-line angle. Never use the source channel's characters or name.`;
+    const b = await aiJSON(prompt, BREAK_SCHEMA, img ? [img] : [], 0.6);
+    lsKeep('break', k, b, 25);
+    if (AV && AV.id === v.id && $('#aiBreak')) $('#aiBreak').innerHTML = breakHTML(b, v);
+  } catch (e) { if ($('#aiBreak')) $('#aiBreak').innerHTML = `<div class="err">${esc(e.message)}</div><button class="btn sm" data-act="break-retry">Try again</button>`; }
+}
+
+/* Niche name for a video: AI first, keyword fallback */
+async function nicheFor(v) {
+  const k = 'niche:' + v.id, c = LS.get(k, null); if (c) return c;
+  let n = deriveNiche(v);
+  if (aiProvider()) {
+    try {
+      const r = await aiJSON(`Give the YouTube search phrase (2 to 4 lowercase words) that best describes the niche of this video: the phrase a creator would search to find similar videos. Do not use the channel's name.
+Title: ${v.title}
+Tags: ${(v.tags || []).slice(0, 20).join(', ')}
+Description: ${(v.desc || '').slice(0, 300)}`, { type: 'OBJECT', required: ['niche'], properties: { niche: STR } }, [], 0.2);
+      const x = aS(r.niche).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+      if (x && x.length <= 40) n = x;
+    } catch {}
+  }
+  lsKeep('niche', k, n, 40); return n;
+}
+
+/* ---------- encrypted keys file (keys.vault.json in the repo) ---------- */
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const normPass = p => p.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g, '-');
+async function vaultExists() { try { const r = await fetch('keys.vault.json', { cache: 'no-store' }); return r.ok; } catch { return false; } }
+async function unlockVault(pass) {
+  const r = await fetch('keys.vault.json', { cache: 'no-store' }); if (!r.ok) throw new Error('No keys file found on the site.');
+  const v = await r.json();
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(normPass(pass)), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  let pt; try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(v.iv) }, key, b64d(v.ct)); } catch { throw new Error('Wrong password. Check the spelling and try again.'); }
+  const k = JSON.parse(new TextDecoder().decode(pt));
+  if (k.key) cfg.key = k.key; if (k.gkey) cfg.gkey = k.gkey; if (k.akey) cfg.akey = k.akey;
+  LS.del('gmodels'); saveCfg(); return k;
+}
+function openUnlock() { $('#unlockErr').textContent = ''; $('#unlockPass').value = ''; const d = $('#unlock'); if (!d.open) d.showModal(); setTimeout(() => $('#unlockPass').focus(), 50); }
+async function autoUnlock() {
+  if (cfg.key && cfg.gkey) return;
+  if (await vaultExists()) openUnlock(); else if (!cfg.key) openSettings();
 }
 
 /* ---------- settings ---------- */
@@ -936,8 +1099,17 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'clear-seed') setSeed(null);
   else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; setSeed(null); saveST(); go('studio'); }
-  else if (a === 'an-gen') { if ($('#stGo').disabled) return; setSeed(AV); $('#stNiche').value = deriveNiche(AV); ST.fmt = AV.isShort ? 'short' : 'long'; syncFmt(); ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; saveST(); go('studio'); generate(); }
-  else if (a === 'an-scan') { go('niche'); runScan(deriveNiche(AV)).catch(() => {}); }
+  else if (a === 'brief-retry') fillBrief(true);
+  else if (a === 'break-retry') fillBreakdown(true);
+  else if (a === 'idea-studio') {
+    const i = IDEAS.get(d.k); if (!i || $('#stGo').disabled) return;
+    if (i.fromVideo && AV) { t.disabled = true; setSeed(AV); $('#stNiche').value = await nicheFor(AV); ST.style = 'match'; $('#stStyle').value = 'match'; t.disabled = false; }
+    else { $('#stNiche').value = i.niche; setSeed(null); }
+    $('#stNotes').value = `Build this idea: "${i.title}". ${i.hook}`;
+    ST.fmt = i.fmt; syncFmt(); saveST(); go('studio'); generate();
+  }
+  else if (a === 'an-gen') { if ($('#stGo').disabled) return; t.disabled = true; t.textContent = 'Working…'; const nn = await nicheFor(AV); t.disabled = false; setSeed(AV); $('#stNiche').value = nn; ST.fmt = AV.isShort ? 'short' : 'long'; syncFmt(); ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; saveST(); go('studio'); generate(); }
+  else if (a === 'an-scan') { const nn = await nicheFor(AV); go('niche'); runScan(nn).catch(() => {}); }
   else if (a === 'thumb') saveThumb(d.u);
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
   else if (a === 'save-pack') {
@@ -952,7 +1124,7 @@ document.addEventListener('click', async e => {
 });
 function syncAiToggle() {
   const p = aiProvider(); $('#stClaudeWrap').hidden = !p; $('#stAiHint').hidden = !!p;
-  $('#stClaudeLabel').textContent = p === 'gemini' ? 'Write it with AI (Gemini, free)' : 'Write it with AI (Claude)';
+  $('#stClaudeLabel').textContent = p === 'gemini' ? 'Write it with Gemini (free AI)' : 'Write it with AI (Claude)';
 }
 $('#testGkey').addEventListener('click', async () => {
   const k = $('#setGkey').value.trim(), o = $('#testGOut'); if (!k) { o.textContent = 'Paste a key first'; return; }
@@ -993,6 +1165,15 @@ $('#setForm').addEventListener('submit', e => {
     if (!SCAN) renderNiche(); else if (changedRegion) toast('Region changed: refresh your scan');
   }
 });
+$('#unlockForm').addEventListener('submit', async e => {
+  e.preventDefault(); const btn = $('#unlockGo'), err = $('#unlockErr');
+  btn.disabled = true; btn.textContent = 'Unlocking…'; err.textContent = '';
+  try { const k = await unlockVault($('#unlockPass').value); $('#unlock').close(); syncAiToggle(); renderNiche(); renderAnalyzer(); toast([k.key && 'YouTube', k.gkey && 'Gemini'].filter(Boolean).join(' + ') + ' keys loaded'); }
+  catch (x) { err.textContent = x.message; }
+  finally { btn.disabled = false; btn.textContent = 'Unlock'; }
+});
+$('#unlockManual').addEventListener('click', () => { $('#unlock').close(); openSettings(); });
+$('#vaultBtn').addEventListener('click', () => { $('#settings').close(); openUnlock(); });
 window.addEventListener('hashchange', () => { readSetup(); syncAiToggle(); show(); });
 
 /* ---------- init ---------- */
@@ -1002,5 +1183,5 @@ const lastKey = LS.get('scanidx', [])[0];
 if (lastKey) { SCAN = LS.get('scan:' + lastKey, null); if (SCAN) { $('#nicheQ').value = SCAN.q; $('#days').value = String(SCAN.days); } }
 renderNiche(); renderAnalyzer(); renderPacks();
 show();
-if (!cfg.key) setTimeout(openSettings, 400);
+setTimeout(autoUnlock, 300);
 })();

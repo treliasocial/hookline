@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -130,13 +130,23 @@
     <p class="note" id="keyStatus" style="margin:0"></p>
     <p class="note" id="quotaNote" style="margin:0"></p>
     <div class="row" style="margin:0">
+      <button type="button" class="btn sm" id="vaultBtn" hidden>Load keys with password</button>
       <button type="button" class="btn sm" id="clearCache">Clear cached scans</button>
       <button class="btn pri" value="save" id="saveSet" style="margin-left:auto">Save</button>
     </div>
     <p class="note" style="margin:0">Tip: on iPhone tap Share → Add to Home Screen so HookLine opens like an app.</p>
   </form>
 </dialog>
+<dialog id="unlock">
+  <form class="in" id="unlockForm" autocomplete="off">
+    <div class="hd"><h2>Unlock HookLine</h2></div>
+    <p class="note" style="margin:0">Enter your HookLine password to load your saved YouTube and Gemini keys in this browser. You only do this once per browser.</p>
+    <input id="unlockPass" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="word-word-word-word-word" aria-label="HookLine password">
+    <p class="note" id="unlockErr" style="margin:0;color:var(--coral)"></p>
+    <div class="row" style="margin:0"><button type="button" class="btn sm" id="unlockManual">Enter keys manually</button><button class="btn pri" id="unlockGo" style="margin-left:auto">Unlock</button></div>
+  </form>
+</dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
