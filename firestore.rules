@@ -1,0 +1,35 @@
+rules_version = '2';
+// HookLine security rules. Paste into Firebase console → Firestore Database → Rules → Publish.
+// Replace OWNER_EMAIL with your sign-in email (lowercase).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner() { return signedIn() && request.auth.token.email == 'OWNER_EMAIL' && request.auth.token.email_verified == true; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+    function isAdmin() { return isOwner() || (hasProfile() && role() == 'admin'); }
+    function isMember() { return isAdmin() || (hasProfile() && role() == 'member'); }
+
+    // Accounts: everyone starts as "pending" until an admin approves them.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && (request.resource.data.role == 'pending' || isOwner())
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'createdAt', 'lastLogin']);
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name']));
+      allow delete: if false;
+    }
+
+    // API keys: approved members can read, only admins can change.
+    match /settings/{docId} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
+    // Each member's own saved data.
+    match /userdata/{uid}/{rest=**} {
+      allow read, write: if isMember() && request.auth.uid == uid;
+    }
+  }
+}

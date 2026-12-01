@@ -15,7 +15,9 @@ const LS = {
 const cfg = Object.assign({ key: '', akey: '', gkey: '', model: 'claude-sonnet-5-5', region: 'US', lang: 'en' }, LS.get('cfg', {}));
 const aiProvider = () => cfg.gkey ? 'gemini' : cfg.akey ? 'claude' : null;
 const AI_NAME = { gemini: 'Gemini', claude: 'Claude' };
-const saveCfg = () => LS.set('cfg', cfg);
+const FB_ON = !!(window.HL_FIREBASE && window.HL_FIREBASE.config && window.HL_FIREBASE.config.apiKey);
+const saveCfg = () => LS.set('cfg', FB_ON ? { ...cfg, key: '', gkey: '', akey: '' } : cfg);
+if (FB_ON) { cfg.key = cfg.gkey = cfg.akey = ''; saveCfg(); }
 
 const nf = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const num = n => (n == null || isNaN(n)) ? '–' : nf.format(n);
@@ -1050,6 +1052,8 @@ function openSettings() {
   $('#setRegion').value = cfg.region; $('#setLang').value = cfg.lang; $('#testOut').textContent = '';
   $('#keyStatus').textContent = `Saved in this browser: YouTube ${cfg.key ? '✓' : '✗ not set'} · Gemini ${cfg.gkey ? '✓' : '✗ not set'}. Each browser (Safari, Chrome, a home-screen app, the Claude app's browser) keeps its own keys.`;
   $('#quotaNote').textContent = `Used today: ${num(quota().u)} of 10,000 free units. A niche scan costs about 300, analyzing a video costs 2. Scans are cached for 6 hours.`;
+  $('#localKeys').hidden = FB_ON; $('#teamPanel').hidden = !isAdminFB(); renderAccount();
+  if (isAdminFB()) { $('#fbYt').value = cfg.key; $('#fbGem').value = cfg.gkey; $('#fbKeysOut').textContent = ''; loadTeam(); }
   const d = $('#settings'); if (!d.open) d.showModal();
 }
 function readSetup() {
@@ -1063,6 +1067,115 @@ function readSetup() {
   saveCfg(); history.replaceState(null, '', location.pathname + location.search + '#niche');
   if (got.length) setTimeout(() => toast(got.join(' + ') + ' key saved on this device'), 300);
 }
+
+/* ---------- Firebase login gate (only when firebase-config.js is filled in) ---------- */
+const FB = { user: null, prof: null, api: null };
+const isAdminFB = () => FB_ON && FB.prof && FB.prof.role === 'admin';
+function gate(state, msg = '') {
+  const g = $('#gate'), b = $('#gateBody');
+  if (state === 'open') { g.hidden = true; document.body.classList.remove('locked'); return; }
+  g.hidden = false; document.body.classList.add('locked');
+  if (state === 'loading') b.innerHTML = `<p class="status" style="margin:0"><span class="spin"></span> ${esc(msg || 'Loading…')}</p>`;
+  else if (state === 'login' || state === 'signup') b.innerHTML = `<h2>${state === 'login' ? 'Sign in' : 'Create your account'}</h2>
+    <form id="authForm" class="form" data-mode="${state}">
+      <label>Email<input id="authEmail" type="email" autocomplete="email" autocapitalize="off" required></label>
+      <label>Password<input id="authPass" type="password" autocomplete="${state === 'login' ? 'current-password' : 'new-password'}" minlength="6" required></label>
+      <p class="note" id="authErr" style="margin:0;color:var(--coral)">${esc(msg)}</p>
+      <button class="btn pri" id="authGo">${state === 'login' ? 'Sign in' : 'Create account'}</button>
+    </form>
+    <button class="btn" type="button" data-g="google">Continue with Google</button>
+    <div class="row" style="justify-content:space-between;margin:0">${state === 'login' ? '<button class="btn sm" type="button" data-g="signup">Create account</button><button class="btn sm" type="button" data-g="reset">Forgot password?</button>' : '<button class="btn sm" type="button" data-g="login">I already have an account</button>'}</div>`;
+  else if (state === 'verify') b.innerHTML = `<h2>Verify your email</h2><p>We sent a link to <b>${esc(FB.user?.email)}</b>. Tap it, then come back and tap Continue.</p>
+    <button class="btn pri" data-g="recheck">Continue</button><div class="row" style="margin:0"><button class="btn sm" data-g="resend">Resend email</button><button class="btn sm" data-g="signout">Sign out</button></div>`;
+  else if (state === 'pending') b.innerHTML = `<h2>Waiting for approval</h2><p>You're signed in as <b>${esc(FB.user?.email)}</b>. The HookLine admin needs to approve your account before you can use it.</p>
+    <button class="btn" data-g="recheck">Check again</button><button class="btn sm" data-g="signout">Sign out</button>`;
+  else if (state === 'blocked') b.innerHTML = `<h2>No access</h2><p>This account doesn't have access to HookLine.</p><button class="btn sm" data-g="signout">Sign out</button>`;
+  else b.innerHTML = `<h2>Can't sign in right now</h2><p class="note">${esc(msg)}</p><button class="btn" data-g="retry">Try again</button>`;
+}
+const authMsg = e => {
+  const c = (e && e.code) || '';
+  if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'Wrong email or password.';
+  if (/email-already-in-use/.test(c)) return 'That email already has an account. Sign in instead.';
+  if (/weak-password/.test(c)) return 'Use at least 6 characters.';
+  if (/too-many-requests/.test(c)) return 'Too many tries. Wait a minute and try again.';
+  if (/popup-closed|cancelled-popup/.test(c)) return '';
+  if (/popup-blocked|operation-not-supported|web-storage/.test(c)) return 'Google sign-in is blocked in this browser. Use email and password, or open HookLine in Safari.';
+  if (/unauthorized-domain/.test(c)) return 'This site isn\'t on Firebase\'s authorized domains list yet.';
+  if (/operation-not-allowed/.test(c)) return 'That sign-in method isn\'t turned on in Firebase yet.';
+  return (e && e.message) || 'Something went wrong.';
+};
+async function onAuth(u) {
+  FB.user = u; FB.prof = null;
+  if (!u) { cfg.key = cfg.gkey = cfg.akey = ''; gate('login'); return; }
+  gate('loading', 'Signing you in…');
+  try {
+    if (FB.api.owner && (u.email || '').toLowerCase() === FB.api.owner && !u.emailVerified) { gate('verify'); return; }
+    FB.prof = await FB.api.profile(u);
+    if (FB.prof.role === 'pending') { gate('pending'); return; }
+    if (FB.prof.role !== 'member' && FB.prof.role !== 'admin') { gate('blocked'); return; }
+    const k = await FB.api.keys();
+    cfg.key = k.youtubeKey || ''; cfg.gkey = k.geminiKey || ''; cfg.akey = k.anthropicKey || '';
+    LS.del('gmodels');
+    gate('open'); syncAiToggle(); renderNiche(); renderAnalyzer();
+    if (!cfg.key || !cfg.gkey) { if (isAdminFB()) { toast('Add the shared API keys'); openSettings(); } else toast('Your admin hasn\'t added the API keys yet'); }
+  } catch (e) { gate('error', e.message || String(e)); }
+}
+function startFB() {
+  gate('loading');
+  const t = setTimeout(() => { if (!FB.api) gate('error', 'The login service didn\'t load. Check your connection.'); }, 15000);
+  const begin = () => {
+    clearTimeout(t); FB.api = window.HL_FB;
+    if (!FB.api || FB.api.error) { gate('error', (FB.api && FB.api.error) || 'The login service didn\'t load.'); return; }
+    FB.api.onUser(onAuth);
+  };
+  if (window.HL_FB) begin(); else window.addEventListener('hl-fb', begin, { once: true });
+}
+$('#gate').addEventListener('submit', async e => {
+  const f = e.target.closest('#authForm'); if (!f) return; e.preventDefault();
+  const btn = $('#authGo'), err = $('#authErr'), em = $('#authEmail').value.trim(), pw = $('#authPass').value;
+  btn.disabled = true; err.textContent = '';
+  try { if (f.dataset.mode === 'signup') { await FB.api.signUp(em, pw); toast('Account created. Check your email.'); } else await FB.api.signIn(em, pw); }
+  catch (x) { err.textContent = authMsg(x); btn.disabled = false; }
+});
+$('#gate').addEventListener('click', async e => {
+  const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
+  if (g === 'login' || g === 'signup') gate(g);
+  else if (g === 'google') { try { await FB.api.google(); } catch (x) { const m = authMsg(x); if (m) { const er = $('#authErr'); if (er) er.textContent = m; else toast(m); } } }
+  else if (g === 'reset') { const em = ($('#authEmail')?.value || '').trim(); if (!em) { $('#authErr').textContent = 'Type your email above first.'; return; } try { await FB.api.reset(em); $('#authErr').style.color = 'var(--green)'; $('#authErr').textContent = 'Reset link sent. Check your email.'; } catch (x) { $('#authErr').textContent = authMsg(x); } }
+  else if (g === 'signout') FB.api.signOut();
+  else if (g === 'resend') { try { await FB.api.resendVerify(); toast('Email sent'); } catch (x) { toast(authMsg(x)); } }
+  else if (g === 'recheck') { gate('loading', 'Checking…'); try { onAuth(await FB.api.reload()); } catch (x) { gate('error', x.message); } }
+  else if (g === 'retry') location.reload();
+});
+function renderAccount() {
+  const box = $('#acctBox');
+  box.hidden = !FB_ON;
+  if (!FB_ON || !FB.user) return;
+  box.innerHTML = `<span>Signed in as <b>${esc(FB.user.email)}</b><small>${FB.prof?.role === 'admin' ? 'Admin' : 'Member'}</small></span><button type="button" class="btn sm" id="acctOut">Sign out</button>`;
+}
+async function loadTeam() {
+  const o = $('#teamList'); o.innerHTML = '<p class="note">Loading…</p>';
+  try {
+    const order = { pending: 0, admin: 1, member: 2, blocked: 3 };
+    const us = (await FB.api.users()).sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
+    const lab = { pending: 'Pending', member: 'Approved', admin: 'Admin', blocked: 'Blocked' };
+    o.innerHTML = us.map(u => `<div class="member"><div><b>${esc(u.email || u.uid)}</b><span>${esc(lab[u.role] || u.role)}${u.uid === FB.user.uid ? ' · you' : ''}</span></div>${u.uid === FB.user.uid ? '' : `<select data-uid="${esc(u.uid)}" aria-label="Access for ${esc(u.email)}">${Object.keys(lab).map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${lab[r]}</option>`).join('')}</select>`}</div>`).join('') || '<p class="note">No accounts yet.</p>';
+  } catch (e) { o.innerHTML = `<p class="note" style="color:var(--coral)">${esc(e.message)}</p>`; }
+}
+$('#teamList').addEventListener('change', async e => {
+  const s = e.target.closest('select[data-uid]'); if (!s) return;
+  try { await FB.api.setRole(s.dataset.uid, s.value); toast('Access updated'); loadTeam(); } catch (x) { toast(x.message); }
+});
+$('#fbShow').addEventListener('click', () => { const show = $('#fbYt').type === 'password'; ['#fbYt', '#fbGem'].forEach(x => $(x).type = show ? 'text' : 'password'); $('#fbShow').textContent = show ? 'Hide' : 'Show'; });
+$('#fbSaveKeys').addEventListener('click', async () => {
+  const o = $('#fbKeysOut'); o.style.color = ''; o.textContent = 'Saving…';
+  try {
+    const k = { youtubeKey: $('#fbYt').value.trim(), geminiKey: $('#fbGem').value.trim() };
+    await FB.api.saveKeys(k); cfg.key = k.youtubeKey; cfg.gkey = k.geminiKey; LS.del('gmodels'); syncAiToggle(); renderNiche();
+    o.textContent = '✓ Saved for everyone'; o.style.color = 'var(--green)';
+  } catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
+});
+$('#acctBox').addEventListener('click', e => { if (e.target.closest('#acctOut')) { $('#settings').close(); FB.api.signOut(); } });
 
 /* ---------- routing + events ---------- */
 const VIEWS = ['niche', 'studio', 'analyzer', 'saved'];
@@ -1159,7 +1272,7 @@ $('#clearCache').addEventListener('click', () => { LS.get('scanidx', []).forEach
 $('#setForm').addEventListener('submit', e => {
   if (e.submitter && e.submitter.value === 'save') {
     const changedRegion = cfg.region !== $('#setRegion').value || cfg.lang !== $('#setLang').value;
-    cfg.key = $('#setKey').value.trim(); cfg.akey = $('#setAkey').value.trim(); cfg.gkey = $('#setGkey').value.trim(); cfg.model = $('#setModel').value.trim() || 'claude-sonnet-5-5';
+    if (!FB_ON) { cfg.key = $('#setKey').value.trim(); cfg.akey = $('#setAkey').value.trim(); cfg.gkey = $('#setGkey').value.trim(); cfg.model = $('#setModel').value.trim() || 'claude-sonnet-5-5'; }
     cfg.region = $('#setRegion').value; cfg.lang = $('#setLang').value; saveCfg();
     syncAiToggle(); toast('Settings saved');
     if (!SCAN) renderNiche(); else if (changedRegion) toast('Region changed: refresh your scan');
@@ -1177,11 +1290,11 @@ $('#vaultBtn').addEventListener('click', () => { $('#settings').close(); openUnl
 window.addEventListener('hashchange', () => { readSetup(); syncAiToggle(); show(); });
 
 /* ---------- init ---------- */
-readSetup();
+if (!FB_ON) readSetup();
 renderQuota(); renderRecent(); renderAnRecent(); syncStudioForm();
 const lastKey = LS.get('scanidx', [])[0];
 if (lastKey) { SCAN = LS.get('scan:' + lastKey, null); if (SCAN) { $('#nicheQ').value = SCAN.q; $('#days').value = String(SCAN.days); } }
 renderNiche(); renderAnalyzer(); renderPacks();
 show();
-setTimeout(autoUnlock, 300);
+if (FB_ON) startFB(); else setTimeout(autoUnlock, 300);
 })();

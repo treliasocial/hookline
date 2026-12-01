@@ -16,9 +16,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
+<div id="gate" class="gate" hidden><div class="gcard"><div class="brand"><span class="dot"></span>HookLine</div><div id="gateBody"></div></div></div>
 <header class="top">
   <a class="brand" href="#niche"><span class="dot"></span>HookLine</a>
   <span class="quota" id="quota" title="YouTube API quota used today (resets midnight Pacific)"><i></i>0 / 10k</span>
@@ -110,17 +111,19 @@
 <dialog id="settings">
   <form class="in" method="dialog" id="setForm">
     <div class="hd"><h2>Settings</h2><button class="icon" value="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <label class="form"><span class="note">YouTube Data API key (saved on this device only)</span>
-      <div class="keyrow"><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"><button type="button" class="btn sm" data-paste="setKey">Paste</button></div>
-      <button type="button" class="btn sm" id="showKey" style="justify-self:start">Show keys</button>
-    </label>
-    <div class="row" style="margin:0"><button type="button" class="btn sm" id="testKey">Test key</button><span id="testOut" class="note"></span></div>
+    <div id="acctBox" class="acct" hidden></div>
     <div class="grid2">
       <label class="form"><span class="note">Region</span>
         <select id="setRegion"><option>US</option><option>GB</option><option>CA</option><option>AU</option><option>IN</option><option>PH</option><option>DE</option><option>FR</option><option>BR</option><option>MX</option><option>ES</option><option>JP</option></select></label>
       <label class="form"><span class="note">Language</span>
         <select id="setLang"><option value="en">English</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="fr">French</option><option value="de">German</option><option value="hi">Hindi</option><option value="ja">Japanese</option></select></label>
     </div>
+    <div id="localKeys" class="form">
+    <label class="form"><span class="note">YouTube Data API key (saved on this device only)</span>
+      <div class="keyrow"><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"><button type="button" class="btn sm" data-paste="setKey">Paste</button></div>
+      <button type="button" class="btn sm" id="showKey" style="justify-self:start">Show keys</button>
+    </label>
+    <div class="row" style="margin:0"><button type="button" class="btn sm" id="testKey">Test key</button><span id="testOut" class="note"></span></div>
     <label class="form"><span class="note">Gemini API key: free AI for the Studio. Get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></span>
       <div class="keyrow"><input id="setGkey" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.… or AIza…"><button type="button" class="btn sm" data-paste="setGkey">Paste</button></div></label>
     <div class="row" style="margin:0"><button type="button" class="btn sm" id="testGkey">Test Gemini key</button><span id="testGOut" class="note"></span></div>
@@ -128,6 +131,17 @@
       <input id="setAkey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
     <label class="form"><span class="note">Claude model</span><input id="setModel" spellcheck="false"></label>
     <p class="note" id="keyStatus" style="margin:0"></p>
+    </div>
+    <div id="teamPanel" class="form" hidden>
+      <h3 style="margin:6px 0 0">Shared API keys</h3>
+      <p class="note" style="margin:0">Saved in your Firebase database. Every approved member uses these, and nobody can see them without signing in.</p>
+      <label class="form"><span class="note">YouTube Data API key</span><input id="fbYt" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+      <label class="form"><span class="note">Gemini API key (free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>)</span><input id="fbGem" type="password" autocomplete="off" spellcheck="false" placeholder="AQ.… or AIza…"></label>
+      <div class="row" style="margin:0"><button type="button" class="btn sm" id="fbShow">Show</button><button type="button" class="btn sm pri" id="fbSaveKeys">Save keys</button><span id="fbKeysOut" class="note"></span></div>
+      <h3 style="margin:10px 0 0">Team</h3>
+      <p class="note" style="margin:0">New sign-ups wait as Pending until you approve them.</p>
+      <div id="teamList"></div>
+    </div>
     <p class="note" id="quotaNote" style="margin:0"></p>
     <div class="row" style="margin:0">
       <button type="button" class="btn sm" id="vaultBtn" hidden>Load keys with password</button>
@@ -147,6 +161,8 @@
   </form>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=10"></script>
+<script src="firebase-config.js?v=11"></script>
+<script type="module" src="firebase.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

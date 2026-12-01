@@ -202,3 +202,15 @@ dialog .hd h2{margin-right:auto}
 .aihint span{flex:1 1 200px}
 .theme{padding:9px 0;border-bottom:1px solid var(--line)}.theme:last-child{border:0}.theme p{margin:3px 0}.theme small{color:var(--mut);font-size:12.5px}
 .score{color:var(--gold);font-weight:700;margin-left:6px;font-family:'Space Grotesk'}
+
+.gate{position:fixed;inset:0;z-index:100;background:radial-gradient(120% 80% at 80% 0%,#2a1418 0%,var(--bg) 55%);display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 20px) 20px 20px;overflow:auto}
+.gcard{width:min(400px,100%);display:grid;gap:14px;background:var(--card);border:1px solid var(--line2);border-radius:20px;padding:22px}
+.gcard .brand{font-size:24px;margin:0}
+.gcard h2{margin:4px 0 0}.gcard p{margin:0}
+#gateBody{display:grid;gap:12px}
+body.locked main,body.locked .tabs,body.locked .top{visibility:hidden}
+.acct{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.acct span{flex:1 1 180px;font-size:14px}.acct small{display:block;color:var(--mut)}
+.member{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.member b{display:block;font-size:14px;overflow-wrap:anywhere}.member span{font-size:12px;color:var(--mut)}
+.member select{width:auto;padding:8px 10px}
