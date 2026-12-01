@@ -1,28 +1,37 @@
 rules_version = '2';
 // HookLine security rules. Paste into Firebase console → Firestore Database → Rules → Publish.
-// Replace OWNER_EMAIL with your sign-in email (lowercase).
+// The first account to sign in becomes the owner (admin). Everyone after that starts as "pending".
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isOwner() { return signedIn() && request.auth.token.email == 'OWNER_EMAIL' && request.auth.token.email_verified == true; }
+    function ownerPath() { return /databases/$(database)/documents/settings/owner; }
+    function isOwner() { return signedIn() && exists(ownerPath()) && get(ownerPath()).data.uid == request.auth.uid; }
     function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
     function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
     function isAdmin() { return isOwner() || (hasProfile() && role() == 'admin'); }
     function isMember() { return isAdmin() || (hasProfile() && role() == 'member'); }
 
-    // Accounts: everyone starts as "pending" until an admin approves them.
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid
-        && (request.resource.data.role == 'pending' || isOwner())
-        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'createdAt', 'lastLogin']);
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'createdAt', 'lastLogin'])
+        && (request.resource.data.role == 'pending'
+            || (request.resource.data.role == 'admin' && !exists(ownerPath()) && getAfter(ownerPath()).data.uid == request.auth.uid));
       allow update: if isAdmin()
         || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name']));
       allow delete: if false;
     }
 
-    // API keys: approved members can read, only admins can change.
-    match /settings/{docId} {
+    // One-time ownership claim, written together with the first admin's profile.
+    match /settings/owner {
+      allow read: if signedIn();
+      allow create: if signedIn() && !exists(ownerPath()) && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    // Shared API keys: approved members read, admins write.
+    match /settings/keys {
       allow read: if isMember();
       allow write: if isAdmin();
     }

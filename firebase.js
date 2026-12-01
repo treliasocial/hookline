@@ -9,10 +9,8 @@ async function boot() {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`)
   ]);
   const app = initializeApp(cfg.config), auth = A.getAuth(app), db = F.getFirestore(app);
-  const owner = (cfg.owner || '').toLowerCase();
-  const isOwner = u => !!(u && u.email && owner && u.email.toLowerCase() === owner && u.emailVerified);
   window.HL_FB = {
-    enabled: true, owner,
+    enabled: true, owner: '',
     onUser: cb => A.onAuthStateChanged(auth, cb),
     signIn: (e, p) => A.signInWithEmailAndPassword(auth, e, p),
     signUp: async (e, p) => { const c = await A.createUserWithEmailAndPassword(auth, e, p); try { await A.sendEmailVerification(c.user); } catch {} return c; },
@@ -21,16 +19,21 @@ async function boot() {
     signOut: () => A.signOut(auth),
     resendVerify: () => auth.currentUser && A.sendEmailVerification(auth.currentUser),
     reload: async () => { await auth.currentUser?.reload(); await auth.currentUser?.getIdToken(true); return auth.currentUser; },
+    // The first account ever to sign in claims ownership (settings/owner); everyone after starts as pending.
     async profile(u) {
-      const ref = F.doc(db, 'users', u.uid);
+      const ref = F.doc(db, 'users', u.uid), ownRef = F.doc(db, 'settings', 'owner');
       let s = await F.getDoc(ref);
       if (!s.exists()) {
-        await F.setDoc(ref, { email: u.email || '', name: u.displayName || '', role: isOwner(u) ? 'admin' : 'pending', createdAt: F.serverTimestamp(), lastLogin: F.serverTimestamp() });
+        const own = await F.getDoc(ownRef);
+        const base = { email: u.email || '', name: u.displayName || '', createdAt: F.serverTimestamp(), lastLogin: F.serverTimestamp() };
+        if (!own.exists()) {
+          const b = F.writeBatch(db);
+          b.set(ref, { ...base, role: 'admin' });
+          b.set(ownRef, { uid: u.uid, email: u.email || '', claimedAt: F.serverTimestamp() });
+          await b.commit();
+        } else await F.setDoc(ref, { ...base, role: 'pending' });
         s = await F.getDoc(ref);
-      } else {
-        F.updateDoc(ref, { lastLogin: F.serverTimestamp() }).catch(() => {});
-        if (isOwner(u) && s.data().role !== 'admin') { await F.updateDoc(ref, { role: 'admin' }); s = await F.getDoc(ref); }
-      }
+      } else F.updateDoc(ref, { lastLogin: F.serverTimestamp() }).catch(() => {});
       return s.data();
     },
     async keys() { const s = await F.getDoc(F.doc(db, 'settings', 'keys')); return s.exists() ? s.data() : {}; },
