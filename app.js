@@ -7,6 +7,8 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICONS = {'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" />','check': '<path d="M20 6 9 17l-5-5" />','circle-alert': '<circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" />','copy': '<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /> <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />','external-link': '<path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />','x': '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />','play': '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />','trending-up': '<path d="M16 7h6v6" /> <path d="m22 7-8.5 8.5-5-5L2 17" />','clock': '<circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" />'};
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('hl_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('hl_' + k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -247,12 +249,12 @@ async function runScan(q, { force = false } = {}) {
   catch (e) { $('#nicheOut').innerHTML = `<div class="err">${esc(e.message)}</div>`; throw e; }
 }
 function card(v, i) {
-  return `<article class="vc"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'SHORT' : 'LONG'}</span>${i != null ? `<span class="rank">#${i + 1}</span>` : ''}<span class="d">${clock(v.dur)}</span></div>
+  return `<article class="vc"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'Short' : 'Long'}</span>${i != null ? `<span class="rank">#${i + 1}</span>` : ''}<span class="d">${clock(v.dur)}</span></div>
   <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? ' · ' + esc(num(v.subs)) + ' subs' : ''} · ${ago(v.ageH)} ago</div>
   <div class="stats"><span><b>${esc(num(v.views))}</b> views</span><span><b>${esc(num(v.vph))}</b>/hr</span>${v.ratio != null ? `<span class="x"><b class="x">${fx(v.ratio)}</b> subs</span>` : ''}</div>
   <div class="acts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">Use in Studio</button></div></div></article>`;
 }
-const HC = [[26, 31, 42], [107, 42, 58], [255, 90, 78], [255, 209, 102]];
+const HC = [[35, 35, 37], [74, 45, 38], [160, 70, 44], [255, 106, 61]];
 function heatColor(t) {
   t = Math.max(0, Math.min(1, t)) * (HC.length - 1); const i = Math.min(HC.length - 2, Math.floor(t)), f = t - i;
   const c = HC[i].map((x, k) => Math.round(x + (HC[i + 1][k] - x) * f)); return `rgb(${c})`;
@@ -289,7 +291,7 @@ function emptyNiche() {
   const ex = ['stickman animation', 'minecraft animation', 'satisfying asmr', 'roblox funny moments', 'ai short film'];
   const grid = [...Array(28)].map((_, i) => { const x = (i % 7) * 34 + 30, y = Math.floor(i / 7) * 26 + 22, t = [0.1, .3, .15, .8, .5, .2, .95, .4, .25, .6, .1, .7, .35, .2, .5, .9, .3, .15, .6, .25, .45, .2, .65, .1, .4, .85, .3, .55][i];
     return `<rect x="${x}" y="${y}" width="28" height="20" rx="4" fill="${heatColor(t)}"/>`; }).join('');
-  return `<div class="empty"><svg viewBox="0 0 300 150" aria-hidden="true">${grid}<path d="M268 8v70a14 14 0 0 1-28 0v-8" fill="none" stroke="#eef1f7" stroke-width="5" stroke-linecap="round"/><circle cx="268" cy="8" r="5" fill="#ff5a4e"/></svg>
+  return `<div class="empty"><svg viewBox="0 0 300 150" aria-hidden="true">${grid}<path d="M268 8v70a14 14 0 0 1-28 0v-8" fill="none" stroke="#ededed" stroke-width="5" stroke-linecap="round"/><circle cx="268" cy="8" r="5" fill="#ff6a3d"/></svg>
   <h2>Find what's working in any niche</h2><p>Scan a niche to see trending videos, breakout Shorts and longform, and the best times to post.</p>
   ${cfg.key ? '' : '<p><button class="btn pri" data-act="settings">Add your YouTube API key</button></p>'}
   <div class="chips" style="justify-content:center">${ex.map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
@@ -304,15 +306,15 @@ function renderNiche() {
   const shortShare = top20.length ? top20.filter(v => v.isShort).length / top20.length : 0;
   const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
   const b0 = F.heat.best[0];
-  let h = `<div class="status"><span>“${esc(SCAN.q)}” · last ${SCAN.days} days · ${esc(SCAN.region)} · scanned ${ago((Date.now() - SCAN.at) / 36e5)}${Date.now() - SCAN.at < 36e5 ? '' : ' ago'}</span>
+  let h = `<div class="status"><span><i class="tally"></i>“${esc(SCAN.q)}” · last ${SCAN.days} days · ${esc(SCAN.region)} · scanned ${ago((Date.now() - SCAN.at) / 36e5)}${Date.now() - SCAN.at < 36e5 ? '' : ' ago'}</span>
     <span class="btns"><button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm pri" data-act="to-studio">Open in Studio</button></span></div>
   <div class="kpis">
     <div class="kpi"><b>${all.list.length} videos</b><span>${ns} Shorts · ${nl} long</span></div>
     <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' (Shorts)' : ' (long)'}</span></div>
     <div class="kpi"><b>${fast ? esc(num(fast.vph)) + '/hr' : '–'}</b><span>fastest video</span></div>
-    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>${Math.round(shortShare * 100)}% of top 20 are Shorts</span></div>
+    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time to post · ${Math.round(shortShare * 100)}% of the top 20 are Shorts</span></div>
   </div>
-  <div class="row"><div class="seg">${[['ai', '✦ AI briefing'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Post times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="row"><div class="seg">${[['ai', 'Brief'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="seg">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button data-act="fmt" data-f="${k}" class="${NS.f === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
   if (NS.sub === 'ai') {
     h += '<div id="briefOut"></div>';
@@ -324,7 +326,7 @@ function renderNiche() {
     h += NS.f === 'all' ? sec('short', 'Breakout Shorts') + sec('long', 'Breakout longform') : sec(NS.f, NS.f === 'short' ? 'Breakout Shorts' : 'Breakout longform');
   } else if (NS.sub === 'times') {
     h += `<div class="panel"><h3>When the best ${NS.f === 'short' ? 'Shorts' : NS.f === 'long' ? 'longform videos' : 'videos'} were posted</h3>
-      <p class="note" style="margin-top:0">Brighter = videos posted then grew faster than the niche median. Gold boxes are the top 3. Times are in your time zone (${esc(TZ)}); ${F.heat.n} videos.</p>
+      <p class="note" style="margin-top:0">Brighter means videos posted then grew faster than the niche median. Dots mark the top 3. Times are in your time zone (${esc(TZ)}); ${F.heat.n} videos.</p>
       ${heatHTML(F.heat)}<div class="legend"><span>slower</span><span class="bar"></span><span>faster</span></div><div class="cellinfo" id="cellinfo">Tap a square for details.</div>
       <h3 style="margin-top:12px">Best slots to post</h3>${slotsHTML(F.heat.best)}</div>
       <div class="two"><div class="panel"><h3>By day</h3>${barsHTML(F.heat.days, DAYS)}</div><div class="panel"><h3>By time of day</h3>${barsHTML(F.heat.blocks, [...Array(8)].map((_, b) => hr(b * 3)))}</div></div>`;
@@ -847,14 +849,14 @@ function packHTML(p, saved) {
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
     <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea${p.num ? ' #' + p.num : ''} · ${esc(p.niche)}</h3><span class="engine">${AI_NAME[p.mode] ? 'Written by <b>' + AI_NAME[p.mode] + '</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
       ${AI_NAME[p.mode] ? '' : '<p class="note" style="margin:0 0 6px">Formula engine (no AI): templates filled with the niche\'s hot topics. For real AI ideas, add a free Gemini key in ⚙️ Settings.</p>'}
-      ${p.trendTag ? `<div class="badges"><span class="badge ${p.trendTag === 'EVERGREEN' ? 'ever' : 'trend'}">${p.trendTag}</span><span class="badge ${p.onNiche === false ? 'off' : 'on'}">${p.onNiche === false ? 'Off topic' : 'On topic'}</span>${p.chan ? `<span class="badge plain">${esc(p.chan)}</span>` : ''}</div>` : ''}
+      ${p.trendTag ? `<div class="badges"><span class="badge ${p.trendTag === 'EVERGREEN' ? 'ever' : 'trend'}">${p.trendTag === 'EVERGREEN' ? 'Evergreen' : 'Trend'}</span><span class="badge ${p.onNiche === false ? 'off' : 'on'}">${p.onNiche === false ? 'Off topic' : 'On topic'}</span>${p.chan ? `<span class="badge plain">${esc(p.chan)}</span>` : ''}</div>` : ''}
       <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p>
       ${p.trend ? `<p class="trendline"><b>Why now:</b> ${esc(p.trend)}</p>` : ''}
       <div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
       ${(p.hookPlan || []).length ? `<h3 class="sub">${p.fmt === 'short' ? 'First 3 seconds' : 'First 60 seconds'}</h3><ol class="beats">${p.hookPlan.map(b => `<li>${esc(b)}</li>`).join('')}</ol>` : ''}
       <h3 class="sub">Beats</h3><ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
       ${p.endScreen ? `<p class="trendline"><b>End screen:</b> ${esc(p.endScreen)}</p>` : ''}
-      ${saved ? '' : '<div class="row" style="margin-bottom:0"><button class="btn" data-act="regen">↻ Give me another idea</button></div>'}</section>
+      ${saved ? '' : `<div class="row" style="margin-bottom:0"><button class="btn" data-act="regen">${ic('refresh-cw')}Another idea</button></div>`}</section>
     ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
     ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
     ${blk2(`Tags · ${tagStr.length}/500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
@@ -864,8 +866,8 @@ function packHTML(p, saved) {
     ${blk2(`Post time · ${esc(TZ)}`, (p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.slot.when)}</b><small>${p.slot.cadence ? `Next open slot on your upload schedule.${p.slot.hit ? ` It's also one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed).` : ' Compare it with the niche\'s best windows below.'}` : `${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Set your upload days under “Your channel” to post on a fixed schedule.`} Each new idea gets the next open slot so they don't clash.</small></div><h3 style="margin:12px 0 0;font-size:13px;color:var(--mut)">Best windows in this niche</h3>` : '') + (p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.slot ? p.slot.when : null)}
     ${blk2('Benchmarks · check after upload', benchHTML(p), null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
-    ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}"><b>${ok ? '✓' : '!'} ${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
-    <div class="row">${saved ? '' : '<button class="btn" data-act="regen">↻ New idea</button>'}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
+    ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'circle-alert')}<b>${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
+    <div class="row">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh-cw')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
   </div>`;
 }
 function renderPacks(saved, fresh) {
@@ -890,7 +892,7 @@ function syncStudioForm() {
 /* ---------- saved ---------- */
 function renderSaved() {
   const s = LS.get('saved', []);
-  $('#savedOut').innerHTML = s.length ? '<div class="list">' + s.map(p => `<article class="vc">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="th" style="display:grid;place-items:center;font:700 13px 'Space Grotesk';color:var(--mut);padding:6px;text-align:center">${esc(p.thumbText)}</div>`}
+  $('#savedOut').innerHTML = s.length ? '<div class="list">' + s.map(p => `<article class="vc">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="th" style="display:grid;place-items:center;font:500 13px var(--sans);color:var(--mut);padding:6px;text-align:center">${esc(p.thumbText)}</div>`}
     <div><h4>${esc(p.idea.name)}</h4><div class="by">${p.fmt === 'short' ? 'Short' : 'Longform'} · ${esc(p.niche)} · ${new Date(p.at).toLocaleDateString()}</div>
     <div class="acts" style="margin-top:8px"><button class="btn sm" data-act="open-saved" data-id="${esc(p.id)}">Open</button><button class="btn sm" data-act="copy" data-c="${clip(packText(p))}">Copy</button><button class="btn sm" data-act="del-saved" data-id="${esc(p.id)}">Delete</button></div></div></article>`).join('') + '</div>'
     : '<div class="empty"><h2>No saved packs yet</h2><p>Generate a pack in the Studio and tap “Save pack”.</p></div>';
@@ -1024,12 +1026,12 @@ Write:
 function briefHTML(b, scan) {
   return `<div class="pack">
   <section class="blk idea"><header><h3>AI briefing · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="brief-retry">Refresh</button></header><h2>${esc(aS(b.headline))}</h2><p class="log">${esc(aS(b.summary))}</p></section>
-  ${aA(b.trendsNow).length ? `<section class="blk"><header><h3>Trending right now</h3></header>${aA(b.trendsNow).map(t => `<div class="theme"><b><span class="badge trend">TREND</span> ${esc(aS(t.trend))}</b><small>${esc(aS(t.evidence))}</small></div>`).join('')}</section>` : ''}
+  ${aA(b.trendsNow).length ? `<section class="blk"><header><h3>Trending right now</h3></header>${aA(b.trendsNow).map(t => `<div class="theme"><b><span class="badge trend">Trend</span> ${esc(aS(t.trend))}</b><small>${esc(aS(t.evidence))}</small></div>`).join('')}</section>` : ''}
   <section class="blk"><header><h3>What's driving views</h3></header>${aA(b.themes).map(t => `<div class="theme"><b>${esc(aS(t.name))}</b><p>${esc(aS(t.why))}</p>${aA(t.examples).length ? `<small>${aA(t.examples).map(x => '“' + esc(aS(x)) + '”').join(' · ')}</small>` : ''}</div>`).join('')}</section>
   <div class="two"><section class="blk"><header><h3>What wins in Shorts</h3></header><p style="margin:0">${esc(aS(b.shorts))}</p></section><section class="blk"><header><h3>What wins in longform</h3></header><p style="margin:0">${esc(aS(b.longform))}</p></section></div>
   <section class="blk"><header><h3>Title formulas that win here</h3></header><div class="titles">${aA(b.titleFormulas).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
   <section class="blk"><header><h3>Openings nobody owns yet</h3></header><ul class="beats">${aA(b.gaps).map(g => `<li>${esc(aS(g))}</li>`).join('')}</ul></section>
-  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${/evergreen/i.test(aS(i.trendTag)) ? 'EVERGREEN' : 'TREND'} · ${aS(i.format) === 'long' ? 'Longform' : 'Short'} · ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
+  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${/evergreen/i.test(aS(i.trendTag)) ? 'Evergreen' : 'Trend'} · ${aS(i.format) === 'long' ? 'Longform' : 'Short'} · ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
 }
 async function fillBrief(force) {
   const o = $('#briefOut'), scan = SCAN; if (!o || !scan) return;
@@ -1057,8 +1059,8 @@ async function thumbB64(v) {
 const score10 = n => { n = Math.max(0, Math.min(10, +n || 0)); return `<span class="score">${Number.isInteger(n) ? n : n.toFixed(1)}/10</span>`; };
 function breakHTML(b, v) {
   return `<section class="blk idea"><header><h3>AI breakdown · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="break-retry">Redo</button></header>
-  ${b.trendTag ? `<div class="badges"><span class="badge ${/evergreen/i.test(aS(b.trendTag)) ? 'ever' : 'trend'}">${/evergreen/i.test(aS(b.trendTag)) ? 'EVERGREEN' : 'TREND'}</span></div>` : ''}
-  <h2 style="font-size:19px">${esc(aS(b.verdict))}</h2>${b.trendNote ? `<p class="trendline">${esc(aS(b.trendNote))}</p>` : ''}<ul class="beats">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul>
+  ${b.trendTag ? `<div class="badges"><span class="badge ${/evergreen/i.test(aS(b.trendTag)) ? 'ever' : 'trend'}">${/evergreen/i.test(aS(b.trendTag)) ? 'Evergreen' : 'Trend'}</span></div>` : ''}
+  <h2 style="font-size:17px;line-height:1.4">${esc(aS(b.verdict))}</h2>${b.trendNote ? `<p class="trendline">${esc(aS(b.trendNote))}</p>` : ''}<ul class="beats">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul>
   ${b.stallCheck ? `<p class="trendline"><b>48-hour check:</b> ${esc(aS(b.stallCheck))}</p>` : ''}</section>
   ${aA(b.lessons).length ? `<section class="blk"><header><h3>Lessons for your channel</h3></header><ul class="beats">${aA(b.lessons).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>` : ''}
   <section class="blk"><header><h3>Thumbnail ${score10(b.thumbnail?.score)}</h3></header><p style="margin:0">${esc(aS(b.thumbnail?.notes))}</p></section>
@@ -1139,7 +1141,7 @@ async function autoUnlock() {
 function openSettings() {
   $('#setKey').value = cfg.key; $('#setAkey').value = cfg.akey; $('#setGkey').value = cfg.gkey; $('#testGOut').textContent = ''; $('#setModel').value = cfg.model;
   $('#setRegion').value = cfg.region; $('#setLang').value = cfg.lang; $('#testOut').textContent = '';
-  $('#keyStatus').textContent = `Saved in this browser: YouTube ${cfg.key ? '✓' : '✗ not set'} · Gemini ${cfg.gkey ? '✓' : '✗ not set'}. Each browser (Safari, Chrome, a home-screen app, the Claude app's browser) keeps its own keys.`;
+  $('#keyStatus').textContent = `Saved in this browser: YouTube ${cfg.key ? 'saved' : 'not set'}, Gemini ${cfg.gkey ? 'saved' : 'not set'}. Each browser (Safari, Chrome, a home-screen app, the Claude app's browser) keeps its own keys.`;
   $('#quotaNote').textContent = `Used today: ${num(quota().u)} of 10,000 free units. A niche scan costs about 300, analyzing a video costs 2. Scans are cached for 6 hours.`;
   $('#localKeys').hidden = FB_ON; $('#teamPanel').hidden = !isAdminFB(); renderAccount();
   if (isAdminFB()) { $('#fbYt').value = cfg.key; $('#fbGem').value = cfg.gkey; $('#fbKeysOut').textContent = ''; loadTeam(); }
@@ -1261,7 +1263,7 @@ $('#fbSaveKeys').addEventListener('click', async () => {
   try {
     const k = { youtubeKey: $('#fbYt').value.trim(), geminiKey: $('#fbGem').value.trim() };
     await FB.api.saveKeys(k); cfg.key = k.youtubeKey; cfg.gkey = k.geminiKey; LS.del('gmodels'); syncAiToggle(); renderNiche();
-    o.textContent = '✓ Saved for everyone'; o.style.color = 'var(--green)';
+    o.textContent = 'Saved for everyone'; o.style.color = 'var(--green)';
   } catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
 });
 $('#acctBox').addEventListener('click', e => { if (e.target.closest('#acctOut')) { $('#settings').close(); FB.api.signOut(); } });
@@ -1317,7 +1319,7 @@ document.addEventListener('click', async e => {
   else if (a === 'save-pack') {
     const p = ST.packs.find(x => x.id === d.id); if (!p) return;
     const s = LS.get('saved', []).filter(x => x.id !== p.id); s.unshift(p);
-    if (LS.set('saved', s.slice(0, 60))) { t.textContent = 'Saved ✓'; t.disabled = true; toast('Saved'); } else toast('Storage full: delete some saved packs');
+    if (LS.set('saved', s.slice(0, 60))) { t.textContent = 'Saved'; t.disabled = true; toast('Saved'); } else toast('Storage full: delete some saved packs');
   }
   else if (a === 'del-saved') { LS.set('saved', LS.get('saved', []).filter(x => x.id !== d.id)); renderSaved(); toast('Deleted'); if (location.hash === '#studio') { ST.packs = []; renderPacks(); } }
   else if (a === 'open-saved') { const p = LS.get('saved', []).find(x => x.id === d.id); if (p) { ST.packs = [p]; ST.view = 0; go('studio'); renderPacks(true); } }
@@ -1331,7 +1333,7 @@ function syncAiToggle() {
 $('#testGkey').addEventListener('click', async () => {
   const k = $('#setGkey').value.trim(), o = $('#testGOut'); if (!k) { o.textContent = 'Paste a key first'; return; }
   o.textContent = 'Testing…'; o.style.color = '';
-  try { LS.del('gmodels'); const t = await geminiText('Reply with JSON {"ok":true}', k); o.textContent = '✓ Gemini works (' + LS.get('gmodelUsed', '') + ')'; o.style.color = 'var(--green)'; }
+  try { LS.del('gmodels'); const t = await geminiText('Reply with JSON {"ok":true}', k); o.textContent = 'Gemini works (' + LS.get('gmodelUsed', '') + ')'; o.style.color = 'var(--green)'; }
   catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
 });
 function syncFmt() { $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt)); }
@@ -1357,7 +1359,7 @@ $$('[data-paste]').forEach(b => b.addEventListener('click', async () => {
 }));
 $('#testKey').addEventListener('click', async () => {
   const k = $('#setKey').value.trim(), o = $('#testOut'); o.textContent = 'Testing…';
-  try { await yt('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, k); o.textContent = '✓ Key works'; o.style.color = 'var(--green)'; }
+  try { await yt('videos', { part: 'id', id: 'dQw4w9WgXcQ' }, k); o.textContent = 'Key works'; o.style.color = 'var(--green)'; }
   catch (e) { o.textContent = e.message; o.style.color = 'var(--coral)'; }
 });
 $('#clearCache').addEventListener('click', () => { LS.get('scanidx', []).forEach(k => LS.del('scan:' + k)); LS.set('scanidx', []); toast('Cached scans cleared'); });

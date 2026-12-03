@@ -15,27 +15,27 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=13">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
 <div id="gate" class="gate" hidden><div class="gcard"><div class="brand"><span class="dot"></span>HookLine</div><div id="gateBody"></div></div></div>
 <header class="top">
   <a class="brand" href="#niche"><span class="dot"></span>HookLine</a>
   <span class="quota" id="quota" title="YouTube API quota used today (resets midnight Pacific)"><i></i>0 / 10k</span>
-  <button class="icon" id="openSettings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="icon" id="openSettings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg></button>
 </header>
 
 <main>
   <section id="v-niche" class="view">
     <form id="nicheForm" class="searchbar" autocomplete="off">
-      <input id="nicheQ" type="search" enterkeyhint="search" placeholder="Search a niche, e.g. stickman animation" aria-label="Niche">
+      <input id="nicheQ" type="search" enterkeyhint="search" placeholder="Niche, e.g. stickman animation" aria-label="Niche">
       <select id="days" aria-label="Time window">
         <option value="7">7 days</option>
         <option value="30" selected>30 days</option>
         <option value="90">90 days</option>
       </select>
-      <button class="btn pri" type="submit">Scan niche</button>
+      <button class="btn pri" type="submit">Scan</button>
     </form>
     <div id="recent" class="chips"></div>
     <div id="nicheOut"></div>
@@ -43,7 +43,7 @@
 
   <section id="v-studio" class="view">
     <h2>Content Studio</h2>
-    <p class="note" style="margin:0 0 12px">Turns live niche data into a ready-to-post pack: idea, titles, description, tags, post times and a build prompt for your AI tool.</p>
+    <p class="note" style="margin:0 0 16px">Live niche data in, a ready-to-post video pack out</p>
     <form id="studioForm" class="form" autocomplete="off">
       <label>Niche<input id="stNiche" placeholder="e.g. stickman animation"></label>
       <details class="chanbox" id="stChanBox">
@@ -87,14 +87,14 @@
       <label>Your angle (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid…"></textarea></label>
       <div class="aihint" id="stAiHint" hidden><span>Gemini isn't set up in this browser yet, so ideas come from templates.</span><button type="button" class="btn sm pri" data-act="settings">Add free Gemini key</button></div>
       <label class="check" id="stClaudeWrap" hidden><input type="checkbox" id="stClaude" checked> <span id="stClaudeLabel">Write it with AI</span></label>
-      <button class="btn pri" type="submit" id="stGo">Generate content pack</button>
+      <button class="btn pri" type="submit" id="stGo">Generate pack</button>
     </form>
     <div id="studioOut" class="out"></div>
   </section>
 
   <section id="v-analyzer" class="view">
     <h2>Video Analyzer</h2>
-    <p class="note" style="margin:0 0 12px">Paste any YouTube video or Shorts link.</p>
+    <p class="note" style="margin:0 0 16px">Paste any YouTube video or Shorts link</p>
     <form id="anForm" class="searchbar an" autocomplete="off">
       <input id="anUrl" type="url" inputmode="url" enterkeyhint="go" placeholder="https://youtube.com/shorts/…" aria-label="YouTube URL">
       <button class="btn" type="button" id="anPaste">Paste</button>
@@ -111,15 +111,16 @@
 </main>
 
 <nav class="tabs" aria-label="Sections">
-  <button data-v="niche"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Niche</button>
-  <button data-v="studio"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.2 5.6L20 9.3l-4.5 3.9 1.4 5.8L12 16l-4.9 3 1.4-5.8L4 9.3l5.8-.7z"/></svg>Studio</button>
-  <button data-v="analyzer"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Analyzer</button>
-  <button data-v="saved"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Saved</button>
+  <a class="brand" href="#niche"><span class="dot"></span>HookLine</a>
+  <button data-v="niche"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></svg>Niche</button>
+  <button data-v="studio"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /></svg>Studio</button>
+  <button data-v="analyzer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2" /> <path d="M17 3h2a2 2 0 0 1 2 2v2" /> <path d="M21 17v2a2 2 0 0 1-2 2h-2" /> <path d="M7 21H5a2 2 0 0 1-2-2v-2" /> <circle cx="12" cy="12" r="3" /> <path d="m16 16-1.9-1.9" /></svg>Analyzer</button>
+  <button data-v="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>Saved</button>
 </nav>
 
 <dialog id="settings">
   <form class="in" method="dialog" id="setForm">
-    <div class="hd"><h2>Settings</h2><button class="icon" value="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="hd"><h2>Settings</h2><button class="icon" value="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg></button></div>
     <div id="acctBox" class="acct" hidden></div>
     <div class="grid2">
       <label class="form"><span class="note">Region</span>
@@ -170,8 +171,8 @@
   </form>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="firebase-config.js?v=13"></script>
-<script type="module" src="firebase.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="firebase-config.js?v=15"></script>
+<script type="module" src="firebase.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
