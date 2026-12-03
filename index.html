@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
 <div id="gate" class="gate" hidden><div class="gcard"><div class="brand"><span class="dot"></span>HookLine</div><div id="gateBody"></div></div></div>
@@ -46,6 +46,15 @@
     <p class="note" style="margin:0 0 12px">Turns live niche data into a ready-to-post pack: idea, titles, description, tags, post times and a build prompt for your AI tool.</p>
     <form id="studioForm" class="form" autocomplete="off">
       <label>Niche<input id="stNiche" placeholder="e.g. stickman animation"></label>
+      <details class="chanbox" id="stChanBox">
+        <summary>Your channel <span id="stChanSum" class="note"></span></summary>
+        <div class="form" style="margin-top:10px">
+          <label>Your channel's one topic<input id="stChan" placeholder="e.g. stickman animation battles"></label>
+          <div class="form" style="gap:6px"><span class="note" style="font-weight:600">Upload days</span><div class="days" id="stDays"><button type="button" data-d="0">Mon</button><button type="button" data-d="1">Tue</button><button type="button" data-d="2">Wed</button><button type="button" data-d="3">Thu</button><button type="button" data-d="4">Fri</button><button type="button" data-d="5">Sat</button><button type="button" data-d="6">Sun</button></div></div>
+          <label>Upload time<select id="stHour"><option value="0">12 AM</option><option value="1">1 AM</option><option value="2">2 AM</option><option value="3">3 AM</option><option value="4">4 AM</option><option value="5">5 AM</option><option value="6">6 AM</option><option value="7">7 AM</option><option value="8">8 AM</option><option value="9">9 AM</option><option value="10">10 AM</option><option value="11">11 AM</option><option value="12">12 PM</option><option value="13">1 PM</option><option value="14">2 PM</option><option value="15">3 PM</option><option value="16">4 PM</option><option value="17">5 PM</option><option value="18">6 PM</option><option value="19">7 PM</option><option value="20">8 PM</option><option value="21">9 PM</option><option value="22">10 PM</option><option value="23">11 PM</option></select></label>
+          <p class="note" style="margin:0">Every idea follows the growth method: ride a trend inside your one topic, post on a fixed schedule, cut 3 Shorts from each longform, and check AVD and CTR after upload.</p>
+        </div>
+      </details>
       <div class="seg" id="stFmt" role="radiogroup" aria-label="Format">
         <button type="button" data-f="short" class="on">Shorts</button>
         <button type="button" data-f="long">Longform</button>
@@ -161,8 +170,8 @@
   </form>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="firebase-config.js?v=12"></script>
-<script type="module" src="firebase.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="firebase-config.js?v=13"></script>
+<script type="module" src="firebase.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

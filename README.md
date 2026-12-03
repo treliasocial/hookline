@@ -11,6 +11,10 @@ HookLine is a phone-first YouTube research tool and content studio. It runs enti
 | **Analyzer** | Paste any YouTube link to play the video and see its stats, copy its title, description and tags, and save its thumbnail. One tap generates a new idea from it. |
 | **Saved** | Content packs you've saved. |
 
+### The growth method every idea follows
+
+Each Studio idea follows the "48-hour stall" playbook: **ride a trend inside your one topic** (tagged TREND or EVERGREEN with the evidence), **one channel, one topic** (on-topic check), **post on a fixed schedule** (set your upload days under "Your channel"; each idea takes the next open slot, and every longform comes with 3 Shorts to cut), **benchmarks** (AVD 30%+ and 35–40% to keep the push, CTR 5–10% around 100K impressions, checks at 2–6 h, 48 h and 7 days) and **packaging** (3 titles, the thumbnail shows and the title explains, a 60-second hook template, open loops, one end-screen video, year-stamped description and tags). A growth checklist closes every pack.
+
 ## First-time setup (once per device)
 
 1. Open your private setup link on your phone. It's the app link with `#key=` and your YouTube API key on the end: `https://treliasocial.github.io/hookline/#key=YOUR_KEY`

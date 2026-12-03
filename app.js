@@ -339,9 +339,15 @@ function renderNiche() {
 }
 
 /* ---------- studio ---------- */
-const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '' }, LS.get('st', {}));
+const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '', chan: '', days: [], hour: 18 }, LS.get('st', {}));
+const YEAR = new Date().getFullYear();
 ST.seed = LS.get('seed', null); ST.packs = LS.get('packs', []); ST.view = 0;
-function saveST() { LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: $('#stNiche').value, custom: $('#stCustom').value }); }
+function saveST() { ST.chan = $('#stChan').value.trim(); ST.hour = +$('#stHour').value; LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: $('#stNiche').value, custom: $('#stCustom').value, chan: ST.chan, days: ST.days, hour: ST.hour }); renderChanSum(); }
+function renderChanSum() {
+  const d = ST.days.length ? [...ST.days].sort().map(i => DAYS[i]).join(', ') + ' · ' + hr(ST.hour, true) : 'no schedule yet';
+  $('#stChanSum').textContent = (ST.chan ? ST.chan + ' · ' : '') + d;
+  $$('#stDays button').forEach(b => b.classList.toggle('on', ST.days.includes(+b.dataset.d)));
+}
 const hashesOf = v => [...new Set(((v.title || '') + ' ' + (v.desc || '')).match(/#[\p{L}\p{N}_]+/gu) || [])];
 function setSeed(v) {
   ST.seed = v ? { id: v.id, title: v.title, ch: v.ch, thumb: v.thumb, tags: (v.tags || []).slice(0, 80), hashtags: hashesOf(v).slice(0, 15), views: v.views, ratio: v.ratio, isShort: v.isShort, desc: (v.desc || '').slice(0, 1500) } : null;
@@ -392,7 +398,8 @@ function context(scan, fmt, niche) {
   return {
     niche, fmt, seed, subject, hot, kws, pats: FA ? FA.pats : (seed ? patterns([{ ...seed, vph: 1 }]) : []),
     bo: FA ? FA.bo.slice(0, 5) : [], mv: FA ? FA.mv : 0, slots, n: FA ? FA.list.length : 0, scanAt: scan ? scan.at : null,
-    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, notes: $('#stNotes').value.trim()
+    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, notes: $('#stNotes').value.trim(),
+    trend: FA ? FA.trend.filter(v => v.ageH <= 24 * 28).slice(0, 8) : [], chan: (ST.chan || niche).trim(), days: [...ST.days], hour: ST.hour
   };
 }
 
@@ -481,6 +488,18 @@ const ATAGS = {
   origin: s => [`${s} origin story`, 'how it started', 'backstory'], rank: (s, t) => [`every ${t} ranked`, 'tier list']
 };
 function bookSlot(c) {
+  if (c.days.length) {
+    const k = 'cadence:' + c.chan.toLowerCase(), now = Date.now(), booked = LS.get(k, []).filter(t => t > now), cands = [];
+    for (let w = 0; w < 8; w++) for (const d of c.days) {
+      const t = new Date(); t.setHours(c.hour, 0, 0, 0); t.setDate(t.getDate() + (d - (t.getDay() + 6) % 7 + 7) % 7 + 7 * w);
+      if (t > now) cands.push(t);
+    }
+    cands.sort((x, y) => x - y);
+    const f = cands.find(x => !booked.includes(x.getTime())); if (!f) return null;
+    booked.push(f.getTime()); LS.set(k, booked);
+    const fd = (f.getDay() + 6) % 7, fb = Math.floor(c.hour / 3), hit = c.slots.find(sl => sl.d === fd && sl.b === fb);
+    return { when: fmtWhen(f), label: `Your schedule · ${DAYS[fd]} ${hr(c.hour, true)}`, cadence: true, hit: !!hit, avg: hit ? hit.avg : 0, n: hit ? hit.n : 0 };
+  }
   if (!c.slots.length) return null;
   const k = 'booked:' + c.niche.toLowerCase() + '|' + c.fmt, now = Date.now();
   const booked = LS.get(k, []).filter(t => t > now);
@@ -542,10 +561,22 @@ function formula(c) {
   const addTag = t => { t = t.toLowerCase().trim(); if (t && !tags.includes(t) && tags.join(',').length + t.length < 470) tags.push(t); };
   [c.niche, S, T, ...ATAGS[archKey](lc(S), lc(T)), T2, ...shuffle(c.kws.slice(0, 16)).slice(0, 8), ...shuffle((c.seed?.tags || []).slice(0, 12)).slice(0, 5), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
   const hashtags = [...new Set([camel(S), camel(T), c.fmt === 'short' ? pick(['#shorts', '#shorts', camel(ATAGS[archKey](lc(S), lc(T))[0])]) : pick([camel(c.niche), camel(ATAGS[archKey](lc(S), lc(T))[0])])])].slice(0, 3);
+  addTag(`${c.niche} ${YEAR}`); addTag(`${S} ${YEAR}`);
   const description = c.fmt === 'short'
-    ? `${pick(OPEN_S)(S, T, log)}\n${pick(CTA_S)}\n\n${hashtags.join(' ')}`
-    : `${log}\n\n0:00 Cold open\n0:30 The setup\n2:00 Round 1\n3:00 Round 2\n4:00 Round 3\n5:00 The twist\n7:00 ${pick(['Final showdown', 'The comeback', 'Last round'])}\n\n${pick(SUB_L)(c.niche)}\n\n${hashtags.join(' ')}`;
-  return { idea: { name, logline: log, hook, beats }, titles: titlesF, description, tags, hashtags, thumbText: pick(A.thumbs)(S, T).toUpperCase(), angle: archKey };
+    ? `${pick(OPEN_S)(S, T, log)}\nThe ${lc(c.niche)} ${YEAR} short everyone's arguing about. ${pick(CTA_S)}\n\n${hashtags.join(' ')}`
+    : `Watch next: part 2 is on the end screen.\n\n${log}\n\nIf you're into ${lc(c.niche)} in ${YEAR}, this one takes the trend and pushes it further.\n\n0:00 Cold open\n0:30 The setup\n2:00 Round 1\n3:00 Round 2\n4:00 Round 3\n5:00 The twist\n7:00 ${pick(['Final showdown', 'The comeback', 'Last round'])}\n\n${pick(SUB_L)(c.niche)}\n\n${hashtags.join(' ')}`;
+  const tr = c.trend[0];
+  const thumbText = pick(A.thumbs)(S, T).toUpperCase();
+  const hookPlan = c.fmt === 'short'
+    ? [`0–1s · Payoff first: ${hook}`, `1–2s · On-screen text that teases the twist without giving it away`, `2–3s · The struggle: ${S} is already losing to ${T}`]
+    : [`0:00 · Show the payoff first: the biggest moment of the video, then freeze`, `0:10 · The struggle: ${S} keeps losing to ${T}`, `0:20 · Mirror: “If you've ever felt stuck against something bigger, this is you”`, `0:30 · Reframe: the fight was never about strength`, `0:40 · Promise: by the end, ${S} finds the one move that works`, `0:50 · Tease: one moment nobody expects, held back until the end`];
+  return { idea: { name, logline: log, hook, beats: beats.map((b, i) => i < beats.length - 1 ? b.replace(/\.?$/, '. But that wasn\'t the end of it…') : b) },
+    titles: titlesF.slice(0, 3), description, tags, hashtags, thumbText, angle: archKey,
+    trendTag: tr ? 'TREND' : 'EVERGREEN', trend: tr ? `Rides what's hot this week: “${tr.title}” is pulling ${num(tr.vph)} views/hour.` : 'No clear trend in this scan, so this one is evergreen.',
+    onNiche: true, nicheNote: `Stays on ${c.chan || c.niche}.`, hookPlan,
+    thumbs: [{ visual: `${S} pointing at ${T} at the peak moment, dark plain background, red arrow to the key spot`, text: thumbText }],
+    endScreen: `Part 2: ${S} vs ${T2}`,
+    shortsCuts: c.fmt === 'long' ? [`The cold open moment as a standalone hook`, `The midpoint twist with ${T2 !== T ? T2 : T}`, `The final hit, cut right before the result`] : [] };
 }
 
 const STYLE = {
@@ -565,7 +596,7 @@ function buildPrompt(p, c) {
   if (c.pats.length) research.push('Title patterns used by the top videos: ' + c.pats.slice(0, 4).map(x => `${x.label} (${Math.round(x.top * 100)}%)`).join(', ') + '.');
   if (c.kws.length) research.push('Hot topics: ' + c.kws.slice(0, 10).join(', ') + '.');
   if (c.seed) research.unshift(`Based on this video (stay on its theme): “${c.seed.title}” by ${c.seed.ch}, ${num(c.seed.views)} views. Keep its topic, characters and format, but make a fresh new episode, not a copy.`);
-  const head = `Make a ${FMT_SPEC[c.fmt]} in the “${c.niche}” niche.\n\nSTYLE: ${style}\n\nCONCEPT: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLE: ${p.titles[0] || ''}\nTHUMBNAIL / COVER TEXT: ${p.thumbText}${c.notes ? `\n\nCREATOR NOTES: ${c.notes}` : ''}${research.length ? `\n\nWHAT'S WORKING IN THIS NICHE (live YouTube data, ${new Date(c.scanAt || Date.now()).toLocaleDateString()}):\n${research.join('\n')}` : ''}`;
+  const head = `Make a ${FMT_SPEC[c.fmt]} in the “${c.niche}” niche.\n\nSTYLE: ${style}\n\nCONCEPT: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}${(p.hookPlan || []).length ? `\n\nOPENING (${c.fmt === 'short' ? 'first 3 seconds' : 'first 60 seconds'}):\n${p.hookPlan.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}\n\nPACING: short lines, fast cuts, and end every beat on an open loop into the next.${p.endScreen ? `\nEND SCREEN: point to “${p.endScreen}”. No long outro.` : ''}${(p.shortsCuts || []).length ? `\n\nALSO DELIVER 3 SHORTS (9:16) cut from it:\n${p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : ''}\n\nTITLE: ${p.titles[0] || ''}\nTHUMBNAIL: text “${p.thumbText}”${(p.thumbs || [])[0] ? ` · ${p.thumbs[0].visual}` : ''}. The thumbnail shows the moment; the title explains it.${c.notes ? `\n\nCREATOR NOTES: ${c.notes}` : ''}${research.length ? `\n\nWHAT'S WORKING IN THIS NICHE (live YouTube data, ${new Date(c.scanAt || Date.now()).toLocaleDateString()}):\n${research.join('\n')}` : ''}`;
   if (c.tool === 'video') {
     const look = `${style} ${c.fmt === 'short' ? 'Vertical 9:16.' : 'Widescreen 16:9.'}`;
     const shots = p.idea.beats.map((b, i) => `SHOT ${i + 1} — ${look} ${p.idea.name}. ${b.replace(/^[^·]*·\s*/, '')} Keep ${c.subject}'s look identical to the other shots. Natural sound effects, no text artifacts.`.slice(0, 900));
@@ -583,6 +614,7 @@ async function aiPacks(ctxs, prov) {
     breakouts: c.bo.map(v => ({ title: v.title, views: v.views, timesChannelSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1) })),
     winningTitlePatterns: c.pats.slice(0, 5).map(p => `${p.label}: ${Math.round(p.top * 100)}% of top videos`),
     hotKeywords: c.kws.slice(0, 15),
+    trendingNow: c.trend.map(v => ({ title: v.title, viewsPerHour: Math.round(v.vph), ageDays: +(v.ageH / 24).toFixed(1), format: v.isShort ? 'short' : 'long' })),
     sourceVideo: c.seed ? { title: c.seed.title, channel: c.seed.ch, views: c.seed.views, format: c.seed.isShort ? 'Short' : 'longform', description: (c.seed.desc || '').slice(0, 700), tags: c.seed.tags.slice(0, 30), hashtags: (c.seed.hashtags || []).slice(0, 10) } : null
   }));
   const c0 = ctxs[0];
@@ -602,24 +634,32 @@ ${past.length ? `Do NOT repeat or lightly reword these earlier ideas: ${JSON.str
 Research (live YouTube data):
 ${JSON.stringify(research)}
 
-Rules:
-- titles: 5 options, under 70 characters, using the winning title patterns. Shorts titles may end with #shorts only if the top videos do.
-- description: concise. Shorts: 2–3 short lines then the hashtags. Longform: a 2-sentence summary, a chapter list (0:00 style), one subscribe line, then hashtags.
-- tags: 15–25 lowercase tags, total under 480 characters.${hasSeed ? ' Start from the source video\'s tags.' : ''}
-- hashtags: exactly 3.${hasSeed ? ' Use the source video\'s hashtags.' : ''}
-- thumbText: 2–5 punchy words.
-- beats: 5–6 beats with timings (seconds for Shorts, minutes for longform), the first beat is the hook.
+The creator's channel topic (one channel, one topic): "${c0.chan}". Upload schedule: ${c0.days.length ? c0.days.map(d => DAYS[d]).join(', ') + ' at ' + hr(c0.hour, true) : 'not set yet'}.
 
-Return ONLY JSON, no prose:
-{"packs":[{"format":"short|long","idea":{"name":"","logline":"","hook":"","beats":[""]},"titles":[""],"description":"","tags":[""],"hashtags":[""],"thumbText":""}]}`;
-  const text = prov === 'gemini' ? await geminiText(prompt, cfg.gkey, PACK_SCHEMA) : await claudeText(prompt);
+Follow this growth method exactly. It decides whether views stall after 48 hours:
+1. TREND INSIDE THE NICHE: tie the idea to something people in this niche care about RIGHT NOW. Use trendingNow (fastest-growing videos from the last few weeks) and breakouts as evidence. Set trendTag to "TREND" and in "trend" say which current thing it rides, quoting a title or number from the data. Use "EVERGREEN" only if nothing current fits, and say why.
+2. ONE CHANNEL, ONE TOPIC: the idea must sit inside "${c0.chan}" in every signal: what's on screen, what's said, the title, the thumbnail text and the description. Set onNiche (true/false) and nicheNote (one line). Never drift to another topic to chase a trend.
+3. PACKAGING: exactly 3 titles, each under 70 characters: the pain point or curiosity, a concrete number or timeframe, and a promise; one word in CAPS; the promise can go in parentheses. 1-2 thumbnail concepts: a proof visual of the key moment, the channel's own character pointing at it, 2-3 big words, one bold icon such as a red arrow, a hand-drawn arrow to the exact spot, plain dark background. The thumbnail SHOWS and the title EXPLAINS: thumbText (2-3 words) must not repeat words from the titles.
+4. HOOK: hookPlan is the opening, step by step. Longform (first 60 seconds): show the payoff first, the relatable struggle, a mirror for the viewer, a reframe ("it was never about A, it's B"), the promise of what they'll see by the end, and a tease of one moment held back. Shorts (first 3 seconds): payoff-first visual in the first second, on-screen text that teases, the struggle.
+5. STRUCTURE: beats with timings (seconds for Shorts, minutes for longform), one idea per chapter, fast pace, short lines. Every beat except the last ends with an open loop into the next ("but that wasn't the worst part…").
+6. END: endScreen names one related follow-up video to send viewers to. No long outro.
+7. DESCRIPTION: Longform: one CTA line first (watch the follow-up / subscribe), then 4-5 short paragraphs restating the hook and promise with natural keyword phrases that include ${YEAR}, then chapters every 60-90 seconds with plain labels, then the hashtags. Shorts: 2-3 short lines with one natural ${YEAR} keyword phrase, then the hashtags.
+8. TAGS: 15-25 lowercase tags, year-stamped keyword variants such as "${c0.niche} ${YEAR}", under 480 characters total. Never other creators' names unless genuinely relevant.${hasSeed ? ' Start from the source video\'s tags.' : ''}
+9. HASHTAGS: exactly 3.${hasSeed ? ' Use the source video\'s hashtags.' : ''}
+10. CONSISTENCY: for longform, shortsCuts lists 3 Shorts to cut from it (the moment and why it works alone). For Shorts, shortsCuts is an empty list.
+
+Return ONLY JSON matching the schema, one pack per format in the research.`;
+  const text = prov === 'gemini' ? await geminiText(prompt, cfg.gkey, PACK_SCHEMA) : await claudeText(prompt + '\n\nJSON schema: ' + JSON.stringify(PACK_SCHEMA));
   const vals = parseLoose(text);
   const packs = vals.flatMap(v => Array.isArray(v) ? v : v && Array.isArray(v.packs) ? v.packs : v && (v.idea || v.titles) ? [v] : []).filter(p => p && typeof p === 'object');
   if (!packs.length) throw new Error(AI_NAME[prov] + ' returned an answer HookLine couldn\'t read');
   const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
   return packs.map(p => ({
     format: s(p.format), idea: { name: s(p.idea?.name), logline: s(p.idea?.logline), hook: s(p.idea?.hook), beats: a(p.idea?.beats) },
-    titles: a(p.titles).slice(0, 6), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText)
+    titles: a(p.titles).slice(0, 3), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText),
+    trendTag: /evergreen/i.test(s(p.trendTag)) ? 'EVERGREEN' : 'TREND', trend: s(p.trend), onNiche: p.onNiche !== false, nicheNote: s(p.nicheNote),
+    hookPlan: a(p.hookPlan).slice(0, 8), thumbs: (Array.isArray(p.thumbnails) ? p.thumbnails : []).filter(t => t && typeof t === 'object').slice(0, 2).map(t => ({ visual: s(t.visual), text: s(t.text) })),
+    endScreen: s(p.endScreen), shortsCuts: a(p.shortsCuts).slice(0, 3)
   }));
 }
 
@@ -639,9 +679,11 @@ function parseLoose(text) {
 }
 const STR = { type: 'STRING' }, STRS = { type: 'ARRAY', items: STR };
 const PACK_SCHEMA = { type: 'OBJECT', required: ['packs'], properties: { packs: { type: 'ARRAY', items: { type: 'OBJECT',
-  required: ['format', 'idea', 'titles', 'description', 'tags', 'hashtags', 'thumbText'],
-  properties: { format: STR, idea: { type: 'OBJECT', required: ['name', 'logline', 'hook', 'beats'], properties: { name: STR, logline: STR, hook: STR, beats: STRS } },
-    titles: STRS, description: STR, tags: STRS, hashtags: STRS, thumbText: STR } } } } };
+  required: ['format', 'trendTag', 'trend', 'onNiche', 'nicheNote', 'idea', 'hookPlan', 'titles', 'thumbnails', 'thumbText', 'description', 'tags', 'hashtags', 'endScreen', 'shortsCuts'],
+  properties: { format: STR, trendTag: STR, trend: STR, onNiche: { type: 'BOOLEAN' }, nicheNote: STR,
+    idea: { type: 'OBJECT', required: ['name', 'logline', 'hook', 'beats'], properties: { name: STR, logline: STR, hook: STR, beats: STRS } },
+    hookPlan: STRS, titles: STRS, thumbnails: { type: 'ARRAY', items: { type: 'OBJECT', required: ['visual', 'text'], properties: { visual: STR, text: STR } } },
+    thumbText: STR, description: STR, tags: STRS, hashtags: STRS, endScreen: STR, shortsCuts: STRS } } } } };
 async function claudeText(prompt) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -747,6 +789,8 @@ async function generate() {
       id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula',
       seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
       idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
+      trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
+      endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
       times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
       slot: bookSlot(c),
       n: c.n, warn
@@ -768,7 +812,34 @@ async function generate() {
     btn.disabled = false; btn.textContent = 'Generate new idea';
   }
 }
-const packText = p => `IDEA: ${p.idea.name}\n${p.idea.logline}\n\nHOOK: ${p.idea.hook}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.slot ? p.slot.when + ' (' + TZ + ')' : 'no data'}\n\nBEST WINDOWS (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+const packText = p => `IDEA: ${p.idea.name}${p.trendTag ? ` [${p.trendTag}]` : ''}\n${p.idea.logline}${p.trend ? `\nWHY NOW: ${p.trend}` : ''}${p.nicheNote ? `\nNICHE: ${p.nicheNote}` : ''}\n\nHOOK: ${p.idea.hook}${(p.hookPlan || []).length ? `\n\nOPENING:\n${p.hookPlan.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}${p.endScreen ? `\n\nEND SCREEN: ${p.endScreen}` : ''}${(p.shortsCuts || []).length ? `\n\n3 SHORTS TO CUT:\n${p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : ''}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.slot ? p.slot.when + ' (' + TZ + ')' : 'no data'}\n\nBEST WINDOWS (${TZ}):\n${p.times.map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+/* Rule 4 benchmarks, scaled to a ~9 minute longform video */
+const LONG_SEC = 9 * 60;
+const BENCH_ROWS = [
+  ['AVD under 30%', 'Hook, pacing or structure', 'Rework the first 60 seconds, cut slow parts, add open loops'],
+  ['CTR under 5% at scale', 'Packaging', 'New title and thumbnail angle'],
+  ['Good AVD and CTR, few impressions', 'Topic isn\'t current', 'Tie the next video to a trend'],
+  ['Dies right after the subscriber burst', 'Audience mismatch', 'Get back to your one topic']
+];
+function benchHTML(p) {
+  if (p.fmt === 'short') return `<p style="margin:0 0 8px">The 10-minute retention numbers don't apply to Shorts. What decides growth here: riding a current trend, staying on your one topic, and posting on schedule.</p>
+    <p class="note" style="margin:0">Check it at 2–6 hours, 48 hours and 7 days. If it dies right after the first burst, the topic drifted from your channel. If views are flat, the next Short needs a current trend.</p>`;
+  return `<div class="bench"><div><b>${clock(LONG_SEC * 0.3)}+</b><span>minimum average view duration (30%)</span></div><div><b>${clock(LONG_SEC * 0.35)}–${clock(LONG_SEC * 0.4)}</b><span>AVD where YouTube keeps pushing it (35–40%)</span></div><div><b>5–10%</b><span>CTR to hold around 100K impressions</span></div></div>
+    <p class="note" style="margin:10px 0 6px">For a ~9 minute video. CTR starts high from subscribers and drops as impressions widen; that drop is normal. Check at 2–6 hours, 48 hours and 7 days:</p>
+    <table class="mini"><thead><tr><th>If you see</th><th>Likely cause</th><th>Fix</th></tr></thead><tbody>${BENCH_ROWS.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function checklistItems(p) {
+  const tw = new Set(tok((p.titles || []).join(' ')));
+  const overlap = tok(p.thumbText || '').filter(w => w.length > 3 && tw.has(w));
+  return [
+    ['Trend', p.trendTag !== 'EVERGREEN', p.trendTag === 'EVERGREEN' ? 'Evergreen on purpose. Most uploads should ride a trend when growth is the goal.' : 'Tied to something people in this niche care about now.'],
+    ['Niche', p.onNiche !== false, p.onNiche === false ? 'Drifts from your channel topic: ' + (p.nicheNote || 'rework it or post it elsewhere.') : (p.nicheNote || 'Matches your one topic in every signal.')],
+    ['Cadence', !!(p.slot && p.slot.cadence), p.slot && p.slot.cadence ? `Lands on your schedule (${p.slot.label.replace('Your schedule · ', '')})${p.fmt === 'long' ? ', with 3 Shorts cut from it' : ''}.` : 'Set your upload days under “Your channel” so every idea lands on a fixed schedule.'],
+    ['Benchmarks', true, p.fmt === 'long' ? `AVD ${clock(LONG_SEC * 0.3)}+ and CTR 5–10% targets set.` : 'Shorts: trend, topic and schedule decide growth.'],
+    ['Packaging', !overlap.length && (p.hookPlan || []).length > 0, overlap.length ? `Cover text repeats “${overlap.join(', ')}” from the title. The thumbnail should show, the title explain.` : 'The thumbnail shows it, the title explains it, and the hook follows the template.'],
+    ['Patience', true, 'Judge it on AVD and CTR data, not on how one upload did.']
+  ];
+}
 function packHTML(p, saved) {
   const blk2 = (title, body, copyText, extra = '') => `<section class="blk"><header><h3>${title}</h3>${extra}${copyText != null ? `<button class="btn sm" data-act="copy" data-c="${clip(copyText)}">Copy</button>` : ''}</header>${body}</section>`;
   const tagStr = p.tags.join(', ');
@@ -776,16 +847,24 @@ function packHTML(p, saved) {
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
     <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'} idea${p.num ? ' #' + p.num : ''} · ${esc(p.niche)}</h3><span class="engine">${AI_NAME[p.mode] ? 'Written by <b>' + AI_NAME[p.mode] + '</b>' : 'Formula engine'}${p.n ? ` · ${p.n} videos` : ''}</span></header>
       ${AI_NAME[p.mode] ? '' : '<p class="note" style="margin:0 0 6px">Formula engine (no AI): templates filled with the niche\'s hot topics. For real AI ideas, add a free Gemini key in ⚙️ Settings.</p>'}
-      <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p><div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
-      <ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
+      ${p.trendTag ? `<div class="badges"><span class="badge ${p.trendTag === 'EVERGREEN' ? 'ever' : 'trend'}">${p.trendTag}</span><span class="badge ${p.onNiche === false ? 'off' : 'on'}">${p.onNiche === false ? 'Off topic' : 'On topic'}</span>${p.chan ? `<span class="badge plain">${esc(p.chan)}</span>` : ''}</div>` : ''}
+      <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p>
+      ${p.trend ? `<p class="trendline"><b>Why now:</b> ${esc(p.trend)}</p>` : ''}
+      <div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
+      ${(p.hookPlan || []).length ? `<h3 class="sub">${p.fmt === 'short' ? 'First 3 seconds' : 'First 60 seconds'}</h3><ol class="beats">${p.hookPlan.map(b => `<li>${esc(b)}</li>`).join('')}</ol>` : ''}
+      <h3 class="sub">Beats</h3><ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
+      ${p.endScreen ? `<p class="trendline"><b>End screen:</b> ${esc(p.endScreen)}</p>` : ''}
       ${saved ? '' : '<div class="row" style="margin-bottom:0"><button class="btn" data-act="regen">↻ Give me another idea</button></div>'}</section>
     ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
     ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
     ${blk2(`Tags · ${tagStr.length}/500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
     <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, p.hashtags.join(' '))}
-    ${blk2('Thumbnail / cover text', `<h2 style="margin:0">${esc(p.thumbText)}</h2>`, p.thumbText)}</div>
-    ${blk2(`Post time · ${esc(TZ)}`, (p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.slot.when)}</b><small>${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Each new idea gets the next open slot so they don't clash.</small></div><h3 style="margin:12px 0 0;font-size:13px;color:var(--mut)">Best windows in this niche</h3>` : '') + (p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.slot ? p.slot.when : null)}
+    ${blk2('Thumbnail', `<h2 style="margin:0 0 6px">${esc(p.thumbText)}</h2>${(p.thumbs || []).map((t, i) => `<p class="note" style="margin:4px 0 0"><b>Concept ${i + 1}:</b> ${esc(t.visual)}${t.text && t.text !== p.thumbText ? ` · text “${esc(t.text)}”` : ''}</p>`).join('')}`, p.thumbText)}</div>
+    ${(p.shortsCuts || []).length ? blk2('3 Shorts to cut from this video', `<ol class="beats">${p.shortsCuts.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="note" style="margin:6px 0 0">Schedule them across the week to keep your cadence.</p>`, p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')) : ''}
+    ${blk2(`Post time · ${esc(TZ)}`, (p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.slot.when)}</b><small>${p.slot.cadence ? `Next open slot on your upload schedule.${p.slot.hit ? ` It's also one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed).` : ' Compare it with the niche\'s best windows below.'}` : `${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Set your upload days under “Your channel” to post on a fixed schedule.`} Each new idea gets the next open slot so they don't clash.</small></div><h3 style="margin:12px 0 0;font-size:13px;color:var(--mut)">Best windows in this niche</h3>` : '') + (p.times.length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>next: ${esc(t.next)} · ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.slot ? p.slot.when : null)}
+    ${blk2('Benchmarks · check after upload', benchHTML(p), null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
+    ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}"><b>${ok ? '✓' : '!'} ${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
     <div class="row">${saved ? '' : '<button class="btn" data-act="regen">↻ New idea</button>'}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">Copy whole pack</button>${saved ? `<button class="btn" data-act="del-saved" data-id="${esc(p.id)}">Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}">Save pack</button>`}</div>
   </div>`;
 }
@@ -800,6 +879,8 @@ function syncStudioForm() {
   $('#stNiche').value = ST.niche || '';
   $$('#stFmt button').forEach(b => b.classList.toggle('on', b.dataset.f === ST.fmt));
   $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
+  $('#stChan').value = ST.chan || ''; $('#stHour').value = String(ST.hour ?? 18); renderChanSum();
+  if (!ST.chan && !ST.days.length) $('#stChanBox').open = true;
   $('#stCustomWrap').hidden = ST.style !== 'custom';
   syncAiToggle();
   if (ST.packs.length) $('#stGo').textContent = 'Generate new idea';
@@ -909,11 +990,11 @@ const noAiHint = what => `<div class="aihint"><span>Add your free Gemini key to 
 
 /* Niche briefing */
 const BRIEF_SCHEMA = { type: 'OBJECT', required: ['headline', 'summary', 'themes', 'shorts', 'longform', 'titleFormulas', 'gaps', 'ideas'], properties: {
-  headline: STR, summary: STR, themes: { type: 'ARRAY', items: { type: 'OBJECT', required: ['name', 'why'], properties: { name: STR, why: STR, examples: STRS } } },
+  headline: STR, summary: STR, trendsNow: { type: 'ARRAY', items: { type: 'OBJECT', required: ['trend', 'evidence'], properties: { trend: STR, evidence: STR } } }, themes: { type: 'ARRAY', items: { type: 'OBJECT', required: ['name', 'why'], properties: { name: STR, why: STR, examples: STRS } } },
   shorts: STR, longform: STR, titleFormulas: STRS, gaps: STRS,
-  ideas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'format', 'hook'], properties: { title: STR, format: STR, hook: STR } } } } };
+  ideas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'format', 'hook', 'trendTag'], properties: { title: STR, format: STR, hook: STR, trendTag: STR } } } } };
 async function loadBrief(scan, force) {
-  const k = 'brief:' + scan.q.toLowerCase() + '|' + scan.at;
+  const k = 'brief2:' + scan.q.toLowerCase() + '|' + scan.at;
   if (!force) { const c = LS.get(k, null); if (c) return c; }
   const A = analyze(scan);
   const vid = v => ({ title: v.title, format: v.isShort ? 'short' : 'long', views: v.views, viewsPerHour: Math.round(v.vph), timesSubs: v.ratio ? +v.ratio.toFixed(1) : null, ageDays: +(v.ageH / 24).toFixed(1), channel: v.ch });
@@ -930,23 +1011,25 @@ ${JSON.stringify(data)}
 Write:
 - headline: the single biggest finding, one sentence.
 - summary: 2-3 sentences on what is working right now and why.
+- trendsNow: 2-4 things people in this niche care about RIGHT NOW (new releases, formats or topics spiking in the last 2-4 weeks), each with evidence from the data (a title, views per hour or age).
 - themes: the 3-4 content themes driving views, each with why it works and 1-2 example titles from the data.
 - shorts: one sentence on what wins in Shorts here.
 - longform: one sentence on what wins in longform here.
 - titleFormulas: 3-4 reusable title formulas the winners use, like "Which X Is the Y? 1, 2 or 3?".
 - gaps: 2-3 openings nobody is covering well yet.
-- ideas: 4 original video ideas (a mix of "short" and "long") that use these findings, each with a title, format and a one-line hook. Original characters only, never another creator's characters or channel name.`;
+- ideas: 4 original video ideas (a mix of "short" and "long") that ride a current trend INSIDE this niche (one channel, one topic: never drift to another topic), each with a title (pain point or curiosity + a number or timeframe + a promise, one word in CAPS), format, a one-line hook and trendTag ("TREND" or "EVERGREEN"). Most should be TREND. Original characters only, never another creator's characters or channel name.`;
   const b = await aiJSON(prompt, BRIEF_SCHEMA, [], 0.7);
   lsKeep('brief', k, b, 10); return b;
 }
 function briefHTML(b, scan) {
   return `<div class="pack">
   <section class="blk idea"><header><h3>AI briefing · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="brief-retry">Refresh</button></header><h2>${esc(aS(b.headline))}</h2><p class="log">${esc(aS(b.summary))}</p></section>
+  ${aA(b.trendsNow).length ? `<section class="blk"><header><h3>Trending right now</h3></header>${aA(b.trendsNow).map(t => `<div class="theme"><b><span class="badge trend">TREND</span> ${esc(aS(t.trend))}</b><small>${esc(aS(t.evidence))}</small></div>`).join('')}</section>` : ''}
   <section class="blk"><header><h3>What's driving views</h3></header>${aA(b.themes).map(t => `<div class="theme"><b>${esc(aS(t.name))}</b><p>${esc(aS(t.why))}</p>${aA(t.examples).length ? `<small>${aA(t.examples).map(x => '“' + esc(aS(x)) + '”').join(' · ')}</small>` : ''}</div>`).join('')}</section>
   <div class="two"><section class="blk"><header><h3>What wins in Shorts</h3></header><p style="margin:0">${esc(aS(b.shorts))}</p></section><section class="blk"><header><h3>What wins in longform</h3></header><p style="margin:0">${esc(aS(b.longform))}</p></section></div>
   <section class="blk"><header><h3>Title formulas that win here</h3></header><div class="titles">${aA(b.titleFormulas).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
   <section class="blk"><header><h3>Openings nobody owns yet</h3></header><ul class="beats">${aA(b.gaps).map(g => `<li>${esc(aS(g))}</li>`).join('')}</ul></section>
-  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${aS(i.format) === 'long' ? 'Longform' : 'Short'} · ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
+  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${/evergreen/i.test(aS(i.trendTag)) ? 'EVERGREEN' : 'TREND'} · ${aS(i.format) === 'long' ? 'Longform' : 'Short'} · ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
 }
 async function fillBrief(force) {
   const o = $('#briefOut'), scan = SCAN; if (!o || !scan) return;
@@ -958,7 +1041,7 @@ async function fillBrief(force) {
 
 /* Video breakdown (reads the thumbnail image too) */
 const BREAK_SCHEMA = { type: 'OBJECT', required: ['verdict', 'whyItWorked', 'thumbnail', 'title', 'seo', 'remixIdeas'], properties: {
-  verdict: STR, whyItWorked: STRS,
+  verdict: STR, whyItWorked: STRS, trendTag: STR, trendNote: STR, stallCheck: STR, lessons: STRS,
   thumbnail: { type: 'OBJECT', required: ['score', 'notes'], properties: { score: { type: 'NUMBER' }, notes: STR } },
   title: { type: 'OBJECT', required: ['score', 'notes', 'alternatives'], properties: { score: { type: 'NUMBER' }, notes: STR, alternatives: STRS } },
   seo: STRS, remixIdeas: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'angle'], properties: { title: STR, angle: STR } } } } };
@@ -974,7 +1057,10 @@ async function thumbB64(v) {
 const score10 = n => { n = Math.max(0, Math.min(10, +n || 0)); return `<span class="score">${Number.isInteger(n) ? n : n.toFixed(1)}/10</span>`; };
 function breakHTML(b, v) {
   return `<section class="blk idea"><header><h3>AI breakdown · ${esc(AI_NAME[aiProvider()] || 'AI')}</h3><button class="btn sm" data-act="break-retry">Redo</button></header>
-  <h2 style="font-size:19px">${esc(aS(b.verdict))}</h2><ul class="beats">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>
+  ${b.trendTag ? `<div class="badges"><span class="badge ${/evergreen/i.test(aS(b.trendTag)) ? 'ever' : 'trend'}">${/evergreen/i.test(aS(b.trendTag)) ? 'EVERGREEN' : 'TREND'}</span></div>` : ''}
+  <h2 style="font-size:19px">${esc(aS(b.verdict))}</h2>${b.trendNote ? `<p class="trendline">${esc(aS(b.trendNote))}</p>` : ''}<ul class="beats">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul>
+  ${b.stallCheck ? `<p class="trendline"><b>48-hour check:</b> ${esc(aS(b.stallCheck))}</p>` : ''}</section>
+  ${aA(b.lessons).length ? `<section class="blk"><header><h3>Lessons for your channel</h3></header><ul class="beats">${aA(b.lessons).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>` : ''}
   <section class="blk"><header><h3>Thumbnail ${score10(b.thumbnail?.score)}</h3></header><p style="margin:0">${esc(aS(b.thumbnail?.notes))}</p></section>
   <section class="blk"><header><h3>Title ${score10(b.title?.score)}</h3></header><p style="margin:0 0 8px">${esc(aS(b.title?.notes))}</p><div class="titles">${aA(b.title?.alternatives).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
   <section class="blk"><header><h3>SEO fixes</h3></header><ul class="beats">${aA(b.seo).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>
@@ -983,7 +1069,7 @@ function breakHTML(b, v) {
 async function fillBreakdown(force) {
   const o = $('#aiBreak'), v = AV; if (!o || !v) return;
   if (!aiProvider()) { o.innerHTML = noAiHint('an AI breakdown of why this video works'); return; }
-  const k = 'break:' + v.id, c = !force && LS.get(k, null);
+  const k = 'break2:' + v.id, c = !force && LS.get(k, null);
   if (c) { o.innerHTML = breakHTML(c, v); return; }
   o.innerHTML = '<section class="blk"><p class="status" style="margin:0"><span class="spin"></span> Gemini is breaking this video down…</p></section>';
   try {
@@ -999,6 +1085,9 @@ ${JSON.stringify(data)}
 Write:
 - verdict: one sentence on why this video performed the way it did (compare its views to the channel's subscribers).
 - whyItWorked: 3-5 specific reasons (title, thumbnail, topic, format, timing).
+- trendTag: "TREND" if it rode something people cared about at the time it was posted, otherwise "EVERGREEN"; trendNote says which.
+- stallCheck: one sentence using the 48-hour stall test: did it keep growing after the first 2-3 days (compare views per hour with its age), and which reason fits best (current demand, audience/topic match, upload rhythm, or packaging).
+- lessons: 2-3 takeaways for an animation channel that follows "ride a trend inside your one topic, post on a fixed schedule".
 - thumbnail: a 1-10 score and notes on what grabs attention and what to improve${img ? '' : ' (no image was given: judge from the title and say so)'}.
 - title: a 1-10 score, notes, and 3 stronger alternative titles in the same style.
 - seo: 2-4 specific fixes for the description, tags or hashtags.
@@ -1249,6 +1338,9 @@ function syncFmt() { $$('#stFmt button').forEach(b => b.classList.toggle('on', b
 $('#stFmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.fmt = b.dataset.f; syncFmt(); saveST(); });
 $('#stStyle').addEventListener('change', e => { ST.style = e.target.value; $('#stCustomWrap').hidden = ST.style !== 'custom'; saveST(); });
 $('#stTool').addEventListener('change', e => { ST.tool = e.target.value; saveST(); });
+$('#stDays').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const d = +b.dataset.d; ST.days = ST.days.includes(d) ? ST.days.filter(x => x !== d) : [...ST.days, d]; saveST(); });
+$('#stHour').addEventListener('change', saveST);
+$('#stChan').addEventListener('change', saveST);
 $('#nicheForm').addEventListener('submit', e => { e.preventDefault(); runScan($('#nicheQ').value).catch(() => {}); });
 $('#days').addEventListener('change', () => { if (SCAN) runScan(SCAN.q).catch(() => {}); });
 $('#studioForm').addEventListener('submit', e => { e.preventDefault(); generate(); });
