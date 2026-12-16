@@ -6,7 +6,7 @@ HookLine is a phone-first YouTube research tool and content studio. It runs enti
 
 | Tab | What it does |
 | --- | --- |
-| **Niche** | Search any niche to see trending videos (views per hour) and breakout Shorts and longform (views compared with the channel's subscriber count). Also shows a heat map of the best posting times, hot keywords and the title patterns that win. |
+| **Niche** | Search any niche to see trending videos (views per hour) and breakout Shorts and longform (views compared with the channel's subscriber count). Also shows a heat map of the best posting times, hot keywords and the title patterns that win. Filter the results by when videos were posted (last 24 hours to 30 days, or a custom date and time range), by day and by time of day, and sort them newest or oldest first. Tap a heat-map square to see the videos posted in that slot. |
 | **Studio** | Turns a niche scan into a ready-to-post pack: idea, hook, beats, titles, description, tags, hashtags, cover text, best post times and a build prompt for Claude, ChatGPT or a video AI. |
 | **Analyzer** | Paste any YouTube link to play the video and see its stats, copy its title, description and tags, and save its thumbnail. One tap generates a new idea from it. |
 | **Saved** | Content packs you've saved. |

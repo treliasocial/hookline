@@ -216,8 +216,8 @@ function analyze(scan) {
   for (const f of ['all', 'short', 'long']) {
     const list = f === 'all' ? V : V.filter(v => f === 'short' ? v.isShort : !v.isShort);
     const mv = med(list.map(v => v.views)) || 1, mvph = med(list.map(v => v.vph)) || 1;
-    const recent = list.filter(v => v.ageH <= 168);
-    const trend = [...(recent.length >= 6 ? recent : list)].sort((a, b) => b.vph - a.vph).slice(0, 20);
+    const recent = scan.filtered ? list : list.filter(v => v.ageH <= 168);
+    const trend = [...(recent.length >= 6 ? recent : list)].sort((a, b) => b.vph - a.vph).slice(0, scan.filtered ? 50 : 20);
     const scored = list.map(v => ({ v, out: v.views / mv, score: Math.log10(v.views + 10) * Math.sqrt(Math.min(v.ratio ?? v.views / mv, 200)) * Math.pow(v.vph / mvph, 0.35) }));
     let bo = scored.filter(x => x.v.views >= mv * 0.8 && ((x.v.ratio != null && x.v.ratio >= 1.5) || x.out >= 3));
     if (bo.length < 4) bo = scored;
@@ -232,6 +232,85 @@ function analyze(scan) {
 /* ---------- niche view ---------- */
 let SCAN = null;
 const NS = Object.assign({ sub: 'trend', f: 'all' }, LS.get('ns', {}));
+
+/* ---------- post date & time filter (Niche results) ---------- */
+const PF0 = { when: 'any', from: '', to: '', day: 'any', time: 'any', sort: 'rank' };
+NS.pf = Object.assign({}, PF0, NS.pf || {});
+const DAYS_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const PF_WHEN = [['any', 'Any time'], ['24', 'Last 24 hours'], ['72', 'Last 3 days'], ['168', 'Last 7 days'], ['336', 'Last 14 days'], ['720', 'Last 30 days'], ['custom', 'Custom range…']];
+const PF_PARTS = [['p0', 'Late night 12a–6a', 0, 6, 'late at night (12–6 AM)'], ['p1', 'Morning 6a–12p', 6, 12, 'in the morning (6 AM–12 PM)'],
+  ['p2', 'Afternoon 12p–6p', 12, 18, 'in the afternoon (12–6 PM)'], ['p3', 'Evening 6p–12a', 18, 24, 'in the evening (6 PM–12 AM)']];
+const PF_SORT = [['rank', 'Ranked'], ['new', 'Newest first'], ['old', 'Oldest first']];
+const pfDated = pf => pf.when !== 'any' && (pf.when !== 'custom' || !!(pf.from || pf.to));
+const pfTimed = pf => pf.day !== 'any' || pf.time !== 'any';
+const pfActive = pf => pfDated(pf) || pfTimed(pf);
+const toLocalInput = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+const posted = iso => { const t = new Date(iso); return t.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+function pfMatch(v, pf, dateOnly) {
+  const t = new Date(v.pub), ms = +t;
+  if (pf.when === 'custom') {
+    if (pf.from && ms < +new Date(pf.from)) return false;
+    if (pf.to && ms >= +new Date(pf.to) + 6e4) return false;
+  } else if (pf.when !== 'any' && Date.now() - ms > +pf.when * 36e5) return false;
+  if (dateOnly) return true;
+  const wd = (t.getDay() + 6) % 7, h = t.getHours();
+  if (pf.day === 'wk' && wd > 4) return false;
+  if (pf.day === 'we' && wd < 5) return false;
+  if (/^\d$/.test(pf.day) && wd !== +pf.day) return false;
+  if (pf.time[0] === 'b' && Math.floor(h / 3) !== +pf.time.slice(1)) return false;
+  const part = PF_PARTS.find(x => x[0] === pf.time);
+  if (part && (h < part[2] || h >= part[3])) return false;
+  return true;
+}
+let PFS = null;
+const PFC = new Map();
+function viewScan(scan, dateOnly) {
+  const pf = NS.pf;
+  if (!(dateOnly ? pfDated(pf) : pfActive(pf))) return scan;
+  if (PFS !== scan) { PFC.clear(); PFS = scan; }
+  const k = JSON.stringify([pf.when, pf.from, pf.to, dateOnly ? '' : pf.day, dateOnly ? '' : pf.time, Math.floor(Date.now() / 6e4)]);
+  if (!PFC.has(k)) PFC.set(k, { ...scan, videos: scan.videos.filter(v => pfMatch(v, pf, dateOnly)), filtered: true, dated: pfDated(pf) });
+  return PFC.get(k);
+}
+const sortV = list => NS.pf.sort === 'rank' ? list : [...list].sort((a, b) => (NS.pf.sort === 'new' ? 1 : -1) * (new Date(b.pub) - new Date(a.pub)));
+function pfDesc(pf, dateOnly) {
+  const out = [];
+  if (pf.when === 'custom') {
+    if (pf.from && pf.to) out.push('between ' + posted(pf.from) + ' and ' + posted(pf.to));
+    else if (pf.from) out.push('after ' + posted(pf.from));
+    else if (pf.to) out.push('before ' + posted(pf.to));
+  } else if (pf.when !== 'any') out.push('in the ' + PF_WHEN.find(x => x[0] === pf.when)[1].toLowerCase());
+  if (!dateOnly) {
+    if (pf.day === 'wk') out.push('on weekdays'); else if (pf.day === 'we') out.push('on weekends');
+    else if (pf.day !== 'any') out.push('on ' + DAYS_LONG[+pf.day] + 's');
+    if (pf.time[0] === 'b') out.push('between ' + hr(+pf.time.slice(1) * 3, true) + ' and ' + hr(+pf.time.slice(1) * 3 + 3, true));
+    else if (pf.time !== 'any') out.push(PF_PARTS.find(x => x[0] === pf.time)[4]);
+  }
+  return out.join(', ');
+}
+function pfHTML(scan, shown, timesTab) {
+  const pf = NS.pf, opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const maxH = scan.days * 24;
+  const whenO = PF_WHEN.filter(([v]) => v === 'any' || v === 'custom' || v === pf.when || +v < maxH).map(([v, l]) => opt(v, l, pf.when)).join('');
+  const dayO = [['any', 'Any day'], ['wk', 'Weekdays'], ['we', 'Weekends'], ...DAYS_LONG.map((d, i) => [String(i), d])].map(([v, l]) => opt(v, l, pf.day)).join('');
+  const timeO = opt('any', 'Any time of day', pf.time) + `<optgroup label="Part of day">${PF_PARTS.map(p => opt(p[0], p[1], pf.time)).join('')}</optgroup>`
+    + `<optgroup label="3-hour block">${[...Array(8)].map((_, b) => opt('b' + b, blk(b, true), pf.time)).join('')}</optgroup>`;
+  const sortO = PF_SORT.map(([v, l]) => opt(v, l, pf.sort)).join('');
+  const lo = toLocalInput(scan.at - scan.days * 864e5), hi = toLocalInput(Date.now());
+  const lab = (on, txt, sel) => `<label class="${on ? 'on' : ''}">${txt}${sel}</label>`;
+  let h = `<div class="pfilter">
+    ${lab(pf.when !== 'any', 'Posted', `<select data-pf="when" aria-label="Posted">${whenO}</select>`)}
+    ${lab(pf.day !== 'any', 'Day', `<select data-pf="day" aria-label="Day posted">${dayO}</select>`)}
+    ${lab(pf.time !== 'any', 'Time', `<select data-pf="time" aria-label="Time posted">${timeO}</select>`)}
+    ${lab(pf.sort !== 'rank', 'Sort', `<select data-pf="sort" aria-label="Sort videos">${sortO}</select>`)}
+    ${pf.when === 'custom' ? `<div class="pf-range"><label>From<input type="datetime-local" data-pf="from" value="${esc(pf.from)}" min="${lo}" max="${hi}"></label><label>To<input type="datetime-local" data-pf="to" value="${esc(pf.to)}" min="${lo}" max="${hi}"></label></div>` : ''}
+  </div>`;
+  if (pfActive(pf)) {
+    const d = pfDesc(pf, timesTab);
+    h += `<div class="pfstat"><span>Showing <b>${shown}</b> of ${scan.videos.length} videos${d ? ' posted ' + esc(d) : ''}${timesTab && pfTimed(pf) ? '. The heat map always shows every day and time, so only the Posted filter applies here' : ''}. Times are in ${esc(TZ)}.</span><button class="btn sm" data-act="pf-clear">Clear filters</button></div>`;
+  }
+  return h;
+}
 const recentQ = () => LS.get('recentQ', []);
 function addRecent(q) { LS.set('recentQ', [q, ...recentQ().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8)); renderRecent(); }
 function renderRecent() {
@@ -250,7 +329,8 @@ async function runScan(q, { force = false } = {}) {
 }
 function card(v, i) {
   return `<article class="vc"><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'Short' : 'Long'}</span>${i != null ? `<span class="rank">#${i + 1}</span>` : ''}<span class="d">${clock(v.dur)}</span></div>
-  <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? ' · ' + esc(num(v.subs)) + ' subs' : ''} · ${ago(v.ageH)} ago</div>
+  <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? ' · ' + esc(num(v.subs)) + ' subs' : ''}</div>
+  <div class="by when">Posted ${esc(posted(v.pub))} · ${ago((Date.now() - new Date(v.pub)) / 36e5)} ago</div>
   <div class="stats"><span><b>${esc(num(v.views))}</b> views</span><span><b>${esc(num(v.vph))}</b>/hr</span>${v.ratio != null ? `<span class="x"><b class="x">${fx(v.ratio)}</b> subs</span>` : ''}</div>
   <div class="acts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">Use in Studio</button></div></div></article>`;
 }
@@ -300,7 +380,8 @@ function renderNiche() {
   const o = $('#nicheOut');
   if (!SCAN) { o.innerHTML = emptyNiche(); return; }
   LS.set('ns', NS);
-  const A = analyze(SCAN), F = A.F[NS.f], all = A.F.all;
+  const S = NS.sub === 'ai' ? SCAN : viewScan(SCAN, NS.sub === 'times');
+  const A = analyze(S), F = A.F[NS.f], all = A.F.all;
   const ns = A.F.short.list.length, nl = A.F.long.list.length;
   const top20 = [...all.list].sort((a, b) => b.vph - a.vph).slice(0, 20);
   const shortShare = top20.length ? top20.filter(v => v.isShort).length / top20.length : 0;
@@ -309,19 +390,25 @@ function renderNiche() {
   let h = `<div class="status"><span><i class="tally"></i>“${esc(SCAN.q)}” · last ${SCAN.days} days · ${esc(SCAN.region)} · scanned ${ago((Date.now() - SCAN.at) / 36e5)}${Date.now() - SCAN.at < 36e5 ? '' : ' ago'}</span>
     <span class="btns"><button class="btn sm" data-act="refresh">Refresh</button><button class="btn sm pri" data-act="to-studio">Open in Studio</button></span></div>
   <div class="kpis">
-    <div class="kpi"><b>${all.list.length} videos</b><span>${ns} Shorts · ${nl} long</span></div>
+    <div class="kpi"><b>${all.list.length} videos</b><span>${S !== SCAN ? 'of ' + SCAN.videos.length + ' · ' : ''}${ns} Shorts · ${nl} long</span></div>
     <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' (Shorts)' : ' (long)'}</span></div>
     <div class="kpi"><b>${fast ? esc(num(fast.vph)) + '/hr' : '–'}</b><span>fastest video</span></div>
     <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time to post · ${Math.round(shortShare * 100)}% of the top 20 are Shorts</span></div>
   </div>
   <div class="row"><div class="seg">${[['ai', 'Brief'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Times'], ['kw', 'Keywords']].map(([k, l]) => `<button data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="seg">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button data-act="fmt" data-f="${k}" class="${NS.f === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+  if (NS.sub !== 'ai') h += pfHTML(SCAN, all.list.length, NS.sub === 'times');
+  const none = S !== SCAN && !all.list.length ? `<p class="note">No videos in this scan were posted ${esc(pfDesc(NS.pf, NS.sub === 'times'))}. <button class="btn sm" data-act="pf-clear">Clear filters</button></p>` : '';
+  const ranked = NS.pf.sort === 'rank';
   if (NS.sub === 'ai') {
+    if (pfActive(NS.pf)) h += '<p class="note">The brief reads the whole scan. Your post date and time filters apply to Trending, Breakouts, Times and Keywords.</p>';
     h += '<div id="briefOut"></div>';
+  } else if (none) {
+    h += none;
   } else if (NS.sub === 'trend') {
-    h += `<p class="note">Fastest-growing videos (views per hour) from the last 7 days.</p><div class="list">${F.trend.map((v, i) => card(v, i)).join('') || '<p class="note">No videos in this format.</p>'}</div>`;
+    h += `<p class="note">${S.dated ? 'Fastest-growing videos (views per hour) posted in your date range' : S.filtered ? 'Fastest-growing videos (views per hour) that match your filters' : 'Fastest-growing videos (views per hour) from the last 7 days'}${ranked ? '' : ', ' + (NS.pf.sort === 'new' ? 'newest' : 'oldest') + ' first'}.</p><div class="list">${sortV(F.trend).map((v, i) => card(v, ranked ? i : null)).join('') || '<p class="note">No videos in this format.</p>'}</div>`;
   } else if (NS.sub === 'bo') {
-    const sec = (f, label) => `<h3 style="margin-top:14px">${label}</h3><div class="list">${A.F[f].bo.slice(0, NS.f === 'all' ? 8 : 15).map((v, i) => card(v, i)).join('') || '<p class="note">None found in this scan.</p>'}</div>`;
+    const sec = (f, label) => `<h3 style="margin-top:14px">${label}</h3><div class="list">${sortV(A.F[f].bo.slice(0, NS.f === 'all' ? 8 : 15)).map((v, i) => card(v, ranked ? i : null)).join('') || '<p class="note">None found in this scan.</p>'}</div>`;
     h += `<p class="note">Videos that beat their channel's size: “× subs” = views ÷ channel subscribers. Ranked by views, that multiple and speed.</p>`;
     h += NS.f === 'all' ? sec('short', 'Breakout Shorts') + sec('long', 'Breakout longform') : sec(NS.f, NS.f === 'short' ? 'Breakout Shorts' : 'Breakout longform');
   } else if (NS.sub === 'times') {
@@ -1289,7 +1376,9 @@ document.addEventListener('click', async e => {
   else if (a === 'sub') { NS.sub = d.k; renderNiche(); }
   else if (a === 'fmt') { NS.f = d.f; renderNiche(); }
   else if (a === 'kw') { $('#nicheQ').value = (SCAN.q + ' ' + d.k).trim(); $('#nicheQ').focus(); window.scrollTo(0, 0); toast('Tap Scan niche to search this'); }
-  else if (a === 'cell') { $$('.cell.sel').forEach(c => c.classList.remove('sel')); t.classList.add('sel'); $('#cellinfo').textContent = `${DAYS[d.d]} ${blk(+d.b, true)} · ${d.n} video${d.n > 1 ? 's' : ''} posted · ${d.a}× the niche's median views per hour`; }
+  else if (a === 'cell') { $$('.cell.sel').forEach(c => c.classList.remove('sel')); t.classList.add('sel'); $('#cellinfo').innerHTML = `${DAYS[d.d]} ${blk(+d.b, true)} · ${d.n} video${d.n > 1 ? 's' : ''} posted · ${d.a}× the niche's median views per hour<div class="acts" style="margin-top:8px"><button class="btn sm" data-act="cell-show" data-d="${esc(d.d)}" data-b="${esc(d.b)}">Show ${+d.n > 1 ? 'these ' + esc(d.n) + ' videos' : 'this video'}</button></div>`; }
+  else if (a === 'cell-show') { NS.pf.day = String(d.d); NS.pf.time = 'b' + d.b; NS.sub = 'trend'; renderNiche(); const f = $('.pfilter'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  else if (a === 'pf-clear') { NS.pf = { ...PF0, sort: NS.pf.sort }; renderNiche(); }
   else if (a === 'analyze') { go('analyzer'); analyzeVideo(d.id); }
   else if (a === 'an-recent') analyzeVideo(d.id);
   else if (a === 'seed') {
@@ -1345,6 +1434,13 @@ $('#stHour').addEventListener('change', saveST);
 $('#stChan').addEventListener('change', saveST);
 $('#nicheForm').addEventListener('submit', e => { e.preventDefault(); runScan($('#nicheQ').value).catch(() => {}); });
 $('#days').addEventListener('change', () => { if (SCAN) runScan(SCAN.q).catch(() => {}); });
+$('#nicheOut').addEventListener('change', e => {
+  const t = e.target.closest('[data-pf]'); if (!t || !SCAN) return;
+  const k = t.dataset.pf; NS.pf[k] = t.value;
+  if (k === 'when' && t.value === 'custom' && !NS.pf.from && !NS.pf.to) { NS.pf.from = toLocalInput(Math.max(SCAN.at - SCAN.days * 864e5, Date.now() - 7 * 864e5)); NS.pf.to = toLocalInput(Date.now()); }
+  if (k === 'when' && t.value !== 'custom') { NS.pf.from = ''; NS.pf.to = ''; }
+  renderNiche();
+});
 $('#studioForm').addEventListener('submit', e => { e.preventDefault(); generate(); });
 $('#anForm').addEventListener('submit', e => { e.preventDefault(); analyzeVideo($('#anUrl').value); });
 $('#anPaste').addEventListener('click', async () => {

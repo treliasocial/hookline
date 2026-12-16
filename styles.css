@@ -153,6 +153,19 @@ button.chip:hover{color:var(--ink);border-color:var(--line2)}
 .stats span{white-space:nowrap;color:var(--dim)}.stats b{color:var(--ink);font-weight:500}
 .stats span.x,.stats b.x{color:var(--acc)}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
+.vc .by.when{margin-top:2px;font-variant-numeric:tabular-nums}
+
+/* post date & time filter */
+.pfilter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px}
+@media(max-width:640px){.pfilter{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pfilter label{display:grid;gap:4px;min-width:0;font-size:12px;line-height:16px;color:var(--dim)}
+.pfilter select,.pfilter input{min-height:40px;padding-top:8px;padding-bottom:8px;min-width:0}
+.pfilter label.on{color:var(--acc)}
+.pfilter label.on select{border-color:rgba(255,106,61,.45);color:var(--ink)}
+.pf-range{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:420px){.pf-range{grid-template-columns:minmax(0,1fr)}}
+.pfstat{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;line-height:20px;color:var(--mut);margin:0 0 12px}
+.pfstat span{flex:1 1 240px}.pfstat b{color:var(--ink);font-weight:500}
 
 /* panels, heat map */
 .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r-panel);padding:20px;margin-bottom:12px}
