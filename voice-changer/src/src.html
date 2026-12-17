@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice changer</title>
+<meta name="claude:search" content="A real-time voice changer toy. Pick one of eight original characters (Overlord, Chipmunk, Robot, Alien, Giant, Ghost, Radio, Squad). Live listen changes your voice as you speak; Record and Playback let you replay one take as any character. A big cartoon face lip-syncs to the sound. Has pitch, size and effect sliders, saving and a test voice. Also called a voice modulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#8f1d2c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voice changer">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="data:image/png;base64,/*ICON*/">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Rubik:wght@400;500;600;700&display=swap">
+<style>
+/* Direction: a moulded toy. One flat stage colour per voice, ink outlines, keys with a hard edge that presses in. See DESIGN.md. */
+:root{color-scheme:light;--ink:#1d1512;--stage:#8f1d2c;--on:#fff;--soft:#d6cbc4;--line:#4a3d37;--ease:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box;min-width:0}
+html{height:100%;background:var(--ink)}
+body{margin:0;min-height:100%;background:var(--ink);color:#fff;font:400 16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,p{margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+svg{display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{min-height:100dvh;display:flex;flex-direction:column}
+#stage{position:relative;flex:1 1 auto;min-height:290px;height:0;background:var(--stage);color:var(--on);display:flex;flex-direction:column;overflow:hidden;
+  padding:max(14px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left));transition:background-color 160ms var(--ease)}
+#top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;position:relative;z-index:1}
+h1{font-size:16px;font-weight:600}
+#plain{background:transparent;border:2px solid currentColor;border-radius:999px;min-height:44px;padding:0 16px;font-weight:600;font-size:14px}
+#plain[aria-pressed=true]{background:var(--on);color:var(--stage);border-color:var(--on)}
+#name{font:400 clamp(40px,12.5vw,60px)/1 "Bowlby One",Rubik,sans-serif;margin-top:2px;position:relative;z-index:1}
+#face{flex:1 1 0;width:100%;min-height:0;margin-top:-6px;overflow:visible}
+#face.pop #body{animation:pop 180ms var(--ease)}
+@keyframes pop{from{transform:translateY(26px) scale(.94)}}
+#body{transform-origin:200px 360px;transform-box:view-box}
+.eyes{transform-origin:center;transform-box:fill-box}
+</style>
+<main>
+<section id="stage" aria-label="Current voice">
+  <div id="top"><h1>Voice changer</h1><button id="plain" aria-pressed="false">My own voice</button></div>
+  <h2 id="name">Overlord</h2>
+  <svg id="face" viewBox="0 0 400 360" preserveAspectRatio="xMidYMax meet" role="img" aria-label="A cartoon face whose mouth moves with the changed voice"></svg>
+</section>
+
+<style>
+#console{flex:none;background:var(--ink);padding:16px max(14px,env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px 10px;margin:0;padding:0;border:0}
+.key{--k:#888;background:var(--k);color:var(--t);border-radius:16px;padding:4px 2px 6px;display:flex;flex-direction:column;align-items:center;font-weight:600;font-size:14px;line-height:1.2;
+  box-shadow:0 6px 0 color-mix(in srgb,var(--k) 52%,#000);transition:transform 80ms var(--ease),box-shadow 80ms var(--ease)}
+.key svg{width:100%;height:clamp(44px,7.4vh,62px);pointer-events:none}
+.key:active,.key[aria-checked=true]{transform:translateY(5px);box-shadow:0 1px 0 color-mix(in srgb,var(--k) 52%,#000)}
+.key[aria-checked=true]{outline:3px solid #fff;outline-offset:2px}
+.key[aria-checked=true]:focus-visible{outline-width:5px}
+#act{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:20px}
+.big{--b:#fff;--e:#a89d96;--i:var(--ink);min-height:78px;border-radius:18px;padding:8px 4px;background:var(--b);color:var(--i);box-shadow:0 6px 0 var(--e);font-weight:700;font-size:16px;line-height:1.15;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;transition:transform 80ms var(--ease),box-shadow 80ms var(--ease),background-color 120ms var(--ease)}
+.big svg{width:28px;height:28px;flex:none}
+#rec{--b:#ff7a59;--e:#a3432b}
+.big:active,.big[aria-pressed=true]{transform:translateY(5px);box-shadow:0 1px 0 var(--e)}
+.big[aria-pressed=true]{outline:3px solid #fff;outline-offset:2px}
+#extra{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}#extra[hidden],#web[hidden]{display:none}
+#demo,#web{background:transparent;color:#fff;border:2px solid var(--soft);border-radius:999px;min-height:44px;padding:0 18px;font-weight:600;font-size:15px;display:inline-flex;align-items:center;text-decoration:none}
+#web{background:#fff;color:var(--ink);border-color:#fff}
+#say{margin-top:16px;font-size:15px;line-height:1.4;color:var(--soft);min-height:42px}
+</style>
+<section id="console" aria-label="Controls">
+  <div id="keys" role="radiogroup" aria-label="Pick a voice"></div>
+  <div id="act">
+    <button class="big" id="live" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="liveIcon" d=""/></svg><span id="liveText">Live listen</span></button>
+    <button class="big" id="rec" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="recIcon" d=""/></svg><span id="recText">Record</span></button>
+    <button class="big" id="playback" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="playIcon" d=""/></svg><span id="playText">Playback</span></button>
+  </div>
+  <p id="say" role="status" aria-live="polite"></p>
+  <div id="extra" hidden><a id="web" href="https://treliasocial.github.io/hookline/voice-changer/" target="_blank" rel="noopener">Open the live version</a><button id="demo">Play the test voice</button></div>
+</section>
+</main>
+
+<style>
+#more{background:#fff;color:var(--ink);padding:28px max(18px,env(safe-area-inset-right)) calc(36px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));display:grid;gap:34px}
+#more h3{font:400 24px/1.1 "Bowlby One",Rubik,sans-serif;margin:0 0 14px}
+#more p{max-width:60ch}
+.row{display:grid;grid-template-columns:1fr auto;align-items:baseline;margin-top:14px}
+.row label{font-weight:600}.row output{font-variant-numeric:tabular-nums;font-size:15px}
+.row input{grid-column:1/-1;width:100%;height:44px;margin:0;appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer}
+.row input::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:var(--ink)}
+.row input::-moz-range-track{height:12px;border-radius:6px;background:var(--ink)}
+.row input::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-10px;border-radius:50%;background:var(--stage);border:4px solid var(--ink)}
+.row input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--stage);border:4px solid var(--ink)}
+.row input:focus-visible,#more button:focus-visible,#more label:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+.row span{grid-column:1/-1;display:flex;justify-content:space-between;font-size:14px;margin-top:-6px;color:#5c4f48}
+.btn{background:#fff;border:2.5px solid var(--ink);border-radius:14px;min-height:46px;padding:0 16px;font-weight:600;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.btn:active{background:var(--ink);color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2.5px solid var(--ink);border-radius:14px;overflow:hidden}
+.seg label{position:relative;min-height:46px;display:flex;align-items:center;justify-content:center;font-weight:600;cursor:pointer}
+.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg label:has(:checked){background:var(--ink);color:#fff}
+.seg+p{margin-top:12px}
+#takes{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+#takes li{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;border-bottom:2px solid var(--ink);padding:8px 0}
+#takes b{display:block;line-height:1.25}#takes small{font-size:14px;color:#5c4f48;font-variant-numeric:tabular-nums}
+#takes .btn{padding:0 13px}
+#clip{position:absolute;width:1px;height:1px;opacity:0}
+#credit{font-size:14px;color:#5c4f48}
+@media (max-width:350px){.key{font-size:13px;letter-spacing:-.02em}.big{font-size:14px}}
+@media (min-width:900px),(min-width:640px) and (max-height:520px){
+  body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(440px,54vw));min-height:100vh}
+  main{display:contents}
+  #stage{grid-column:1;grid-row:1/3;position:sticky;top:0;height:100vh;min-height:0;padding:24px max(24px,2.6vw) 0}
+  #name{font-size:clamp(44px,8vw,112px)}
+  #console{grid-column:2;grid-row:1;padding:28px 24px 24px}
+  .key svg{height:66px}
+  #more{grid-column:2;grid-row:2;padding:28px 24px 40px;align-content:start}
+}
+</style>
+<section id="more" aria-label="Adjust and recordings">
+  <div>
+    <h3>Tune this voice</h3>
+    <div class="row"><label for="pitch">Pitch</label><output id="pitchOut" for="pitch"></output><input id="pitch" type="range" min="-12" max="12" step="1" value="0"><span>Lower<em style="font-style:normal">Higher</em></span></div>
+    <div class="row"><label for="size">Body size</label><output id="sizeOut" for="size"></output><input id="size" type="range" min="-10" max="10" step="1" value="0"><span>Tiny<em style="font-style:normal">Huge</em></span></div>
+    <div class="row"><label for="amount">Effect</label><output id="amountOut" for="amount"></output><input id="amount" type="range" min="0" max="150" step="5" value="100"><span>Cleaner<em style="font-style:normal">Wilder</em></span></div>
+    <div class="row"><label for="volume">Volume</label><output id="volumeOut" for="volume"></output><input id="volume" type="range" min="0" max="150" step="5" value="100"></div>
+    <div class="btns"><button class="btn" id="reset">Reset this voice</button></div>
+  </div>
+  <div>
+    <h3>Where you listen</h3>
+    <div class="seg" role="radiogroup" aria-label="Where you listen">
+      <label><input type="radio" name="out" id="outPhones" value="phones">Headphones</label>
+      <label><input type="radio" name="out" id="outSpeaker" value="speaker">Speaker</label>
+    </div>
+    <p id="outNote"></p>
+  </div>
+  <div>
+    <h3>Recordings</h3>
+    <ul id="takes"></ul>
+    <p id="noTakes">Nothing here yet. Tap Record, talk, then tap Stop to hear it back. Each one can be replayed as any character.</p>
+  </div>
+  <div>
+    <h3>No mic handy?</h3>
+    <p>Run the test voice or a clip of your own through every character. Switch characters while it plays.</p>
+    <div class="btns"><button class="btn" id="test">Play the test voice</button><label class="btn" for="clip">Choose a clip<input id="clip" type="file" accept="audio/*,video/*"></label></div>
+    <input id="phone" type="file" hidden>
+  </div>
+  <p id="credit">Your voice stays on this device. Nothing is uploaded. Test voice: a LibriVox reading of The Age of Chivalry, public domain.</p>
+</section>
+
+<script id="engine">
+/*ENGINE*/
+</script>
+<script>const SAMPLE = "/*SAMPLE*/";</script>
+<script>
+{
+const $ = id => document.getElementById(id), INK = '#1d1512', O = `stroke="${INK}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"`;
+const eye = (x, y, r, px = 0, py = 0) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" ${O}/><circle cx="${x + px}" cy="${y + py}" r="${r * .42}" fill="${INK}"/>`;
+
+/* The cast. art = head and body, mouths = where and how each mouth opens. Light falls from the left. */
+const CAST = [
+  { id: 'overlord', name: 'Overlord', stage: '#8f1d2c', on: '#fff', hint: 'Deep, heavy and up to no good.',
+    art: `<path d="M34 372 62 176q22 62 74 92h128q52-30 74-92l28 196Z" fill="#4b0d18" ${O}/><path d="M126 132C62 134 22 84 44 14c18 42 58 58 112 66Z" fill="#f3e6d2" ${O}/><path d="M274 132c64 2 104-48 82-118-18 42-58 58-112 66Z" fill="#d9c5a6" ${O}/>
+      <path d="M108 148C104 78 150 48 200 48s96 30 92 100l12 92c0 66-50 108-104 108S96 306 96 240Z" fill="#a9b8bd" ${O}/><path d="M238 58c34 14 52 42 50 90l12 92c0 62-44 101-92 104 46-26 62-70 54-124-6-44 2-92-24-162Z" fill="#84969d"/>
+      <g class="eyes"><path d="M124 172 190 196q-22 22-60 8Z" fill="#ffd25e" ${O}/><path d="M276 172 210 196q22 22 60 8Z" fill="#ffd25e" ${O}/><circle cx="162" cy="194" r="7" fill="${INK}"/><circle cx="238" cy="194" r="7" fill="${INK}"/></g>
+      <path d="M102 132 188 166l12 18 12-18 86-34-4 34-82 32-12-8-12 8-82-32Z" fill="${INK}"/><path d="M188 222l-6 12M212 222l6 12" ${O} fill="none"/>`,
+    mouths: [{ x: 200, y: 266, w: 112, h: 58, frown: 10, tusks: 1 }] },
+  { id: 'chipmunk', name: 'Chipmunk', stage: '#f7ab2b', on: INK, hint: 'Tiny, fast and full of acorns.',
+    art: `<path d="M110 372q-4-60 30-84h120q34 24 30 84Z" fill="#b9652f" ${O}/><circle cx="112" cy="84" r="38" fill="#b9652f" ${O}/><circle cx="288" cy="84" r="38" fill="#b9652f" ${O}/><circle cx="112" cy="86" r="16" fill="#f6c9a0"/><circle cx="288" cy="86" r="16" fill="#f6c9a0"/>
+      <path d="M200 52c70 0 108 44 112 104 30 20 46 50 38 86-12 52-74 74-150 74S62 294 50 242c-8-36 8-66 38-86 4-60 42-104 112-104Z" fill="#c8733a" ${O}/>
+      <path d="M180 57q20-4 40 0l-6 86h-28Z" fill="#5b2c17"/><path d="M152 66l20-7 8 78-18-4ZM248 66l-20-7-8 78 18-4Z" fill="#fbe6c6"/>
+      <path d="M200 196c30-24 88-30 118-4 26 24 24 62-6 82-26 18-70 28-112 28s-86-10-112-28c-30-20-32-58-6-82 30-26 88-20 118 4Z" fill="#fbe6c6"/><path d="M318 192c26 24 24 62-6 82-26 18-70 28-112 28 60-8 110-34 118-110Z" fill="#ecc99a"/>
+      <g class="eyes"><circle cx="142" cy="164" r="25" fill="${INK}"/><circle cx="258" cy="164" r="25" fill="${INK}"/><circle cx="134" cy="155" r="8" fill="#fff"/><circle cx="250" cy="155" r="8" fill="#fff"/></g>
+      <path d="M180 196h40q-4 20-20 22-16-2-20-22Z" fill="#5b2c17"/><path d="M60 222l-34-8M62 244l-36 6M340 222l34-8M338 244l36 6" ${O} stroke-width="6" fill="none"/>`,
+    mouths: [{ x: 200, y: 238, w: 78, h: 54, buck: 1 }] },
+  { id: 'robot', name: 'Robot', stage: '#2560c4', on: '#fff', hint: 'One note. No feelings.',
+    art: `<path d="M96 372v-46h208v46Z" fill="#93a5b5" ${O}/><rect x="168" y="292" width="64" height="40" fill="#6d8090" ${O}/><path d="M200 84V40" ${O} fill="none"/><circle cx="200" cy="30" r="17" fill="#ff7a59" ${O}/>
+      <rect x="46" y="150" width="42" height="70" rx="12" fill="#f7ab2b" ${O}/><rect x="312" y="150" width="42" height="70" rx="12" fill="#c9841a" ${O}/><rect x="78" y="82" width="244" height="216" rx="34" fill="#dfe7ee" ${O}/><path d="M280 87h8q30 2 30 33v142q0 30-30 31h-30q22-10 22-40Z" fill="#b4c2ce"/>
+      <rect x="108" y="116" width="184" height="72" rx="20" fill="${INK}"/><g class="eyes"><rect x="136" y="134" width="36" height="36" rx="8" fill="#a5f2dc"/><rect x="228" y="134" width="36" height="36" rx="8" fill="#a5f2dc"/></g><circle cx="98" cy="102" r="5" fill="${INK}"/><circle cx="98" cy="278" r="5" fill="${INK}"/>`,
+    mouths: [{ x: 200, y: 240, w: 168, h: 62, bars: 1 }] },
+  { id: 'alien', name: 'Alien', stage: '#74cdb9', on: INK, hint: 'Wobbly, from somewhere damp.',
+    art: `<path d="M120 372q0-50 44-62h72q44 12 44 62Z" fill="#e2477f" ${O}/>${[['M150 160Q126 110 92 78'], ['M200 150V52'], ['M250 160q24-50 58-82']].map(([d]) => `<path d="${d}" stroke="${INK}" stroke-width="34" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#e2477f" stroke-width="17" fill="none" stroke-linecap="round"/>`).join('')}
+      <path d="M200 128c78 0 122 44 122 104 0 62-50 104-122 104S78 294 78 232c0-60 44-104 122-104Z" fill="#e2477f" ${O}/><path d="M262 140c36 18 56 50 56 92 0 58-46 98-112 100 50-22 72-60 70-104-2-34-4-62-14-88Z" fill="#b92e62"/><circle cx="116" cy="216" r="10" fill="#b92e62"/><circle cx="138" cy="184" r="7" fill="#b92e62"/><circle cx="110" cy="246" r="6" fill="#b92e62"/>
+      <g class="eyes">${eye(86, 70, 34, 6, 6)}${eye(200, 44, 38, 0, 8)}${eye(314, 70, 34, -6, 6)}</g>`,
+    mouths: [{ x: 200, y: 232, w: 148, h: 70, many: 1 }] },
+  { id: 'giant', name: 'Giant', stage: '#586632', on: '#fff', hint: 'Slow, enormous, a bit echoey.',
+    art: `<path d="M0 372q6-70 84-92h232q78 22 84 92Z" fill="#7d4a2a" ${O}/><path d="M92 150C86 74 130 34 200 34s114 40 108 116l34 70c14 84-50 128-142 128S44 304 58 220Z" fill="#d6b48c" ${O}/><path d="M262 44c34 18 48 54 46 106l34 70c12 76-40 122-118 127 62-28 82-74 72-126-10-54 0-112-34-177Z" fill="#b48d63"/>
+      <path d="M88 122C70 40 130 8 200 12s132 34 112 110c-18-30-40-40-62-42-12 14-28 14-40 2-14 14-32 12-44-2-26 4-58 14-78 42Z" fill="#2f2416" ${O}/>
+      <g class="eyes">${eye(166, 152, 19, 2, 2)}${eye(234, 152, 19, -2, 2)}</g><path d="M130 124q70 16 140 0" stroke="${INK}" stroke-width="20" stroke-linecap="round" fill="none"/><path d="M174 168q26-20 52 0l16 34q-42 26-84 0Z" fill="#c79a6c" ${O}/>`,
+    mouths: [{ x: 200, y: 250, w: 190, h: 66, low: 1 }] },
+  { id: 'ghost', name: 'Ghost', stage: '#27375a', on: '#fff', hint: 'All breath and cold corridor.',
+    art: `<path d="M62 372V176C62 84 122 34 200 34s138 50 138 142v196l-34-26-34 26-35-26-35 26-35-26-35 26-34-26Z" fill="#f4f6fb" ${O}/><path d="M266 50c44 22 68 66 68 126v186l-30-22-34 26-34-25c50-60 60-190 30-291Z" fill="#c9d4e8"/>
+      <path d="M62 218Q26 214 22 250q26 14 44-4M338 218q36-4 40 32-26 14-44-4" fill="#f4f6fb" ${O}/><g class="eyes"><ellipse cx="150" cy="152" rx="20" ry="30" fill="${INK}"/><ellipse cx="250" cy="152" rx="20" ry="30" fill="${INK}"/></g>`,
+    mouths: [{ x: 200, y: 222, w: 62, h: 74, round: 1 }] },
+  { id: 'radio', name: 'Radio', stage: '#ee5a36', on: INK, hint: 'Crackly, short range, over.',
+    art: `<rect x="112" y="-20" width="34" height="110" rx="14" fill="${INK}"/><rect x="232" y="36" width="54" height="40" rx="10" fill="#f7c948" ${O}/><rect x="90" y="72" width="220" height="320" rx="34" fill="#fff" ${O}/><path d="M270 77h8q28 2 28 33v262h-44Z" fill="#d8d0ca"/><rect x="68" y="150" width="24" height="84" rx="8" fill="#f7c948" ${O}/>
+      <rect x="118" y="102" width="152" height="90" rx="18" fill="#bfe6d4" ${O}/><g class="eyes"><ellipse cx="164" cy="146" rx="13" ry="18" fill="${INK}"/><ellipse cx="226" cy="146" rx="13" ry="18" fill="${INK}"/></g><path d="M134 326h94M134 344h94" ${O} stroke-width="7" fill="none"/>`,
+    mouths: [{ x: 196, y: 234, w: 130, h: 62, slats: 1 }] },
+  { id: 'squad', name: 'Squad', stage: '#f59fc2', on: INK, hint: 'You, and three of your friends.',
+    art: `<path d="M22 372V142q0-30 30-30h92q30 0 30 30v230Z" fill="#f7c948" ${O}/><g class="eyes">${eye(74, 164, 17, 3, 0)}${eye(122, 164, 17, 3, 0)}</g><path d="M226 372V150q0-74 76-74t76 74v222Z" fill="#3f83e6" ${O}/><g class="eyes">${eye(280, 134, 17, -3, 2)}${eye(326, 134, 17, -3, 2)}</g>
+      <path d="M200 148 306 384H94Z" fill="#fff" stroke="${INK}" stroke-width="34" stroke-linejoin="round"/><path d="M200 148 306 384H94Z" fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round"/><g class="eyes">${eye(178, 250, 16, 2, -2)}${eye(224, 250, 16, -2, -2)}</g>`,
+    mouths: [{ x: 98, y: 204, w: 60, h: 40, late: 3 }, { x: 302, y: 178, w: 72, h: 48, late: 6 }, { x: 200, y: 290, w: 66, h: 44 }] },
+];
+
+/* Mouths are drawn from two numbers: how open and how wide. */
+const n = v => v.toFixed(1);
+function lips(m, o, wide) {
+  const w = m.w * (m.round ? .62 + .3 * o : .82 + .22 * wide - .1 * o) / 2, h = m.h * o, l = m.x - w, r = m.x + w, c = m.frown ? -m.frown * (1 - o) : 10 * (1 - o * .6);
+  const up = m.round ? h * .5 : h * .12, dn = m.round ? h * .95 : h * 1.1;
+  return `M${n(l)} ${n(m.y)}C${n(l + w * .35)} ${n(m.y + c - up)} ${n(r - w * .35)} ${n(m.y + c - up)} ${n(r)} ${n(m.y)}C${n(r - w * .1)} ${n(m.y + c + dn + 2)} ${n(l + w * .1)} ${n(m.y + c + dn + 2)} ${n(l)} ${n(m.y)}Z`;
+}
+function mouth(m, k) {
+  if (m.bars) return `<rect x="${m.x - m.w / 2}" y="${m.y - m.h / 2}" width="${m.w}" height="${m.h}" rx="14" fill="${INK}"/>` + Array.from({ length: 9 }, (_, i) => `<rect class="bar" x="${m.x - m.w / 2 + 14 + i * 16}" width="10" y="${m.y - 3}" height="6" rx="3" fill="#ff7a59"/>`).join('');
+  const { x, y, w, h } = m, d = lips(m, .12, .5); let t = '';
+  if (m.many) t = `<path d="${Array.from({ length: 9 }, (_, i) => `M${x - 72 + i * 16} ${y - 10}l8 26 8-26Z`).join('')}" fill="#fff"/>`;
+  else if (m.low) t = `<path d="M${x - 56} ${y + 90}v-60h26v60ZM${x + 26} ${y + 90}v-60h26v60Z" fill="#fff"/>`;
+  else if (m.slats) t = `<path d="M${x - 80} ${y + 14}h160M${x - 80} ${y + 30}h160M${x - 80} ${y + 46}h160" stroke="#ee5a36" stroke-width="5"/>`;
+  else if (!m.round && !m.buck && !m.tusks) t = `<path d="M${x - w} ${y - 14}h${2 * w}v22h${-2 * w}Z" fill="#fff"/>`;
+  const tongue = m.slats || m.round ? '' : `<ellipse class="tongue" cx="${x}" cy="${y + h}" rx="${w * .28}" ry="${h * .42}" fill="#ff7a8a"/>`;
+  const buck = m.buck ? `<g class="buck"><rect x="${x - 19}" y="${y + 2}" width="19" height="27" rx="5" fill="#fff" stroke="${INK}" stroke-width="5"/><rect x="${x}" y="${y + 2}" width="19" height="27" rx="5" fill="#fff" stroke="${INK}" stroke-width="5"/></g>` : m.tusks ? `<path class="buck" d="M${x - 44} ${y + 1}l7 27 11-28ZM${x + 44} ${y + 1}l-7 27-11-28Z" fill="#fff" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>` : '';
+  return `<clipPath id="${k}"><path class="lip" d="${d}"/></clipPath><path class="lip" d="${d}" fill="#4a0f1c"/><g clip-path="url(#${k})">${tongue}${t}</g><path class="lip" d="${d}" fill="none" ${O}/>${buck}`;
+}
+const draw = (c, k) => `<g id="${k === 's' ? 'body' : 'b' + k}">${c.art}${c.mouths.map((m, i) => `<g class="mouth">${mouth(m, k + i)}</g>`).join('')}</g>`;
+
+/* State */
+const store = { get() { try { return JSON.parse(localStorage.getItem('voice-changer') || '{}'); } catch { return {}; } }, set(v) { try { localStorage.setItem('voice-changer', JSON.stringify(v)); } catch {} } };
+const boot = window.claude?.hot?.data || store.get(), DEF = { pitch: 0, size: 0, amount: 100 };
+let cur = CAST.find(c => c.id === boot.voice) || CAST[0], tune = boot.tune || {}, volume = boot.volume ?? 100, out = boot.out === 'phones' ? 'phones' : 'speaker', plain = false;
+const keep = () => { const v = { voice: cur.id, tune, volume, out }; store.set(v); return v; };
+window.claude?.hot?.snapshot?.(() => keep());
+const T = id => ({ ...DEF, ...(tune[id || cur.id] || {}) }), nameOf = id => CAST.find(c => c.id === id)?.name || 'My own voice', voiceId = () => plain ? 'normal' : cur.id;
+
+/* Can this page reach a microphone at all? Previews and embeds usually cannot. Phones can still record through their own camera or recorder. */
+const framed = (() => { try { return self !== top; } catch { return true; } })(), pol = document.featurePolicy || document.permissionsPolicy;
+let micOK = !!(isSecureContext && navigator.mediaDevices?.getUserMedia) && !(framed && !(pol?.allowsFeature?.('microphone')));
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
+
+/* Audio. mode: off, live (you hear yourself), rec (mic only, silent), take (replaying a recording), test */
+let ctx, node, mon, mode = 'off', src, stream, meter = { level: 0, bright: 0, delay: .015 }, rec = null, takes = [], loaded = null, run = null, wake = null, hush = 0, busy = false;
+const setup = id => { const t = T(id); return id === 'normal' ? { pitch: 1, size: 1, amount: 0 } : { pitch: 2 ** (t.pitch / 12), size: 2 ** (-t.size / 20), amount: t.amount / 100 }; };
+const send = m => node && (node.port ? node.port.postMessage(m) : node.take(m));
+const push = () => send({ ...setup(voiceId()), volume: volume / 100 }), speakAs = () => send({ ...setup(voiceId()), volume: volume / 100, voice: voiceId() });
+const WORKLET = `;registerProcessor('voice', class extends AudioWorkletProcessor {
+  constructor() { super(); this.e = new VoiceEngine(sampleRate); this.k = 0; this.rec = false; this.port.onmessage = ({ data: d }) => { if (d.rec != null) this.rec = d.rec; this.e.set(d); }; this.mono = new Float32Array(128); }
+  process(i, o) {
+    const L = o[0][0], R = o[0][1] || L, a = i[0] && i[0][0]; this.e.process(a || null, L, R, L.length);
+    if (this.rec) this.port.postMessage({ dry: a ? a.slice() : new Float32Array(L.length) });
+    if (++this.k % 6 === 0) { const e = this.e; this.port.postMessage({ level: e.level, bright: e.bright, delay: e.delay(), peak: e.peakIn, feedback: e.feedback }); e.feedback = false; e.peakIn = 0; }
+    return true;
+  }
+});`;
+const heard = d => {
+  if (d.dry) { if (rec) { rec.parts.push(d.dry); rec.n += d.dry.length; if (rec.n > ctx.sampleRate * 180) endRec(); } return; }
+  meter = d; if (d.peak > .004) hush = 0; else hush++;
+  if (d.feedback && mode === 'live') note('That howl is the speaker feeding back into the mic. Plug in headphones or turn the volume down.', 6000);
+};
+
+const session = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };   // iPhone: keep sound on with the silent switch
+async function ready() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    ctx.onstatechange = () => { if (ctx.state === 'interrupted' && mode !== 'off') stop('Another app took the sound. Tap a button to carry on.'); };
+    mon = ctx.createGain(); mon.connect(ctx.destination);
+  }
+  const woke = ctx.resume();                                   // must start inside the tap
+  if (!node) {
+    const code = $('engine').textContent;
+    try {
+      const url = URL.createObjectURL(new Blob([code, WORKLET], { type: 'text/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      node = new AudioWorkletNode(ctx, 'voice', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit' });
+      node.port.onmessage = e => heard(e.data);
+    } catch {                                                  // same engine on the main thread where worklets are blocked
+      const e = new VoiceEngine(ctx.sampleRate); let k = 0, on = false; node = ctx.createScriptProcessor(1024, 1, 2);
+      node.take = d => { if (d.rec != null) on = d.rec; e.set(d); };
+      node.onaudioprocess = v => { const L = v.outputBuffer.getChannelData(0), R = v.outputBuffer.getChannelData(1); e.process(v.inputBuffer.getChannelData(0), L, R, L.length);
+        if (on) heard({ dry: v.inputBuffer.getChannelData(0).slice() }); heard({ level: e.level, bright: e.bright, delay: e.delay() + 2048 / ctx.sampleRate, peak: e.peakIn, feedback: e.feedback }); e.feedback = false; e.peakIn = 0; };
+    }
+    node.connect(mon);
+  }
+  speakAs(); await woke;
+}
+const hear = on => mon.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, .008);
+function drop() { if (src) { src.onended = null; try { src.stop?.(); } catch {} src.disconnect(); } src = null; run = null; stream?.getTracks().forEach(t => t.stop()); stream = null; }
+function stop(msg) { if (rec) finish(); drop(); mode = 'off'; session('playback'); wake?.release?.().catch(() => {}); wake = null; show(); if (msg) note(msg, 5000); }
+
+async function openMic(kind) { // kind: live plays you back as you talk, rec only listens
+  if (busy) return false; busy = true; if (mode !== 'off') stop();
+  try {
+    session('play-and-record'); const p = ready(), far = kind === 'live' && out === 'speaker';
+    note('Waiting for the microphone. Choose Allow if your browser asks.', 20000);
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: far, noiseSuppression: far, autoGainControl: false, channelCount: 1, latency: 0 } });
+    await p; hear(kind === 'live'); stream = s; src = ctx.createMediaStreamSource(s); src.connect(node); mode = kind; micOK = true; hush = 0; hold = 0;
+    s.getAudioTracks()[0].onended = () => stop('The microphone was unplugged. Tap again to pick up another one.');
+    navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); show(); busy = false; return true;
+  } catch (e) {
+    busy = false; stop(); const k = e?.name;
+    note(framed && k !== 'NotFoundError' ? blocked() : k === 'NotAllowedError' ? 'The mic is blocked for this page. Allow it in your browser\u2019s site settings, then tap again.' : k === 'NotFoundError' ? 'No microphone found. Plug one in and try again.' : k === 'NotReadableError' ? 'Another app is using the mic. Close it and try again.' : 'The mic did not start. Reload the page and try again.', 12000);
+    return false;
+  }
+}
+const blocked = () => `Live listen needs the mic, and Claude does not let this preview use it. Tap Open the live version to talk in real time.${iphone || android ? ' Record still works here.' : ''}`;
+
+/* Live listen */
+$('live').onclick = async () => { if (mode === 'live') return stop(); loaded = null;
+  if (!navigator.mediaDevices?.getUserMedia) return note(framed ? blocked() : 'The mic needs a secure (https) page.', 12000); await openMic('live'); };
+
+/* Record: keeps the untouched voice plus when you switched characters, so it can be replayed as anyone */
+function beginRec() { rec = { parts: [], n: 0, sr: ctx.sampleRate, events: [{ t: 0, v: voiceId() }] }; hold = 0; send({ rec: true }); show(); }
+function finish() {
+  const q = rec; rec = null; send({ rec: false }); if (!q || q.n < q.sr * .3) return null;
+  const pcm = new Float32Array(q.n); let o = 0; for (const p of q.parts) { pcm.set(p, o); o += p.length; }
+  return addTake(pcm, q.sr, q.events);
+}
+function addTake(pcm, sr, events) { const t = { pcm, sr, events, at: new Date() }; takes.unshift(t); loaded = t; list(); return t; }
+function endRec() { const solo = mode === 'rec', t = finish(); if (solo) { stop(); if (t) play(t); else note('That was too short. Tap Record, talk, then tap Stop.', 5000); } else { show(); if (t) note('Recorded. Tap Playback to hear it.', 5000); } }
+$('rec').onclick = async () => {
+  if (rec) return endRec();
+  if (mode === 'live') return beginRec();
+  if (micOK) { loaded = null; if (await openMic('rec')) beginRec(); return; }
+  if (iphone || android) { // no mic in this frame: hand over to the phone's own camera or sound recorder
+    const f = $('phone'); f.accept = iphone ? 'video/*' : 'audio/*'; f.setAttribute('capture', 'user'); if (mode !== 'off') stop();
+    note(iphone ? `Film yourself talking, then tap Use Video. It plays back as ${cur.name}. Only the sound is used.` : `Record yourself talking and tap Done. It plays back as ${cur.name}.`, 60000); return f.click(); }
+  note('Claude does not let this preview use your mic. Tap Open the live version to record, or choose a clip below.', 12000);
+};
+
+/* Playback: runs the take through the live engine, so tapping another character changes it on the spot */
+async function play(t) {
+  if (busy) return; busy = true; if (mode !== 'off') stop(); loaded = t;
+  try {
+    session('playback'); await ready(); const b = ctx.createBuffer(1, t.pcm.length, t.sr); b.copyToChannel(t.pcm, 0);
+    become(t.events[0].v); hear(true); src = ctx.createBufferSource(); src.buffer = b; src.connect(node); src.onended = () => setTimeout(() => { if (mode === 'take' && run?.t === t) stop(`Tap another character to hear it as them, or Playback to hear it again.`); }, 450);
+    run = { t, from: ctx.currentTime, i: 0 }; src.start(); mode = 'take'; hold = 0; show();
+  } catch { stop('That did not play. Tap Playback again.'); }
+  busy = false;
+}
+function become(id) { const was = voiceId(); plain = id === 'normal'; if (!plain) cur = CAST.find(c => c.id === id) || cur; $('plain').setAttribute('aria-pressed', plain); if (was !== voiceId()) scene(true); speakAs(); }
+$('playback').onclick = () => { if (mode === 'take') return stop(); if (rec) return endRec(); const t = loaded || takes[0]; t ? play(t) : note('Nothing to play yet. Tap Record first, talk, then tap Stop.', 5000); };
+
+async function playTest() {
+  if (busy) return; busy = true; if (mode !== 'off') stop(); loaded = null;
+  try { session('playback'); await ready(); sampleBuf ||= await ctx.decodeAudioData(Uint8Array.from(atob(SAMPLE), c => c.charCodeAt(0)).buffer); hear(true); src = ctx.createBufferSource(); src.buffer = sampleBuf; src.loop = true; src.connect(node); src.start(); mode = 'test'; hold = 0; show(); }
+  catch { stop('The test voice would not play. Tap again.'); }
+  busy = false;
+}
+let sampleBuf = null;
+
+/* A clip, or what the phone just recorded, becomes a take like any other */
+async function fromFile(f) {
+  if (mode !== 'off') stop(); note('Reading the sound from your clip.', 60000);
+  try {
+    session('playback'); await ready(); let b = null; try { b = await ctx.decodeAudioData(await f.arrayBuffer()); } catch {}
+    if (b) { const n = Math.min(b.length, b.sampleRate * 180), m = new Float32Array(n); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) m[i] += d[i] / b.numberOfChannels; } hold = 0; return play(addTake(m, b.sampleRate, [{ t: 0, v: voiceId() }])); }
+    const v = document.createElement('video'); v.playsInline = true; v.src = URL.createObjectURL(f); // some phone videos only open in a player: run it through once and keep the sound
+    src = ctx.createMediaElementSource(v); src.stop = () => v.pause(); src.connect(node); hear(true); await v.play(); mode = 'take'; hold = 0; beginRec(); v.onended = () => { finish(); stop('Tap another character to hear it as them.'); };
+  } catch { stop('That file has no sound this browser can read. Try an MP3, M4A or WAV.'); }
+}
+for (const id of ['clip', 'phone']) { $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) fromFile(f); }; $(id).addEventListener('cancel', () => { hold = 0; note(idleNote()); }); }
+
+/* Save: renders the take exactly as it plays now, as a WAV */
+async function wav(t) {
+  const sr = t.sr, n = t.pcm.length + Math.round(sr * .7), e = new VoiceEngine(sr), b = new DataView(new ArrayBuffer(44 + n * 4)), s = (o, x) => [...x].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + n * 4, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, n * 4, true);
+  const L = new Float32Array(128), R = new Float32Array(128), x = new Float32Array(128); let k = 0;
+  for (let i = 0; i < n; i += 128) {
+    while (k < t.events.length && t.events[k].t <= i) { const v = t.events[k++].v; e.set({ ...setup(v), voice: v }); }
+    x.fill(0); if (i < t.pcm.length) x.set(t.pcm.subarray(i, i + 128)); e.process(x, L, R, 128);
+    for (let j = 0; j < 128 && i + j < n; j++) { b.setInt16(44 + (i + j) * 4, L[j] * 32767, true); b.setInt16(46 + (i + j) * 4, R[j] * 32767, true); }
+    if (i % 96000 < 128) await new Promise(r => setTimeout(r));
+  }
+  return new Blob([b.buffer], { type: 'audio/wav' });
+}
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, title = t => new Set(t.events.map(e => e.v)).size > 1 ? 'Mixed voices' : nameOf(t.events[0].v);
+function list() {
+  $('noTakes').hidden = takes.length > 0;
+  $('takes').innerHTML = takes.map((t, i) => `<li><span><b>${title(t)}</b><small>${clock(t.pcm.length / t.sr)} at ${t.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></span><button class="btn" data-play="${i}">${mode === 'take' && run?.t === t ? 'Stop' : 'Play'}</button><button class="btn" data-save="${i}">Save</button><button class="btn" data-del="${i}" aria-label="Delete this ${title(t)} recording">Delete</button></li>`).join('');
+}
+$('takes').onclick = async e => {
+  const d = e.target.dataset; if (d.play) { const t = takes[d.play]; mode === 'take' && run?.t === t ? stop() : play(t); }
+  if (d.del) { const t = takes[d.del]; if (run?.t === t) stop(); takes.splice(takes.indexOf(t), 1); if (loaded === t) loaded = null; list(); }
+  if (d.save) { const t = takes[d.save], filename = `voice-changer-${title(t).toLowerCase().replace(/ /g, '-')}.wav`; e.target.textContent = 'Saving';
+    try { const [blob, dl] = await Promise.all([wav(t), window.claude?.use ? Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(r, 4000, null))]) : null]);
+      if (dl) await dl.save({ filename, data: blob }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } } catch { note('That recording was not saved. Tap Save to try again.', 5000); }
+    list(); }
+};
+
+/* Screen */
+const ICON = { mic: 'M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-5a1 1 0 0 0-2 0v1a5 5 0 0 1-10 0v-1a1 1 0 0 0-2 0v1a7 7 0 0 0 6 6.9V21a1 1 0 0 0 2 0v-3.1A7 7 0 0 0 19 11Z', stop: 'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z', play: 'M7 4.6v14.8a1.2 1.2 0 0 0 1.8 1L20.6 13a1.2 1.2 0 0 0 0-2L8.800 3.600A1.200 1.200 0 0 0 7 4.600Z' };
+let hold = 0; const note = (t, ms) => { if ($('say').textContent !== t) $('say').textContent = t; if (ms) hold = performance.now() + ms; };
+ICON.ear = 'M12 3a8 8 0 0 0-8 8v6a3 3 0 0 0 3 3h1a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H6v-1a6 6 0 0 1 12 0v1h-2a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1a3 3 0 0 0 3-3v-6a8 8 0 0 0-8-8Z'; ICON.dot = 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z';
+function idleNote() { return loaded ? 'Tap another character to hear it as them, or Playback to hear it again.' : micOK ? `${cur.hint} Live listen plays you as you talk. Record plays you back after.` : framed ? `${cur.hint} ${iphone || android ? 'Open the live version to talk in real time, or tap Record to film a few seconds here.' : 'This preview cannot use your mic, so open the live version to talk.'}` : 'The mic needs a secure (https) page. The test voice and your own clips still work here.'; }
+function key(id, icon, text, on, i, label) { $(id).setAttribute('aria-pressed', on); $(icon).setAttribute('d', on ? ICON.stop : i); $(text).textContent = on ? 'Stop' : label; $(id).setAttribute('aria-label', on ? `Stop ${label.toLowerCase()}` : label); }
+function show() {
+  key('live', 'liveIcon', 'liveText', mode === 'live', ICON.ear, 'Live listen'); key('rec', 'recIcon', 'recText', !!rec, ICON.dot, 'Record'); key('playback', 'playIcon', 'playText', mode === 'take', ICON.play, 'Playback');
+  $('extra').hidden = micOK; $('web').hidden = !framed; $('demo').textContent = $('test').textContent = mode === 'test' ? 'Stop the test voice' : 'Play the test voice'; list();
+  if (mode === 'off') { meter = { level: 0, bright: 0, delay: .015 }; hold = 0; note(idleNote()); }
+}
+function follow() { // replay the character switches you made while recording
+  if (mode !== 'take' || !run) return; const at = (ctx.currentTime - run.from) * run.t.sr, e = run.t.events; while (e[run.i + 1] && e[run.i + 1].t <= at) become(e[++run.i].v);
+}
+function liveNote() {
+  if (mode === 'off' || performance.now() < hold) return;
+  if (rec && mode !== 'take') return note(mode === 'rec' && hush > 130 ? 'Cannot hear you yet. Check that the mic is not muted and speak up.' : `Recording ${clock(rec.n / rec.sr)}. Tap Stop ${mode === 'rec' ? 'to hear it back' : 'when you are done'}.`);
+  if (mode === 'test') return note('Test voice playing. Tap any character to change it.');
+  if (mode === 'take') return note('Playing you back. Tap any character to change it.');
+  if (hush > 130) return note('Cannot hear you yet. Check that the mic is not muted and speak up.');
+  const ms = (meter.delay + (ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000;
+  note(`Live. You come out about ${Math.round(ms)} ms after you speak.${out === 'speaker' ? ' Headphones sound better.' : ''}`);
+}
+let parts = [];
+function scene(pop) {
+  const r = document.documentElement.style; r.setProperty('--stage', cur.stage); r.setProperty('--on', cur.on); document.querySelector('meta[name=theme-color]').content = cur.stage; $('name').textContent = cur.name;
+  $('face').innerHTML = draw(cur, 's'); parts = [...$('face').querySelectorAll('.mouth')].map((g, i) => ({ m: cur.mouths[i], lip: g.querySelectorAll('.lip'), bar: g.querySelectorAll('.bar'), buck: g.querySelector('.buck'), past: new Array(12).fill(0) }));
+  if (pop) { $('face').classList.remove('pop'); void $('face').getBoundingClientRect(); $('face').classList.add('pop'); }
+  document.querySelectorAll('.key').forEach(k => { const on = k.dataset.v === cur.id; k.setAttribute('aria-checked', on); k.tabIndex = on ? 0 : -1; });
+  const t = T(); for (const k in DEF) $(k).value = t[k]; $('volume').value = volume; nums();
+}
+const sign = (v, a, b, z) => v === 0 ? z : `${Math.abs(v)} ${v < 0 ? a : b}`;
+function nums() { const t = T(); $('pitchOut').textContent = sign(t.pitch, 'lower', 'higher', 'As designed'); $('sizeOut').textContent = sign(t.size, 'smaller', 'bigger', 'As designed'); $('amountOut').textContent = t.amount + '%'; $('volumeOut').textContent = volume + '%'; }
+function changed() { // a new character was chosen: tell the engine, the recording, or the take being replayed
+  speakAs(); keep(); if (rec) rec.events.push({ t: rec.n, v: voiceId() });
+  if (loaded && (mode === 'take' || mode === 'off')) { loaded.events = [{ t: 0, v: voiceId() }]; list(); if (mode === 'off') play(loaded); else if (run) run.i = 0; } else if (mode === 'off') note(idleNote());
+}
+function pick(c) { cur = c; if (plain) { plain = false; $('plain').setAttribute('aria-pressed', false); } scene(true); changed(); }
+
+$('keys').innerHTML = CAST.map((c, i) => `<button class="key" role="radio" data-v="${c.id}" style="--k:${c.stage};--t:${c.on}"><svg viewBox="0 0 400 360" aria-hidden="true">${draw(c, 'k' + i)}</svg>${c.name}</button>`).join('');
+$('keys').onclick = e => { const k = e.target.closest('.key'); if (k) pick(CAST.find(c => c.id === k.dataset.v)); };
+$('keys').onkeydown = e => { const s = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.key]; if (!s) return; e.preventDefault(); const i = (CAST.indexOf(cur) + s + 8) % 8; pick(CAST[i]); $('keys').children[i].focus(); };
+$('plain').onclick = () => { plain = !plain; $('plain').setAttribute('aria-pressed', plain); changed(); };
+$('test').onclick = $('demo').onclick = () => mode === 'test' ? stop() : playTest();
+for (const k in DEF) $(k).oninput = e => { tune[cur.id] = { ...T(), [k]: +e.target.value }; nums(); push(); keep(); };
+$('volume').oninput = e => { volume = +e.target.value; nums(); push(); keep(); };
+$('reset').onclick = () => { delete tune[cur.id]; scene(); push(); keep(); };
+const outNote = () => { $('outNote').textContent = out === 'phones' ? 'Best sound, shortest delay. Wired headphones beat Bluetooth, which adds its own lag.' : 'Echo control is on so the speaker does not feed the mic. If it still howls, record first and then play it back.'; };
+for (const id of ['outPhones', 'outSpeaker']) { $(id).checked = $(id).value === out; $(id).onchange = e => { out = e.target.value; outNote(); keep(); if (mode === 'live' && !rec) openMic('live'); }; }
+addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || /INPUT|BUTTON|LABEL/.test(e.target.tagName)) return; if (e.key === ' ') { e.preventDefault(); $('live').click(); } else if (CAST[e.key - 1]) pick(CAST[e.key - 1]); else if (e.key === 'r') $('rec').click(); else if (e.key === 'p') $('playback').click(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (mode === 'live' || mode === 'rec') && (!wake || wake.released)) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); });
+
+/* The face follows the sound that is really coming out */
+const calm = matchMedia('(prefers-reduced-motion:reduce)'); let open = 0, wide = .5, blink = 2500, last = 0;
+function tick(t) {
+  const want = Math.min(1, Math.pow(meter.level * 4.2, .8)), k = want > open ? .55 : .28; open += (want - open) * k; wide += (Math.min(1, meter.bright * 2.2) - wide) * .2;
+  for (const p of parts) {
+    p.past.unshift(open); p.past.pop(); const o = p.past[p.m.late || 0], op = Math.max(.1, o);
+    if (p.bar.length) p.bar.forEach((b, i) => { const h = 6 + 44 * o * (.45 + .55 * Math.abs(Math.sin(t / 70 + i * 1.9))) * (1 - Math.abs(i - 4) * .12); b.setAttribute('height', n(h)); b.setAttribute('y', n(p.m.y - h / 2)); });
+    else { const d = lips(p.m, op, wide); p.lip.forEach(l => l.setAttribute('d', d)); if (p.buck) p.buck.setAttribute('transform', `translate(0 ${n(2 - 4 * o)})`); }
+  }
+  const b = $('body'); if (b && !$('face').matches('.pop') || t - last > 220) b?.setAttribute('transform', calm.matches ? '' : `translate(0 ${n(-7 * open)})`);
+  if (t > blink) { blink = t + 2200 + Math.random() * 3200; $('face').querySelectorAll('.eyes').forEach(e => { e.style.transform = 'scaleY(.08)'; setTimeout(() => e.style.transform = '', 110); }); }
+  follow(); if (t - last > 250) { last = t; liveNote(); }
+  requestAnimationFrame(tick);
+}
+scene(); outNote(); list(); show(); requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
