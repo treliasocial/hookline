@@ -254,7 +254,7 @@ const WORKLET = `;registerProcessor('voice', class extends AudioWorkletProcessor
   }
 });`;
 const heard = d => {
-  if (d.dry) { if (rec) { rec.parts.push(d.dry); rec.n += d.dry.length; if (rec.n > ctx.sampleRate * 180) endRec(); } return; }
+  if (d.dry) { if (rec) { rec.parts.push(d.dry); rec.n += d.dry.length; if (!rec.hot && (d.dry.some(v => v) || rec.n > rec.sr * 1.5)) { rec.hot = true; rec.since = rec.n; show(); } if (rec.n > ctx.sampleRate * 180) endRec(); } return; }
   meter = d; if (d.peak > .004) hush = 0; else hush++;
   if (d.feedback && mode === 'live') note('That howl is the speaker feeding back into the mic. Plug in headphones or turn the volume down.', 6000);
 };
@@ -263,7 +263,7 @@ const session = t => { try { if (navigator.audioSession) navigator.audioSession.
 async function ready() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-    ctx.onstatechange = () => { if (ctx.state === 'interrupted' && mode !== 'off') stop('Another app took the sound. Tap a button to carry on.'); };
+    ctx.onstatechange = () => { if (ctx.state !== 'interrupted') return; setTimeout(() => { ctx.resume().catch(() => {}); setTimeout(() => { if (ctx.state === 'interrupted' && mode !== 'off') stop('Another app took the sound. Tap a button to carry on.'); }, 700); }, 300); };
     mon = ctx.createGain(); mon.connect(ctx.destination);
   }
   const woke = ctx.resume();                                   // must start inside the tap
@@ -293,8 +293,8 @@ async function openMic(kind) { // kind: live plays you back as you talk, rec onl
   try {
     session('play-and-record'); const p = ready(), far = kind === 'live' && out === 'speaker';
     note('Waiting for the microphone. Choose Allow if your browser asks.', 20000);
-    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: far, noiseSuppression: far, autoGainControl: false, channelCount: 1, latency: 0 } });
-    await p; hear(kind === 'live'); stream = s; src = ctx.createMediaStreamSource(s); src.connect(node); mode = kind; micOK = true; hush = 0; hold = 0;
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: far, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: 0 } });
+    await p; send({ guard: far }); hear(kind === 'live'); stream = s; src = ctx.createMediaStreamSource(s); src.connect(node); mode = kind; micOK = true; hush = 0; hold = 0;
     s.getAudioTracks()[0].onended = () => stop('The microphone was unplugged. Tap again to pick up another one.');
     navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); show(); busy = false; return true;
   } catch (e) {
@@ -310,14 +310,16 @@ $('live').onclick = async () => { if (mode === 'live') return stop(); loaded = n
   if (!navigator.mediaDevices?.getUserMedia) return note(framed ? blocked() : 'The mic needs a secure (https) page.', 12000); await openMic('live'); };
 
 /* Record: keeps the untouched voice plus when you switched characters, so it can be replayed as anyone */
-function beginRec() { rec = { parts: [], n: 0, sr: ctx.sampleRate, events: [{ t: 0, v: voiceId() }] }; hold = 0; send({ rec: true }); show(); }
+function beginRec() { rec = { parts: [], n: 0, sr: ctx.sampleRate, hot: mode === 'live', events: [{ t: 0, v: voiceId() }] }; hold = 0; send({ rec: true }); show(); }
 function finish() {
   const q = rec; rec = null; send({ rec: false }); if (!q || q.n < q.sr * .3) return null;
   const pcm = new Float32Array(q.n); let o = 0; for (const p of q.parts) { pcm.set(p, o); o += p.length; }
   return addTake(pcm, q.sr, q.events);
 }
 function addTake(pcm, sr, events) { const t = { pcm, sr, events, at: new Date() }; takes.unshift(t); loaded = t; list(); return t; }
-function endRec() { const solo = mode === 'rec', t = finish(); if (solo) { stop(); if (t) play(t); else note('That was too short. Tap Record, talk, then tap Stop.', 5000); } else { show(); if (t) note('Recorded. Tap Playback to hear it.', 5000); } }
+async function endRec() {
+  if (!rec || rec.ending) return; const q = rec; q.ending = true; show(); note('Catching your last word.'); await new Promise(r => setTimeout(r, 450)); if (rec !== q) return; // stopped another way meanwhile
+  const solo = mode === 'rec', t = finish(); if (solo) { stop(); if (t) play(t, true); else note('That was too short. Tap Record, talk, then tap Stop.', 5000); } else { show(); if (t) note('Recorded. Tap Playback to hear it.', 5000); } }
 $('rec').onclick = async () => {
   if (rec) return endRec();
   if (mode === 'live') return beginRec();
@@ -329,12 +331,12 @@ $('rec').onclick = async () => {
 };
 
 /* Playback: runs the take through the live engine, so tapping another character changes it on the spot */
-async function play(t) {
+async function play(t, fresh = !!stream) {
   if (busy) return; busy = true; if (mode !== 'off') stop(); loaded = t;
   try {
-    session('playback'); await ready(); const b = ctx.createBuffer(1, t.pcm.length, t.sr); b.copyToChannel(t.pcm, 0);
-    become(t.events[0].v); hear(true); src = ctx.createBufferSource(); src.buffer = b; src.connect(node); src.onended = () => setTimeout(() => { if (mode === 'take' && run?.t === t) stop(`Tap another character to hear it as them, or Playback to hear it again.`); }, 450);
-    run = { t, from: ctx.currentTime, i: 0 }; src.start(); mode = 'take'; hold = 0; show();
+    session('playback'); await ready(); if (fresh) await new Promise(r => setTimeout(r, 250)); const lead = .3, b = ctx.createBuffer(1, t.pcm.length + Math.round(t.sr * (lead + .8)), t.sr); b.copyToChannel(t.pcm, 0, Math.round(t.sr * lead)); // quiet lead-in: phones drop a moment of sound when they switch from mic to speaker
+    become(t.events[0].v); send({ guard: false, prime: t.level ||= measure(t.pcm, t.sr) }); hear(true); src = ctx.createBufferSource(); src.buffer = b; src.connect(node); src.onended = () => setTimeout(() => { if (mode === 'take' && run?.t === t) stop(`Tap another character to hear it as them, or Playback to hear it again.`); }, 250 + (ctx.outputLatency || 0) * 1000);
+    run = { t, from: ctx.currentTime + lead, i: 0 }; src.start(); mode = 'take'; hold = 0; show();
   } catch { stop('That did not play. Tap Playback again.'); }
   busy = false;
 }
@@ -343,7 +345,7 @@ $('playback').onclick = () => { if (mode === 'take') return stop(); if (rec) ret
 
 async function playTest() {
   if (busy) return; busy = true; if (mode !== 'off') stop(); loaded = null;
-  try { session('playback'); await ready(); sampleBuf ||= await ctx.decodeAudioData(Uint8Array.from(atob(SAMPLE), c => c.charCodeAt(0)).buffer); hear(true); src = ctx.createBufferSource(); src.buffer = sampleBuf; src.loop = true; src.connect(node); src.start(); mode = 'test'; hold = 0; show(); }
+  try { session('playback'); await ready(); sampleBuf ||= await ctx.decodeAudioData(Uint8Array.from(atob(SAMPLE), c => c.charCodeAt(0)).buffer); hear(true); src = ctx.createBufferSource(); src.buffer = sampleBuf; src.loop = true; send({ guard: false }); src.connect(node); src.start(); mode = 'test'; hold = 0; show(); }
   catch { stop('The test voice would not play. Tap again.'); }
   busy = false;
 }
@@ -363,9 +365,9 @@ for (const id of ['clip', 'phone']) { $(id).onchange = e => { const f = e.target
 
 /* Save: renders the take exactly as it plays now, as a WAV */
 async function wav(t) {
-  const sr = t.sr, n = t.pcm.length + Math.round(sr * .7), e = new VoiceEngine(sr), b = new DataView(new ArrayBuffer(44 + n * 4)), s = (o, x) => [...x].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  const sr = t.sr, n = t.pcm.length + Math.round(sr * .7), e = new VoiceEngine(sr), lv = t.level ||= measure(t.pcm, sr), b = new DataView(new ArrayBuffer(44 + n * 4)), s = (o, x) => [...x].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
   s(0, 'RIFF'); b.setUint32(4, 36 + n * 4, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, n * 4, true);
-  const L = new Float32Array(128), R = new Float32Array(128), x = new Float32Array(128); let k = 0;
+  const L = new Float32Array(128), R = new Float32Array(128), x = new Float32Array(128); let k = 0; e.set({ prime: lv });
   for (let i = 0; i < n; i += 128) {
     while (k < t.events.length && t.events[k].t <= i) { const v = t.events[k++].v; e.set({ ...setup(v), voice: v }); }
     x.fill(0); if (i < t.pcm.length) x.set(t.pcm.subarray(i, i + 128)); e.process(x, L, R, 128);
@@ -395,7 +397,7 @@ ICON.ear = 'M12 3a8 8 0 0 0-8 8v6a3 3 0 0 0 3 3h1a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1
 function idleNote() { return loaded ? 'Tap another character to hear it as them, or Playback to hear it again.' : micOK ? `${cur.hint} Live listen plays you as you talk. Record plays you back after.` : framed ? `${cur.hint} ${iphone || android ? 'Open the live version to talk in real time, or tap Record to film a few seconds here.' : 'This preview cannot use your mic, so open the live version to talk.'}` : 'The mic needs a secure (https) page. The test voice and your own clips still work here.'; }
 function key(id, icon, text, on, i, label) { $(id).setAttribute('aria-pressed', on); $(icon).setAttribute('d', on ? ICON.stop : i); $(text).textContent = on ? 'Stop' : label; $(id).setAttribute('aria-label', on ? `Stop ${label.toLowerCase()}` : label); }
 function show() {
-  key('live', 'liveIcon', 'liveText', mode === 'live', ICON.ear, 'Live listen'); key('rec', 'recIcon', 'recText', !!rec, ICON.dot, 'Record'); key('playback', 'playIcon', 'playText', mode === 'take', ICON.play, 'Playback');
+  key('live', 'liveIcon', 'liveText', mode === 'live', ICON.ear, 'Live listen'); key('rec', 'recIcon', 'recText', !!rec, ICON.dot, 'Record'); if (rec && !rec.hot) $('recText').textContent = 'Get ready'; if (rec?.ending) $('recText').textContent = 'Finishing'; key('playback', 'playIcon', 'playText', mode === 'take', ICON.play, 'Playback');
   $('extra').hidden = micOK; $('web').hidden = !framed; $('demo').textContent = $('test').textContent = mode === 'test' ? 'Stop the test voice' : 'Play the test voice'; list();
   if (mode === 'off') { meter = { level: 0, bright: 0, delay: .015 }; hold = 0; note(idleNote()); }
 }
@@ -404,12 +406,13 @@ function follow() { // replay the character switches you made while recording
 }
 function liveNote() {
   if (mode === 'off' || performance.now() < hold) return;
+  if (rec?.ending) return; if (rec && !rec.hot) return note('Starting the mic. Wait for Talk now.'); if (rec && mode === 'rec' && rec.n - (rec.since || 0) < rec.sr * 1.4) return note('Talk now.');
   if (rec && mode !== 'take') return note(mode === 'rec' && hush > 130 ? 'Cannot hear you yet. Check that the mic is not muted and speak up.' : `Recording ${clock(rec.n / rec.sr)}. Tap Stop ${mode === 'rec' ? 'to hear it back' : 'when you are done'}.`);
   if (mode === 'test') return note('Test voice playing. Tap any character to change it.');
   if (mode === 'take') return note('Playing you back. Tap any character to change it.');
   if (hush > 130) return note('Cannot hear you yet. Check that the mic is not muted and speak up.');
   const ms = (meter.delay + (ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000;
-  note(`Live. You come out about ${Math.round(ms)} ms after you speak.${out === 'speaker' ? ' Headphones sound better.' : ''}`);
+  note(`Live. You come out about ${Math.round(ms)} ms after you speak.${out === 'speaker' ? ' Words clipping? Use headphones.' : ''}`);
 }
 let parts = [];
 function scene(pop) {
@@ -435,7 +438,7 @@ $('test').onclick = $('demo').onclick = () => mode === 'test' ? stop() : playTes
 for (const k in DEF) $(k).oninput = e => { tune[cur.id] = { ...T(), [k]: +e.target.value }; nums(); push(); keep(); };
 $('volume').oninput = e => { volume = +e.target.value; nums(); push(); keep(); };
 $('reset').onclick = () => { delete tune[cur.id]; scene(); push(); keep(); };
-const outNote = () => { $('outNote').textContent = out === 'phones' ? 'Best sound, shortest delay. Wired headphones beat Bluetooth, which adds its own lag.' : 'Echo control is on so the speaker does not feed the mic. If it still howls, record first and then play it back.'; };
+const outNote = () => { $('outNote').textContent = out === 'phones' ? 'Best sound, shortest delay. Wired headphones beat Bluetooth, which adds its own lag.' : 'Your phone or computer filters out its own speaker here, and that can clip words in Live listen. Headphones fix it. Record and Playback are not affected.'; };
 for (const id of ['outPhones', 'outSpeaker']) { $(id).checked = $(id).value === out; $(id).onchange = e => { out = e.target.value; outNote(); keep(); if (mode === 'live' && !rec) openMic('live'); }; }
 addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || /INPUT|BUTTON|LABEL/.test(e.target.tagName)) return; if (e.key === ' ') { e.preventDefault(); $('live').click(); } else if (CAST[e.key - 1]) pick(CAST[e.key - 1]); else if (e.key === 'r') $('rec').click(); else if (e.key === 'p') $('playback').click(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (mode === 'live' || mode === 'rec') && (!wake || wake.released)) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); });

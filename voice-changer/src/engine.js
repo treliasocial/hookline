@@ -121,7 +121,7 @@ class VoiceEngine {
     this.gd = new Float64Array(this.G); this.ga = new Float32Array(this.G); this.on = new Uint8Array(this.G); this.gb = new Uint8Array(this.G); this.bus = new Float64Array(4); this.late = [0, 1, 2, 3].map(() => new Delay(Math.ceil(sr * .2))); this.gNext = 0;
     this.st = []; for (let i = 0; i < 4; i++) this.st.push({ i, sw: i * 1.7, pan: 0, mix: 0, d: 0, rate: 1, next: 0, ph: 0, ph2: 0, g: 0 });
     this.racks = [new Rack(sr), new Rack(sr)]; this.ri = 0; this.xf = 1;
-    this.env = 0; this.floor = .002; this.gate = 0; this.agc = 2.5; this.la = [new Delay(72), new Delay(72)]; this.inR = 1e-4; this.outR = 1e-4; this.make = 1; this.gain = 1; this.best = {}; this.lim = 1;
+    this.env = 0; this.slowEnv = 0; this.floor = .0001; this.gate = 1; this.keep = 0; this.mins = new Float32Array(8).fill(1); this.mi = 0; this.mn = 1; this.mc = 0; this.agc = 8; this.learn = 0; this.said = 0; this.guard = false; this.la = [new Delay(72), new Delay(72)]; this.inR = 1e-4; this.outR = 1e-4; this.make = 1; this.gain = 1; this.best = { normal: 1.39, overlord: 1.39, chipmunk: 1.88, robot: 1.43, alien: 1.75, giant: 1.58, ghost: 1.49, radio: 2.27, squad: 1.15 }; this.lim = 1;
     this.sq = 0; this.wasOpen = false; this.seed = 99;
     this.pitch = 1; this.size = 1; this.amount = 1; this.volume = 1; this.hot = 0; this.duck = 1; this.feedback = false;
     this.level = 0; this.bright = 0; this.hpv = 0; this.pb = 0; this.peakIn = 0;
@@ -133,7 +133,9 @@ class VoiceEngine {
     v.streams.forEach((s, i) => { this.st[i].next = this.t; if (s.d && this.st[i].mix < .001) this.late[i].clear(); });
     this.make = this.best[id] || 1; this.outR = .0156 / (this.make * this.make); this.aim();
   }
-  set(p) { for (const k of ['pitch', 'size', 'amount', 'volume']) if (p[k] != null) this[k] = p[k]; if (p.voice) this.voice(p.voice); }
+  set(p) { for (const k of ['pitch', 'size', 'amount', 'volume']) if (p[k] != null) this[k] = p[k]; if (p.guard != null) { this.guard = p.guard; this.hold = this.hot = 0; this.duck = 1; } if (p.prime) this.prime(p.prime); if (p.voice) this.voice(p.voice); }
+  // a recording's level is known before it plays, so its first word starts at full volume
+  prime(m) { this.inR = m.rms * m.rms; this.agc = Math.min(32, Math.max(.4, .11 / m.rms)); this.learn = this.sr; this.floor = m.floor; this.mins.fill(1); this.mins[this.mi] = m.floor; this.mn = 1; this.env = this.slowEnv = 0; this.gate = 1; this.keep = this.sr * .4; }
   rnd() { this.seed = (this.seed * 1664525 + 1013904223) >>> 0; return this.seed / 4294967296; }
 
   track() { // YIN-style pitch tracker on the decimated signal
@@ -142,7 +144,7 @@ class VoiceEngine {
     let run = 0, best = -1, bv = 9, en = 0;
     for (let i = 0; i < W; i++) { const a = d[(e - i) & m]; en += a * a; }
     en = Math.sqrt(en / W);
-    if (en < Math.max(.0016, this.floor * 1.6) / Math.max(1, this.agc * .25)) { this.noVoice(); return; }
+    if (en < Math.max(.002, this.floor * this.agc * 1.3)) { this.noVoice(); return; }
     df[0] = 1;
     for (let l = 1; l <= L; l++) {
       let s = 0; for (let i = 0; i < W; i++) { const q = d[(e - i) & m] - d[(e - i - l) & m]; s += q * q; }
@@ -222,17 +224,25 @@ class VoiceEngine {
   process(inp, L, R, n) {
     const M = this.M, sr = this.sr, G = this.G, x = this.x, win = this.win, S = this.v.streams, amt = this.amount;
     const ea = 1 - Math.exp(-1 / (.004 * sr)), er = 1 - Math.exp(-1 / (.07 * sr)), slow = 1 - Math.exp(-1 / (.35 * sr)), la = 1 - Math.exp(-1 / (.0005 * sr)), lr = 1 - Math.exp(-1 / (.09 * sr));
-    const gl = 1 - Math.exp(-1 / (.012 * sr)), xfs = 1 / (.03 * sr), rackA = this.racks[this.ri], rackB = this.racks[this.ri ^ 1];
+    const sl = 1 - Math.exp(-1 / (.02 * sr)), qt = Math.round(.25 * sr), hd = Math.round(.33 * sr), vh = Math.round(.25 * sr), gl = 1 - Math.exp(-1 / (.012 * sr)), xfs = 1 / (.03 * sr), rackA = this.racks[this.ri], rackB = this.racks[this.ri ^ 1];
     for (let i = 0; i < n; i++) {
       // in: clean up, steady the level, open the gate
       let s = this.hp.run(inp ? inp[i] : 0); const as = Math.abs(s); if (as > this.peakIn) this.peakIn = as;
       this.env += (as - this.env) * (as > this.env ? ea : er);
-      this.floor += (Math.min(this.env, .02) - this.floor) * (this.env < this.floor ? .0004 : .0000025);
-      const open = this.env > Math.max(.0022, this.floor * 2.6);
-      this.gate += ((open ? 1 : 0) - this.gate) * (open ? ea * 1.5 : er * .55);
-      if (open) { this.inR += (s * s - this.inR) * slow; const want = Math.min(14, Math.max(.4, .11 / Math.sqrt(this.inR + 1e-7))); this.agc += (want - this.agc) * slow * (want < this.agc ? 5 : .6); }
-      if (this.v.fx.squelch) { if (this.wasOpen && this.gate < .35) { this.sq = 1; this.wasOpen = false; } if (this.gate > .8) this.wasOpen = true; this.sq *= 1 - 1 / (.075 * sr); }
-      s *= this.agc * (.02 + .98 * this.gate);
+      // room noise = the quietest moment of the last two seconds, so long sentences never count as noise
+      this.slowEnv += (as - this.slowEnv) * sl; if (this.slowEnv < this.mn && this.slowEnv > .00002) this.mn = this.slowEnv;
+      if (++this.mc >= qt) { this.mc = 0; this.mins[this.mi] = this.mn; this.mi = (this.mi + 1) & 7; this.mn = 1; let m = 1; for (let k = 0; k < 8; k++) if (this.mins[k] < m) m = this.mins[k]; this.floor = m < 1 ? Math.min(m, .03) : .0001; }
+      // soft gate: opens on anything above the room, waits a third of a second before easing down, and never mutes fully
+      const talk = this.env > Math.max(.00012, this.floor * 2.2); if (talk) this.keep = hd; else if (this.keep > 0) this.keep--;
+      this.gate += ((this.keep > 0 ? 1 : 0) - this.gate) * (this.keep > 0 ? ea * 3 : er * .4);
+      if (this.voiced) this.said = vh; else if (this.said > 0) this.said--; // a pitched voice was heard in the last quarter second
+      const speech = this.said > 0 && this.env > Math.max(.0003, this.floor * 3);
+      if (speech) { // speech level, learned fast at first and then slowly
+        const k = Math.max(slow, 1 / (++this.learn + sr * .03)); this.inR += (s * s - this.inR) * k;
+        const want = Math.min(32, Math.max(.4, .11 / Math.sqrt(this.inR + 1e-9))); this.agc += (want - this.agc) * (want < this.agc ? slow * (this.learn < sr * .5 ? 30 : 6) : Math.max(slow, this.learn < sr * .5 ? slow * 8 : slow));
+      }
+      if (this.v.fx.squelch) { if (this.wasOpen && this.gate < .35) { this.sq = 1; this.wasOpen = false; } if (speech && this.gate > .8) this.wasOpen = true; this.sq *= 1 - 1 / (.075 * sr); }
+      s *= this.agc * (.22 + .78 * this.gate);
       const w = this.w; x[w & M] = s; this.lp[w & M] = this.l1.run(s);
       const d = this.aa2.run(this.aa1.run(s)); if (++this.dc >= this.D) { this.dc = 0; this.dec[this.dw & (this.dn - 1)] = d; if ((++this.dw & 63) === 0) this.track(); }
       this.w = this.t = w + 1;
@@ -263,7 +273,7 @@ class VoiceEngine {
       if (l !== l || r !== r) { l = r = 0; rackA.load(rackA.fx); this.make = this.gain = 1; this.outR = .01; this.lim = 1; this.level = 0; this.hpv = 0; }
       l -= side * .5; r += side * .5;
       // out: match loudness between voices, guard against howl, limit
-      if (this.gate > .6) { const o = (l + r) * .5; this.outR += (o * o - this.outR) * slow * 1.6; const want = Math.min(4, Math.max(.3, .125 / Math.sqrt(this.outR + 1e-6))); this.make += (want - this.make) * slow * 1.2; this.best[this.id] = this.make; }
+      if (speech && this.gate > .6) { const o = (l + r) * .5; this.outR += (o * o - this.outR) * slow * 1.6; const want = Math.min(4, Math.max(.3, .125 / Math.sqrt(this.outR + 1e-6))); this.make += (want - this.make) * slow * 1.2; this.best[this.id] = this.make; }
       this.gain += (this.make * this.volume * this.duck - this.gain) * gl; const g = this.gain; l *= g; r *= g;
       const pk = Math.max(Math.abs(l), Math.abs(r)), tg = pk > .82 ? .82 / pk : 1; this.lim += (tg - this.lim) * (tg < this.lim ? la : lr); // the limiter sees 1.5 ms ahead, so loud starts bend instead of clipping
       const dl = this.la[0].read(71), dr = this.la[1].read(71); this.la[0].push(l); this.la[1].push(r);
@@ -274,10 +284,16 @@ class VoiceEngine {
     }
     // howl guard: speech is loud only part of the time, a speaker feeding the mic is loud nearly all of it
     this.hot += ((this.level > .12 ? 1 : 0) - this.hot) * (1 - Math.exp(-n / (2.2 * sr)));
-    if (this.hot > .86 && !(this.hold > 0)) { this.feedback = true; this.hold = 1.4; this.hot = 0; }
+    if (this.guard && this.hot > .86 && !(this.hold > 0)) { this.feedback = true; this.hold = 1.4; this.hot = 0; }
     if (this.hold > 0) { this.hold -= n / sr; this.duck += (.04 - this.duck) * .2; } else this.duck += (1 - this.duck) * .02;
     this.bright = this.hpv / (this.level + 1e-4);
   }
   delay() { return 1.9 * this.P / this.sr; }
 }
-if (typeof module !== 'undefined') module.exports = { VoiceEngine, VOICES };
+// loudness of the spoken parts and of the room, from 20 ms frames
+function measure(x, sr) {
+  const n = Math.round(sr * .02), f = []; for (let i = 0; i + n <= x.length; i += n) { let s = 0; for (let k = 0; k < n; k++) s += x[i + k] * x[i + k]; f.push(Math.sqrt(s / n)); }
+  const o = [...f].sort((a, b) => a - b), top = o[Math.floor(o.length * .95)] || .01, on = f.filter(v => v > top * .1); let e = 0; for (const v of on) e += v * v;
+  return { rms: Math.max(.0005, Math.sqrt(e / Math.max(1, on.length))), floor: Math.max(.00005, Math.min((o.find(v => v > .00002) || .0001) * .8, top * .05)) };
+}
+if (typeof module !== 'undefined') module.exports = { VoiceEngine, VOICES, measure };
