@@ -22,7 +22,7 @@ function renderHome() {
     const A = analyze(SCAN), b0 = A.F.all.heat.best[0], bo = A.F.all.bo[0];
     last = `<div class="panel"><div class="panel-h"><span>Last scan</span><a href="#niche">Open</a></div>
       <p style="margin:0 0 10px;display:flex;gap:10px;align-items:center"><span class="tally"></span><b style="font-weight:500">${esc(SCAN.q)}</b><span class="note">${since((now - SCAN.at) / 36e5)}</span></p>
-      <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b>${A.F.all.list.length}</b><span>videos</span></div><div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time</span></div><div class="kpi"><b>${bo && bo.ratio != null ? fx(bo.ratio) : '–'}</b><span>top breakout vs subs</span></div></div>
+      <div class="kpis k3"><div class="kpi"><b>${A.F.all.list.length}</b><span>videos</span></div><div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time</span></div><div class="kpi"><b>${bo && bo.ratio != null ? fx(bo.ratio) : '–'}</b><span>top breakout</span></div></div>
       ${bo ? `<p class="note" style="margin:10px 0 0">Top breakout: “${esc(bo.title)}”</p>` : ''}</div>`;
   }
   const recent = SAVED.slice(0, 4);

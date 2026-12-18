@@ -26,8 +26,8 @@ The glass panels and the blue gradient field are deliberate exceptions to the an
 White text only sits on the accent gradient or the dark navy surfaces.
 
 ## Type
-- **DM Sans** 400–800 for everything. Numbers use `font-variant-numeric: tabular-nums`.
-- Page title 26–32px / 700 / -0.025em. Card titles 13.5px / 700. Body 13–14px. Breadcrumb 10px / 800 uppercase in `--acc-text`. Sidebar section labels 9.5px / 700 uppercase.
+- **DM Sans** 400–700 for everything (nothing heavier than 700). Numbers use `font-variant-numeric: tabular-nums`.
+- Page title 26–32px / 700 / -0.025em. Card titles 13.5px / 700. Body 13–14px. No breadcrumbs or eyebrow labels over page titles; only Home has a small date and live-status line (12.5px / 500, sentence case). Sidebar group label 11.5px / 600, sentence case. No uppercase tracked labels anywhere.
 - No serif, no monospace except code and the build prompt.
 
 ## Shape and depth
@@ -36,7 +36,7 @@ White text only sits on the accent gradient or the dark navy surfaces.
 - Primary button: accent gradient with a soft blue glow. Secondary: white glass.
 
 ## Layout
-- Desktop: 232px sidebar (Workspace: Home, Niche, Studio, Analyzer, Saved; Account: AI connections, Plans, Account) plus a column with the top bar (search pill "Scan a niche or paste a YouTube link", glass capsule with usage and the peach avatar) and the frosted panel.
+- Desktop: 232px sidebar (Home, Niche, Studio, Analyzer, Saved, then an Account group: AI connections, Plans, Account). HookLine uses its own words only: never "Workspace", "Portal" or other terms from the Becon Vanguard Group sites. Plan usage lives in the sidebar on desktop and in the top bar only on phones. Video results are one list with hairline dividers, actions on the right on desktop and a full-width button row on phones plus a column with the top bar (search pill "Scan a niche or paste a YouTube link", glass capsule with usage and the peach avatar) and the frosted panel.
 - Phones (860px and under): the sidebar becomes a drawer behind the menu button, the search pill drops to its own row, the panel scrolls with the page, grids go to 2 columns or 1.
 - Saved is a simple list: one row per pack (cover, name, format, niche, saved date, post time) with Open, Copy and Delete, newest first, plus search and a format filter. No board.
 

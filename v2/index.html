@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -83,9 +83,8 @@
 <!-- Signed in -->
 <div id="app" class="shell" hidden>
   <aside class="side" id="side" aria-label="Main">
-    <a class="brand" href="#home"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 3v10.5a5 5 0 1 1-10 0V12"/><circle cx="15" cy="3.5" r="1.5"/><path d="M5 12l-2 2.5"/></svg></span><span><b>HookLine</b><small>Creator studio</small></span></a>
+    <a class="brand" href="#home"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 3v10.5a5 5 0 1 1-10 0V12"/><circle cx="15" cy="3.5" r="1.5"/><path d="M5 12l-2 2.5"/></svg></span><span><b>HookLine</b><small>YouTube research and packs</small></span></a>
     <div class="side-nav">
-      <p class="sec">Workspace</p>
       <nav class="nav">
       <a href="#home" data-v="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
       <a href="#niche" data-v="niche"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Niche</a>
@@ -124,7 +123,7 @@
 
     <!-- NICHE -->
     <section id="v-niche" class="view" aria-labelledby="hNiche">
-      <div class="page-head"><p class="crumb">Research <span>Niche</span></p><h2 id="hNiche">Niche research</h2><p class="sub">What's working in any niche right now.</p></div>
+      <div class="page-head"><h2 id="hNiche">Niche research</h2><p class="sub">What's working in any niche right now.</p></div>
       <form id="nicheForm" class="searchbar" autocomplete="off" role="search">
         <input id="nicheQ" type="search" enterkeyhint="search" placeholder="Niche, for example stickman animation" aria-label="Niche">
         <select id="days" aria-label="Time window">
@@ -140,7 +139,7 @@
 
     <!-- STUDIO -->
     <section id="v-studio" class="view" aria-labelledby="hStudio">
-      <div class="page-head"><p class="crumb">Create <span>Studio</span></p><h2 id="hStudio">Content studio</h2><p class="sub">Live niche data in, a ready-to-post video pack out.</p></div>
+      <div class="page-head"><h2 id="hStudio">Content studio</h2><p class="sub">Live niche data in, a ready-to-post video pack out.</p></div>
       <div class="studio">
         <form id="studioForm" class="form studio-form" autocomplete="off">
           <label>Niche<input id="stNiche" placeholder="for example stickman animation"></label>
@@ -193,7 +192,7 @@
 
     <!-- ANALYZER -->
     <section id="v-analyzer" class="view" aria-labelledby="hAnalyzer">
-      <div class="page-head"><p class="crumb">Research <span>Analyzer</span></p><h2 id="hAnalyzer">Video analyzer</h2><p class="sub">Paste any YouTube video or Shorts link.</p></div>
+      <div class="page-head"><h2 id="hAnalyzer">Video analyzer</h2><p class="sub">Paste any YouTube video or Shorts link.</p></div>
       <form id="anForm" class="searchbar an" autocomplete="off">
         <input id="anUrl" type="url" inputmode="url" enterkeyhint="go" placeholder="https://youtube.com/shorts/…" aria-label="YouTube link">
         <button class="btn" type="button" id="anPaste">Paste</button>
@@ -205,13 +204,13 @@
 
     <!-- SAVED: library + planner -->
     <section id="v-saved" class="view" aria-labelledby="hSaved">
-      <div class="page-head row-between"><div><p class="crumb">Library <span>Saved</span></p><h2 id="hSaved">Saved packs</h2><p class="sub" id="savedSub">Every pack you save, newest first.</p></div><div class="row" id="savedTools"></div></div>
+      <div class="page-head row-between"><div><h2 id="hSaved">Saved packs</h2><p class="sub" id="savedSub">Every pack you save, newest first.</p></div><div class="row" id="savedTools"></div></div>
       <div id="savedOut"></div>
     </section>
 
     <!-- PLANS -->
     <section id="v-plans" class="view" aria-labelledby="hPlans">
-      <div class="page-head row-between"><div><p class="crumb">Account <span>Plans</span></p><h2 id="hPlans">Plans</h2><p class="sub" id="plansNote"></p></div>
+      <div class="page-head row-between"><div><h2 id="hPlans">Plans</h2><p class="sub" id="plansNote"></p></div>
         <div class="seg" role="radiogroup" aria-label="Billing period" data-bill-toggle><button type="button" role="radio" aria-checked="true" data-iv="month">Monthly</button><button type="button" role="radio" aria-checked="false" data-iv="year">Yearly, 2 months free</button></div></div>
       <div class="plans" id="appPlans"></div>
       <div class="faq">
@@ -224,7 +223,7 @@
 
     <!-- AI CONNECTIONS -->
     <section id="v-connections" class="view" aria-labelledby="hConn">
-      <div class="page-head"><p class="crumb">Account <span>AI connections</span></p><h2 id="hConn">AI connections</h2><p class="sub">Let Claude, ChatGPT and other AI tools use HookLine for you.</p></div>
+      <div class="page-head"><h2 id="hConn">AI connections</h2><p class="sub">Let Claude, ChatGPT and other AI tools use HookLine for you.</p></div>
       <div id="connOut"></div>
     </section>
 
@@ -235,7 +234,7 @@
 
     <!-- ACCOUNT -->
     <section id="v-account" class="view" aria-labelledby="hAcct">
-      <div class="page-head"><p class="crumb">Account <span>Settings</span></p><h2 id="hAcct">Account</h2></div>
+      <div class="page-head"><h2 id="hAcct">Account</h2></div>
       <div id="acctOut"></div>
     </section>
   </main>
@@ -255,6 +254,6 @@
 <script src="shared/plans.js?v=1"></script>
 <script src="shared/engine.js?v=1"></script>
 <script type="module" src="firebase.js?v=1"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

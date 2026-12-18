@@ -18,7 +18,8 @@ const ICONS = {
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', studio: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
   cal: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
-  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M15 7l3 3M18 4l2 2"/>', search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M15 7l3 3M18 4l2 2"/>', search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 // v2 keeps its own storage (prefix hl2_) so the v1 app on the same site is untouched.
@@ -313,7 +314,7 @@ function pfHTML(scan, shown, timesTab) {
     + `<optgroup label="3-hour block">${[...Array(8)].map((_, b) => opt('b' + b, blk(b, true), pf.time)).join('')}</optgroup>`;
   const lo = toLocalInput(scan.at - scan.days * 864e5), hi = toLocalInput(Date.now()), n = pfCount(pf);
   const lab = (on, txt, sel) => `<label class="${on ? 'on' : ''}">${txt}${sel}</label>`;
-  let h = `<details class="pf"${NS.pfOpen ? ' open' : ''} id="pfBox"><summary>${ic('search')}Filter and sort${n ? ` <span class="n">${n}</span>` : ''}</summary><div class="pfilter">
+  let h = `<details class="pf"${NS.pfOpen ? ' open' : ''} id="pfBox"><summary>${ic('filter')}Filter and sort${n ? ` <span class="n">${n}</span>` : ''}</summary><div class="pfilter">
     ${lab(pf.when !== 'any', 'Posted', `<select data-pf="when">${whenO}</select>`)}
     ${lab(pf.day !== 'any', 'Day', `<select data-pf="day">${dayO}</select>`)}
     ${lab(pf.time !== 'any', 'Time', `<select data-pf="time">${timeO}</select>`)}
@@ -346,10 +347,10 @@ async function runScan(q, { force = false } = {}) {
   catch (e) { $('#nicheOut').innerHTML = e.status === 402 ? `<div class="aihint"><span>${esc(e.message)}</span><a class="btn sm pri" href="#plans">See plans</a></div>` : `<div class="err">${esc(e.message)}</div>`; throw e; }
 }
 function vrow(v, i) {
-  return `<article class="vrow">${i != null ? `<span class="rk">${i + 1}</span>` : '<span class="rk"></span>'}<div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'Short' : 'Long'}</span><span class="d">${clock(v.dur)}</span></div>
-  <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? `, ${esc(num(v.subs))} subscribers` : ''}</div>
-  <div class="stats"><span><b>${esc(num(v.views))}</b>views</span><span><b>${esc(num(v.vph))}</b>per hour</span>${v.ratio != null ? `<span class="x"><b>${fx(v.ratio)}</b>subs</span>` : ''}<span title="${esc(posted(v.pub))}">${since((Date.now() - new Date(v.pub)) / 36e5)}</span></div>
-  <div class="vacts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">${ic('scan')}Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">${ic('studio')}Use in Studio</button></div></div></article>`;
+  return `<article class="vrow"><span class="rk">${i != null ? i + 1 : ''}</span><div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'Short' : 'Long'}</span><span class="d">${clock(v.dur)}</span></div>
+  <div class="vt"><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? `, ${esc(num(v.subs))} subscribers` : ''}</div>
+  <div class="stats"><span><b>${esc(num(v.views))}</b>views</span><span><b>${esc(num(v.vph))}</b>per hour</span>${v.ratio != null ? `<span class="x"><b>${fx(v.ratio)}</b>subs</span>` : ''}<span title="${esc(posted(v.pub))}">${since((Date.now() - new Date(v.pub)) / 36e5)}</span></div></div>
+  <div class="vacts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">${ic('scan')}Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">${ic('studio')}Use in Studio</button></div></article>`;
 }
 const HC = [[227, 231, 247], [157, 177, 244], [61, 99, 236], [26, 42, 138]];
 function heatColor(t) {
@@ -387,20 +388,18 @@ function renderNiche() {
   LS.set('ns', NS);
   const S2 = NS.sub === 'ai' ? SCAN : viewScan(SCAN, NS.sub === 'times');
   const A = analyze(S2), F = A.F[NS.f], all = A.F.all;
-  const ns = A.F.short.list.length, nl = A.F.long.list.length;
-  const top20 = [...all.list].sort((a, b) => b.vph - a.vph).slice(0, 20);
-  const shortShare = top20.length ? top20.filter(v => v.isShort).length / top20.length : 0;
+  const ns = A.F.short.list.length;
   const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
   const b0 = F.heat.best[0], age = (Date.now() - SCAN.at) / 36e5;
   let h = `<div class="scanline"><span class="what"><span class="tally"></span><b>${esc(SCAN.q)}</b></span><span class="meta">Last ${SCAN.days} days in ${esc(SCAN.region || cfg.region)}, scanned ${since(age)}</span>
     <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button></span></div>
   <div class="kpis">
-    <div class="kpi"><b>${all.list.length}</b><span>${S2 !== SCAN ? 'of ' + SCAN.videos.length + ' videos, ' : 'videos, '}${ns} Shorts and ${nl} long</span></div>
+    <div class="kpi"><b>${all.list.length}</b><span>${S2 !== SCAN ? 'of ' + SCAN.videos.length + ' videos' : 'videos'}, ${ns} Shorts</span></div>
     <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' for Shorts' : ' for longform'}</span></div>
-    <div class="kpi"><b>${fast ? esc(num(fast.vph)) : '–'}</b><span>views per hour, fastest video</span></div>
-    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3, true) : '–'}</b><span>best time to post; ${Math.round(shortShare * 100)}% of the top 20 are Shorts</span></div>
+    <div class="kpi"><b>${fast ? esc(num(fast.vph)) : '–'}</b><span>views/hour, top video</span></div>
+    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3, true) : '–'}</b><span>best time to post</span></div>
   </div>
-  <div class="subnav"><div class="seg" role="tablist" aria-label="View">${[['ai', 'Brief'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Times'], ['kw', 'Keywords']].map(([k, l]) => `<button role="tab" aria-selected="${NS.sub === k}" data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="subnav"><div class="seg views" role="tablist" aria-label="View">${[['ai', 'Brief'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Times'], ['kw', 'Keywords']].map(([k, l]) => `<button role="tab" aria-selected="${NS.sub === k}" data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${NS.f === k}" data-act="fmt" data-f="${k}">${l}</button>`).join('')}</div></div>`;
   if (NS.sub !== 'ai' && NS.sub !== 'kw') h += pfHTML(SCAN, all.list.length, NS.sub === 'times');
   const none = S2 !== SCAN && !all.list.length ? `<p class="lead">No videos in this scan were posted ${esc(pfDesc(NS.pf, NS.sub === 'times'))}. <button class="btn sm" data-act="pf-clear">Clear filters</button></p>` : '';
@@ -1041,7 +1040,7 @@ function renderHome() {
     const A = analyze(SCAN), b0 = A.F.all.heat.best[0], bo = A.F.all.bo[0];
     last = `<div class="panel"><div class="panel-h"><span>Last scan</span><a href="#niche">Open</a></div>
       <p style="margin:0 0 10px;display:flex;gap:10px;align-items:center"><span class="tally"></span><b style="font-weight:500">${esc(SCAN.q)}</b><span class="note">${since((now - SCAN.at) / 36e5)}</span></p>
-      <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b>${A.F.all.list.length}</b><span>videos</span></div><div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time</span></div><div class="kpi"><b>${bo && bo.ratio != null ? fx(bo.ratio) : '–'}</b><span>top breakout vs subs</span></div></div>
+      <div class="kpis k3"><div class="kpi"><b>${A.F.all.list.length}</b><span>videos</span></div><div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time</span></div><div class="kpi"><b>${bo && bo.ratio != null ? fx(bo.ratio) : '–'}</b><span>top breakout</span></div></div>
       ${bo ? `<p class="note" style="margin:10px 0 0">Top breakout: “${esc(bo.title)}”</p>` : ''}</div>`;
   }
   const recent = SAVED.slice(0, 4);
