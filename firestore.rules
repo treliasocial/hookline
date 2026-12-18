@@ -1,6 +1,9 @@
 rules_version = '2';
-// HookLine security rules. Paste into Firebase console → Firestore Database → Rules → Publish.
-// The first account to sign in becomes the owner (admin). Everyone after that starts as "pending".
+// HookLine security rules (v1 app + v2 platform). Publish with `firebase deploy --only firestore:rules`
+// or paste into Firebase console → Firestore Database → Rules.
+// - Plans, usage, billing, scans, OAuth and tokens are written only by the server (Cloud Functions
+//   use the Admin SDK, which skips these rules). No client can give itself a plan.
+// - v1 roles: admin, member (approved team), pending. v2 sign-ups get role "user" (Free plan).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -10,15 +13,16 @@ service cloud.firestore {
     function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
     function isAdmin() { return isOwner() || (hasProfile() && role() == 'admin'); }
     function isMember() { return isAdmin() || (hasProfile() && role() == 'member'); }
+    function isActive() { return isAdmin() || (hasProfile() && role() in ['member', 'user']); }
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'createdAt', 'lastLogin'])
-        && (request.resource.data.role == 'pending'
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'createdAt', 'lastLogin', 'tz'])
+        && (request.resource.data.role in ['pending', 'user']
             || (request.resource.data.role == 'admin' && !exists(ownerPath()) && getAfter(ownerPath()).data.uid == request.auth.uid));
       allow update: if isAdmin()
-        || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name']));
+        || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name', 'tz']));
       allow delete: if false;
     }
 
@@ -30,15 +34,21 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Shared API keys: approved members read, admins write.
+    // v1 shared API keys: approved team members read, admins write. v2 users never see them.
     match /settings/keys {
       allow read: if isMember();
       allow write: if isAdmin();
     }
 
-    // Each member's own saved data.
+    // Each person's own saved data (packs, planner, channel profiles).
     match /userdata/{uid}/{rest=**} {
-      allow read, write: if isMember() && request.auth.uid == uid;
+      allow read, write: if isActive() && request.auth.uid == uid;
     }
+
+    // Read-only for the signed-in owner; only the server writes these.
+    match /usage/{uid} { allow read: if signedIn() && (request.auth.uid == uid || isAdmin()); allow write: if false; }
+
+    // Server-only collections: scans, system, customers, oauth_*, api_tokens.
+    match /{document=**} { allow read, write: if false; }
   }
 }

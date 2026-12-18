@@ -1,0 +1,32 @@
+/* HookLine Cloud Functions entry. One HTTPS function, "api", serves the web app API, OAuth,
+   the Stripe webhook and the MCP connector. Setup steps: docs/LAUNCH.md. */
+'use strict';
+const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const admin = require('firebase-admin');
+const { createApp } = require('./src/api');
+const { FirestoreStore } = require('./src/store');
+
+admin.initializeApp();
+const YOUTUBE_API_KEY = defineSecret('YOUTUBE_API_KEY');
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+let app;
+function build() {
+  const sk = STRIPE_SECRET_KEY.value();
+  const stripe = /^(sk|rk)_(live|test)_/.test(sk || '') ? new (require('stripe'))(sk) : null;
+  const env = {
+    YOUTUBE_API_KEY: YOUTUBE_API_KEY.value(), GEMINI_API_KEY: GEMINI_API_KEY.value(), STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET.value(),
+    APP_URL: process.env.APP_URL || 'https://treliasocial.github.io/hookline/v2/',
+    PUBLIC_URL: process.env.PUBLIC_URL || '',
+    ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'https://treliasocial.github.io',
+    PRICE_CREATOR_MONTH: process.env.PRICE_CREATOR_MONTH, PRICE_CREATOR_YEAR: process.env.PRICE_CREATOR_YEAR,
+    PRICE_STUDIO_MONTH: process.env.PRICE_STUDIO_MONTH, PRICE_STUDIO_YEAR: process.env.PRICE_STUDIO_YEAR
+  };
+  return createApp({ env, stripe, store: new FirestoreStore(admin.firestore()), verifyIdToken: t => admin.auth().verifyIdToken(t), fetch: globalThis.fetch });
+}
+
+exports.api = onRequest({ region: 'us-central1', secrets: [YOUTUBE_API_KEY, GEMINI_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET], memory: '512MiB', timeoutSeconds: 300, concurrency: 40, invoker: 'public' },
+  (req, res) => { app = app || build(); return app(req, res); });

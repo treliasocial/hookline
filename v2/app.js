@@ -1,0 +1,1465 @@
+/* HookLine v2: research desk, content studio and planner for YouTube creators.
+   app.js is built from src/*.js by build.sh. Edit the parts, not app.js. */
+(() => {
+'use strict';
+
+/* ---------- basics ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const HLE = window.HLE, HLP = window.HLPlans;
+const { DAYS, DAYS_LONG, hr, blk, med, tcase, clock, pct, num, fx, ago, tok, STOP, GENERIC, PATS, patterns } = HLE;
+const ICONS = {
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>', alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', chev: '<path d="m9 18 6-6-6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', studio: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
+  cal: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M15 7l3 3M18 4l2 2"/>', search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'
+};
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+// v2 keeps its own storage (prefix hl2_) so the v1 app on the same site is untouched.
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('hl2_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('hl2_' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('hl2_' + k); } catch {} }
+};
+// API keys are only held in memory (direct mode). Region and language persist.
+const cfg = Object.assign({ key: '', gkey: '', akey: '', model: 'claude-sonnet-5-5', region: 'US', lang: 'en' }, LS.get('cfg', {}));
+const saveCfg = () => LS.set('cfg', { region: cfg.region, lang: cfg.lang, model: cfg.model });
+const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'your time zone'; } })();
+const YEAR = new Date().getFullYear();
+const camel = s => '#' + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const posted = iso => { const t = new Date(iso); return t.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const fmtWhen = t => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fmtDay = t => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+const fmtTime = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function nextSlot(d, b) {
+  const now = new Date(), t = new Date(now);
+  t.setHours(b * 3, 0, 0, 0); t.setDate(now.getDate() + (d - (now.getDay() + 6) % 7 + 7) % 7);
+  if (t <= now) t.setDate(t.getDate() + 7);
+  return t;
+}
+const since = h => h < 1 ? 'just now' : ago(h) + ' ago';
+const toLocalInput = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2200); }
+const CLIP = new Map();
+const clip = text => { const k = 'c' + CLIP.size; CLIP.set(k, text); return k; };
+async function copy(text, label = 'Copied') {
+  try { await navigator.clipboard.writeText(text); toast(label); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:-999px';
+    document.body.append(ta); ta.select(); try { document.execCommand('copy'); toast(label); } catch { toast('Copy failed'); } ta.remove();
+  }
+}
+const ping = () => $$('.side .tally, .top .tally').forEach(d => { d.classList.remove('ping'); void d.offsetWidth; d.classList.add('ping'); });
+function openSheet(html) { const d = $('#sheet'); $('#sheetBody').innerHTML = html; if (!d.open) d.showModal(); }
+const closeSheet = () => { const d = $('#sheet'); if (d.open) d.close(); };
+
+/* ---------- backend ----------
+   server: the HookLine API (plans, usage, shared cache, connectors).
+   direct: the owner and approved v1 team call YouTube and Gemini with the shared keys, no plans.
+   The app picks server mode whenever window.HL_API is set and answers. */
+const API = String(window.HL_API || '').replace(/\/$/, '');
+const S = { mode: null, me: null, user: null, prof: null, quotaLocal: null };
+const FB = { api: null };
+const isAdmin = () => !!(S.prof && S.prof.role === 'admin');
+
+async function api(path, body, method) {
+  const t = FB.api ? await FB.api.token() : null;
+  let r;
+  try {
+    r = await fetch(API + path, { method: method || (body !== undefined ? 'POST' : 'GET'), headers: { authorization: 'Bearer ' + t, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch { throw new Error('Couldn\'t reach HookLine. Check your connection and try again.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(j.message || 'HookLine error ' + r.status); e.code = j.error; e.status = r.status; e.data = j;
+    if (r.status === 402) showLimit(j);
+    throw e;
+  }
+  return j;
+}
+async function refreshMe() {
+  if (S.mode !== 'server') { renderUsage(); return; }
+  try { S.me = await api('/api/me'); } catch { /* keep the last numbers */ }
+  renderUsage();
+}
+const used = k => S.me ? (S.me.used[k] || 0) : 0;
+const limit = k => S.me ? S.me.limits[k] : null;
+const planInfo = () => HLP.planOf(S.mode === 'server' && S.me ? S.me.plan : 'free');
+const unlimited = () => S.mode === 'direct' || !!(S.me && S.me.unlimited);
+
+/* ---------- direct mode: YouTube with the owner's key ---------- */
+const ptDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+const quotaLocal = () => { const q = LS.get('quota', { d: '', u: 0 }); return q.d === ptDay() ? q : { d: ptDay(), u: 0 }; };
+function addQuota(n) { const q = quotaLocal(); q.u += n; LS.set('quota', q); renderUsage(); }
+async function yt(ep, params) {
+  if (!cfg.key) throw new Error('The YouTube key isn\'t set up yet. An admin can add it under Account.');
+  const u = new URL('https://www.googleapis.com/youtube/v3/' + ep);
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.searchParams.set(k, v);
+  u.searchParams.set('key', cfg.key);
+  let r, j = {};
+  try { r = await fetch(u); } catch { throw new Error('Network error. Check your connection.'); }
+  try { j = await r.json(); } catch {}
+  addQuota(HLE.COST[ep] || 1);
+  if (!r.ok) {
+    const reason = j.error?.errors?.[0]?.reason || '';
+    if (reason === 'quotaExceeded') throw new Error('Today\'s YouTube quota is used up. It resets at midnight Pacific time.');
+    if (/keyInvalid|API key not valid/i.test(reason + (j.error?.message || ''))) throw new Error('The YouTube key was rejected. Check it under Account.');
+    throw new Error(j.error?.message || 'YouTube error ' + r.status);
+  }
+  return j;
+}
+
+/* ---------- direct mode: Gemini (or Claude) with the owner's key ---------- */
+async function geminiModels(key) {
+  const c = LS.get('gmodels', null);
+  if (c && c.k === key.slice(-6) && Date.now() - c.at < 7 * 864e5) return c.list;
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || 'Gemini error ' + r.status);
+  const ver = n => +((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|vision|thinking|computer|robotics/.test(n))
+    .map(n => ({ n, lite: /lite/.test(n), score: ver(n) * 10 - (/preview|exp/.test(n) ? 40 : 0) }))
+    .sort((a, b) => b.score - a.score);
+  const out = [...list.filter(x => x.lite).slice(0, 2), ...list.filter(x => !x.lite).slice(0, 2)].map(x => x.n);
+  if (!out.length) out.push('gemini-flash-lite-latest', 'gemini-flash-latest');
+  LS.set('gmodels', { k: key.slice(-6), at: Date.now(), list: out });
+  return out;
+}
+async function geminiText(prompt, schema, images = [], temp = 1.1, key = cfg.gkey) {
+  let last;
+  for (const m of await geminiModels(key)) {
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 90000);
+    let r;
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: ac.signal,
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [...images.map(i => ({ inline_data: { mime_type: i.mime, data: i.data } })), { text: prompt }] }], generationConfig: { temperature: temp, responseMimeType: 'application/json', maxOutputTokens: 8192, ...(schema ? { responseSchema: schema } : {}) } })
+      });
+    } catch (e) { clearTimeout(timer); last = new Error(e.name === 'AbortError' ? 'Gemini took too long' : 'Network error reaching Gemini'); continue; }
+    clearTimeout(timer);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); if (text) return text; last = new Error('Gemini returned an empty answer'); }
+    else { last = new Error(j.error?.message || 'Gemini error ' + r.status); if (r.status === 400 || r.status === 401) break; }
+  }
+  throw last;
+}
+async function claudeText(prompt) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': cfg.akey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 4000, messages: [{ role: 'user', content: prompt }] }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || 'Claude error ' + r.status);
+  return (j.content || []).map(b => b.text || '').join('');
+}
+async function directJSON(prompt, schema, images = [], temp = 0.8) {
+  const text = cfg.gkey ? await geminiText(prompt, schema, images, temp) : await claudeText(prompt + '\n\nReturn ONLY JSON in this shape: ' + JSON.stringify(schema));
+  const v = HLE.parseLoose(text).find(x => x && typeof x === 'object' && !Array.isArray(x));
+  if (!v) throw new Error('The AI returned an answer HookLine couldn\'t read');
+  return v;
+}
+async function thumbB64(v) {
+  try {
+    const u = (v.thumbs || []).find(t => t.k === 'high' || t.k === 'standard')?.url || v.thumb;
+    const r = await fetch(u); if (!r.ok) return null;
+    const b = await r.blob();
+    const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(b); });
+    return { mime: b.type || 'image/jpeg', data };
+  } catch { return null; }
+}
+
+/* ---------- one interface for both modes ---------- */
+const aiReady = () => S.mode === 'server' || !!(cfg.gkey || cfg.akey);
+const aiName = () => S.mode === 'server' || cfg.gkey ? 'Gemini' : 'Claude';
+const slimV = v => ({ id: v.id, title: v.title, views: v.views, ratio: v.ratio, ageH: v.ageH, vph: v.vph, isShort: v.isShort, ch: v.ch });
+const slimCtx = c => ({ niche: c.niche, fmt: c.fmt, n: c.n, chan: c.chan, days: c.days, hour: c.hour, style: c.style, custom: c.custom, notes: c.notes,
+  kws: (c.kws || []).slice(0, 15), pats: (c.pats || []).slice(0, 5).map(p => ({ label: p.label, top: p.top })), bo: (c.bo || []).slice(0, 5).map(slimV), trend: (c.trend || []).slice(0, 8).map(slimV), seed: c.seed || null });
+async function getScan(q, days, force) {
+  if (S.mode === 'server') { const r = await api('/api/scan', { q, days, region: cfg.region, lang: cfg.lang, force: !!force }); refreshMe(); return r.scan; }
+  return HLE.fetchScan(yt, q, days, cfg.region, cfg.lang);
+}
+async function getVideo(id) {
+  if (S.mode === 'server') { const r = await api('/api/video', { id }); refreshMe(); return r.video; }
+  return HLE.fetchVideoFull(yt, id);
+}
+async function aiPacks(ctxs, past, angle) {
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'pack', ctxs: ctxs.map(slimCtx), past, angle }); refreshMe(); return r.packs; }
+  const prompt = HLE.packPrompt(ctxs, { past, angle });
+  const text = cfg.gkey ? await geminiText(prompt, HLE.PACK_SCHEMA) : await claudeText(prompt + '\n\nJSON schema: ' + JSON.stringify(HLE.PACK_SCHEMA));
+  return HLE.readPacks(text);
+}
+async function aiBrief(scan) {
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'brief', data: HLE.briefData(scan) }); refreshMe(); return r.brief; }
+  return directJSON(HLE.briefPrompt(HLE.briefData(scan)), HLE.BRIEF_SCHEMA, [], 0.7);
+}
+async function aiBreakdown(v) {
+  if (S.mode === 'server') {
+    const video = { id: v.id, title: v.title, isShort: v.isShort, dur: v.dur, views: v.views, likes: v.likes, comments: v.comments, eng: v.eng, vph: v.vph, subs: v.subs, ratio: v.ratio, ageH: v.ageH, desc: (v.desc || '').slice(0, 1500), tags: (v.tags || []).slice(0, 40), thumb: v.thumb, thumbs: v.thumbs };
+    const r = await api('/api/ai', { kind: 'breakdown', video }); refreshMe(); return r.breakdown;
+  }
+  const img = cfg.gkey ? await thumbB64(v) : null;
+  return directJSON(HLE.breakdownPrompt(HLE.breakdownData(v), !!img), HLE.BREAK_SCHEMA, img ? [img] : [], 0.6);
+}
+async function aiNiche(v) {
+  const video = { title: v.title, tags: (v.tags || []).slice(0, 20), desc: (v.desc || '').slice(0, 300) };
+  if (S.mode === 'server') return (await api('/api/ai', { kind: 'niche', video })).niche;
+  const r = await directJSON(HLE.nichePrompt(video), HLE.NICHE_SCHEMA, [], 0.2);
+  return String(r.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+// How many of a meter are left this month (Infinity when unlimited or in direct mode).
+const left = k => unlimited() ? Infinity : HLP.left(limit(k), used(k));
+
+/* ---------- plan limit reached ---------- */
+function showLimit(j) {
+  const lib = j.meter === 'saved', m = HLP.METERS[j.meter] || { label: 'actions' };
+  const next = j.plan === 'free' ? HLP.PLANS.creator : j.plan === 'creator' ? HLP.PLANS.studio : null;
+  openSheet(`<div class="sheet-hd"><h2>${lib ? 'Your library is full' : `You've used this month's ${esc(m.label.toLowerCase())}`}</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <p>${esc(j.message || '')}${lib ? '' : ' Your limits reset on the 1st.'}</p>
+    ${next ? `<p class="note">${lib ? `${esc(next.name)} keeps every pack you save, for $${next.price.month} a month.` : `${esc(next.name)} includes ${esc(next.limits[j.meter] ?? '')} ${esc(m.label.toLowerCase())} a month for $${next.price.month}.`}</p>
+    <div class="row"><button class="btn pri" data-act="checkout" data-plan="${next.id}" data-iv="month">Upgrade to ${esc(next.name)}</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>` : '<p class="note">You\'re on the largest plan. Limits reset on the 1st.</p>'}`);
+}
+
+/* ---------- usage chip and sidebar meters ---------- */
+function meterHTML(k, compact) {
+  const lim = limit(k), u = used(k), pctv = lim ? Math.min(100, u / lim * 100) : 0;
+  return `<div class="meter${lim && u >= lim * 0.9 ? ' full' : ''}"><div class="mh"><span>${esc(HLP.METERS[k].label)}</span><b>${lim == null ? esc(num(u)) + ' used' : esc(u) + ' / ' + esc(lim)}</b></div>${lim == null ? '' : `<div class="track"><i style="width:${pctv.toFixed(1)}%"></i></div>`}</div>`;
+}
+function renderUsage() {
+  const chip = $('#usageChip'), side = $('#sideUsage');
+  if (!chip) return;
+  if (S.mode === 'direct') {
+    const u = quotaLocal().u;
+    chip.innerHTML = `<span class="num">${esc(num(u))}</span><span>of 10k YouTube units today</span>`;
+    side.innerHTML = `<div class="plan-line"><span>Direct mode</span></div><p class="note">The owner's keys, no plan limits. Today: ${esc(num(u))} of 10,000 YouTube units.</p>`;
+    return;
+  }
+  if (!S.me) { chip.innerHTML = ''; side.innerHTML = ''; return; }
+  const p = planInfo(), lim = limit('scans'), u = used('scans');
+  chip.innerHTML = S.me.unlimited ? `<span>Admin</span><span class="num">no limits</span>`
+    : `<span>${esc(p.name)}</span><span class="mini"><i style="width:${lim ? Math.min(100, u / lim * 100) : 0}%"></i></span><span class="num">${esc(u)}/${esc(lim)}</span><span class="sr">scans</span>`;
+  chip.setAttribute('aria-label', `${p.name} plan: ${u} of ${lim == null ? 'unlimited' : lim} niche scans used this month`);
+  side.innerHTML = S.me.unlimited ? `<div class="plan-line"><span>Admin access</span></div><p class="note" style="margin:0">No limits. This month: ${used('scans')} scans, ${used('packs')} packs.</p>` : `<div class="plan-line"><span>${esc(p.name)} plan</span>${p.id !== 'studio' && !S.me.unlimited ? '<a href="#plans">Upgrade</a>' : ''}</div><div class="meters">${['scans', 'packs'].map(k => meterHTML(k, true)).join('')}</div>`;
+}
+
+/* ---------- niche ---------- */
+let SCAN = null;
+const AN = new WeakMap();
+const analyze = scan => { if (!AN.has(scan)) AN.set(scan, HLE.analyze(scan)); return AN.get(scan); };
+const NS = Object.assign({ sub: 'trend', f: 'all' }, LS.get('ns', {}));
+const PF0 = { when: 'any', from: '', to: '', day: 'any', time: 'any', sort: 'rank' };
+NS.pf = Object.assign({}, PF0, NS.pf || {});
+const PF_WHEN = [['any', 'Any time'], ['24', 'Last 24 hours'], ['72', 'Last 3 days'], ['168', 'Last 7 days'], ['336', 'Last 14 days'], ['720', 'Last 30 days'], ['custom', 'Custom range']];
+const PF_PARTS = [['p0', 'Late night, 12–6 AM', 0, 6, 'late at night (12–6 AM)'], ['p1', 'Morning, 6 AM–12 PM', 6, 12, 'in the morning (6 AM–12 PM)'],
+  ['p2', 'Afternoon, 12–6 PM', 12, 18, 'in the afternoon (12–6 PM)'], ['p3', 'Evening, 6 PM–12 AM', 18, 24, 'in the evening (6 PM–12 AM)']];
+const PF_SORT = [['rank', 'Ranked'], ['new', 'Newest first'], ['old', 'Oldest first']];
+const pfDated = pf => pf.when !== 'any' && (pf.when !== 'custom' || !!(pf.from || pf.to));
+const pfTimed = pf => pf.day !== 'any' || pf.time !== 'any';
+const pfActive = pf => pfDated(pf) || pfTimed(pf);
+const pfCount = pf => [pf.when !== 'any', pf.day !== 'any', pf.time !== 'any', pf.sort !== 'rank'].filter(Boolean).length;
+function pfMatch(v, pf, dateOnly) {
+  const t = new Date(v.pub), ms = +t;
+  if (pf.when === 'custom') {
+    if (pf.from && ms < +new Date(pf.from)) return false;
+    if (pf.to && ms >= +new Date(pf.to) + 6e4) return false;
+  } else if (pf.when !== 'any' && Date.now() - ms > +pf.when * 36e5) return false;
+  if (dateOnly) return true;
+  const wd = (t.getDay() + 6) % 7, h = t.getHours();
+  if (pf.day === 'wk' && wd > 4) return false;
+  if (pf.day === 'we' && wd < 5) return false;
+  if (/^\d$/.test(pf.day) && wd !== +pf.day) return false;
+  if (pf.time[0] === 'b' && Math.floor(h / 3) !== +pf.time.slice(1)) return false;
+  const part = PF_PARTS.find(x => x[0] === pf.time);
+  if (part && (h < part[2] || h >= part[3])) return false;
+  return true;
+}
+let PFS = null; const PFC = new Map();
+function viewScan(scan, dateOnly) {
+  const pf = NS.pf;
+  if (!(dateOnly ? pfDated(pf) : pfActive(pf))) return scan;
+  if (PFS !== scan) { PFC.clear(); PFS = scan; }
+  const k = JSON.stringify([pf.when, pf.from, pf.to, dateOnly ? '' : pf.day, dateOnly ? '' : pf.time, Math.floor(Date.now() / 6e4)]);
+  if (!PFC.has(k)) PFC.set(k, { ...scan, videos: scan.videos.filter(v => pfMatch(v, pf, dateOnly)), filtered: true, dated: pfDated(pf) });
+  return PFC.get(k);
+}
+const sortV = list => NS.pf.sort === 'rank' ? list : [...list].sort((a, b) => (NS.pf.sort === 'new' ? 1 : -1) * (new Date(b.pub) - new Date(a.pub)));
+function pfDesc(pf, dateOnly) {
+  const out = [];
+  if (pf.when === 'custom') {
+    if (pf.from && pf.to) out.push('between ' + posted(pf.from) + ' and ' + posted(pf.to));
+    else if (pf.from) out.push('after ' + posted(pf.from)); else if (pf.to) out.push('before ' + posted(pf.to));
+  } else if (pf.when !== 'any') out.push('in the ' + PF_WHEN.find(x => x[0] === pf.when)[1].toLowerCase());
+  if (!dateOnly) {
+    if (pf.day === 'wk') out.push('on weekdays'); else if (pf.day === 'we') out.push('on weekends');
+    else if (pf.day !== 'any') out.push('on ' + DAYS_LONG[+pf.day] + 's');
+    if (pf.time[0] === 'b') out.push('between ' + hr(+pf.time.slice(1) * 3, true) + ' and ' + hr(+pf.time.slice(1) * 3 + 3, true));
+    else if (pf.time !== 'any') out.push(PF_PARTS.find(x => x[0] === pf.time)[4]);
+  }
+  return out.join(', ');
+}
+function pfHTML(scan, shown, timesTab) {
+  const pf = NS.pf, opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const maxH = scan.days * 24;
+  const whenO = PF_WHEN.filter(([v]) => v === 'any' || v === 'custom' || v === pf.when || +v < maxH).map(([v, l]) => opt(v, l, pf.when)).join('');
+  const dayO = [['any', 'Any day'], ['wk', 'Weekdays'], ['we', 'Weekends'], ...DAYS_LONG.map((d, i) => [String(i), d])].map(([v, l]) => opt(v, l, pf.day)).join('');
+  const timeO = opt('any', 'Any time of day', pf.time) + `<optgroup label="Part of day">${PF_PARTS.map(p => opt(p[0], p[1], pf.time)).join('')}</optgroup>`
+    + `<optgroup label="3-hour block">${[...Array(8)].map((_, b) => opt('b' + b, blk(b, true), pf.time)).join('')}</optgroup>`;
+  const lo = toLocalInput(scan.at - scan.days * 864e5), hi = toLocalInput(Date.now()), n = pfCount(pf);
+  const lab = (on, txt, sel) => `<label class="${on ? 'on' : ''}">${txt}${sel}</label>`;
+  let h = `<details class="pf"${NS.pfOpen ? ' open' : ''} id="pfBox"><summary>${ic('search')}Filter and sort${n ? ` <span class="n">${n}</span>` : ''}</summary><div class="pfilter">
+    ${lab(pf.when !== 'any', 'Posted', `<select data-pf="when">${whenO}</select>`)}
+    ${lab(pf.day !== 'any', 'Day', `<select data-pf="day">${dayO}</select>`)}
+    ${lab(pf.time !== 'any', 'Time', `<select data-pf="time">${timeO}</select>`)}
+    ${lab(pf.sort !== 'rank', 'Sort', `<select data-pf="sort">${PF_SORT.map(([v, l]) => opt(v, l, pf.sort)).join('')}</select>`)}
+    ${pf.when === 'custom' ? `<div class="pf-range"><label>From<input type="datetime-local" data-pf="from" value="${esc(pf.from)}" min="${lo}" max="${hi}"></label><label>To<input type="datetime-local" data-pf="to" value="${esc(pf.to)}" min="${lo}" max="${hi}"></label></div>` : ''}
+  </div></details>`;
+  if (pfActive(pf)) {
+    const d = pfDesc(pf, timesTab);
+    h += `<div class="pfstat"><span>Showing <b class="num">${shown}</b> of ${scan.videos.length} videos${d ? ' posted ' + esc(d) : ''}${timesTab && pfTimed(pf) ? '. The heat map always shows every day and time, so only the Posted filter applies here' : ''}. Times are in ${esc(TZ)}.</span><button class="btn sm" data-act="pf-clear">Clear filters</button></div>`;
+  }
+  return h;
+}
+const recentQ = () => LS.get('recentQ', []);
+function addRecent(q) { LS.set('recentQ', [q, ...recentQ().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8)); renderRecent(); }
+function renderRecent() { $('#recent').innerHTML = recentQ().map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join(''); }
+function putCached(k, scan) {
+  const idx = LS.get('scanidx', []).filter(x => x !== k); idx.unshift(k);
+  while (idx.length > 6) LS.del('scan:' + idx.pop());
+  LS.set('scanidx', idx);
+  if (!LS.set('scan:' + k, scan)) { while (idx.length > 1) LS.del('scan:' + idx.pop()); LS.set('scanidx', idx); LS.set('scan:' + k, scan); }
+}
+async function runScan(q, { force = false } = {}) {
+  q = (q || '').trim(); if (!q) return null;
+  $('#nicheQ').value = q;
+  const days = +$('#days').value || 30, k = HLE.scanKey(q, days, cfg.region, cfg.lang);
+  const c = !force && LS.get('scan:' + k, null);
+  if (c && Date.now() - c.at < 6 * 36e5) { SCAN = c; addRecent(q); renderNiche(); return SCAN; }
+  $('#nicheOut').innerHTML = `<p class="status"><span class="spin"></span>Scanning “${esc(q)}”: reading up to 150 recent videos…</p>`;
+  try { SCAN = await getScan(q, days, force); putCached(k, SCAN); addRecent(q); renderNiche(); ping(); return SCAN; }
+  catch (e) { $('#nicheOut').innerHTML = e.status === 402 ? `<div class="aihint"><span>${esc(e.message)}</span><a class="btn sm pri" href="#plans">See plans</a></div>` : `<div class="err">${esc(e.message)}</div>`; throw e; }
+}
+function vrow(v, i) {
+  return `<article class="vrow">${i != null ? `<span class="rk">${i + 1}</span>` : '<span class="rk"></span>'}<div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="fm ${v.isShort ? 's' : 'l'}">${v.isShort ? 'Short' : 'Long'}</span><span class="d">${clock(v.dur)}</span></div>
+  <div><h4>${esc(v.title)}</h4><div class="by">${esc(v.ch)}${v.subs != null ? `, ${esc(num(v.subs))} subscribers` : ''}</div>
+  <div class="stats"><span><b>${esc(num(v.views))}</b>views</span><span><b>${esc(num(v.vph))}</b>per hour</span>${v.ratio != null ? `<span class="x"><b>${fx(v.ratio)}</b>subs</span>` : ''}<span title="${esc(posted(v.pub))}">${since((Date.now() - new Date(v.pub)) / 36e5)}</span></div>
+  <div class="vacts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">${ic('scan')}Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">${ic('studio')}Use in Studio</button></div></div></article>`;
+}
+const HC = [[35, 35, 37], [74, 45, 38], [160, 70, 44], [255, 106, 61]];
+function heatColor(t) {
+  t = Math.max(0, Math.min(1, t)) * (HC.length - 1); const i = Math.min(HC.length - 2, Math.floor(t)), f = t - i;
+  return `rgb(${HC[i].map((x, k) => Math.round(x + (HC[i + 1][k] - x) * f))})`;
+}
+function slotsHTML(best) {
+  if (!best.length) return '<p class="note">Not enough videos to rank posting times.</p>';
+  return '<div class="slots">' + best.map((c, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${DAYS_LONG[c.d]}, ${blk(c.b, true)}</b><span>${c.n} video${c.n > 1 ? 's' : ''} grew ${c.avg.toFixed(1)}× the median speed. Next: ${esc(fmtWhen(nextSlot(c.d, c.b)))}</span></div></div>`).join('') + '</div>';
+}
+function heatHTML(H) {
+  const bestSet = new Set(H.best.map(c => c.d + '-' + c.b));
+  let h = '<div class="heat"><span></span>' + [...Array(8)].map((_, b) => `<span class="h">${hr(b * 3)}</span>`).join('');
+  H.g.forEach((row, d) => {
+    h += `<span class="dl">${DAYS[d]}</span>`;
+    row.forEach((c, b) => {
+      h += c.n ? `<button class="cell${bestSet.has(d + '-' + b) ? ' best' : ''}" data-act="cell" data-d="${d}" data-b="${b}" data-n="${c.n}" data-a="${c.avg.toFixed(1)}" style="background:${heatColor(c.conf / H.max)}" aria-label="${DAYS_LONG[d]} ${blk(b, true)}: ${c.n} videos, ${c.avg.toFixed(1)} times median speed"></button>` : '<span class="cell"></span>';
+    });
+  });
+  return h + '</div>';
+}
+function barsHTML(arr, labels) {
+  const rows = labels.map((l, i) => { const a = arr[i]; return a ? { l, avg: a.s / a.n, conf: (a.s / a.n) * a.n / (a.n + 1), n: a.n } : { l, avg: 0, conf: 0, n: 0 }; });
+  const m = Math.max(0.01, ...rows.map(r => r.conf));
+  return '<div class="bars">' + rows.map(r => `<div class="br"><span>${r.l}</span><i style="width:${Math.max(2, r.conf / m * 100).toFixed(0)}%;opacity:${r.n ? 1 : .25}"></i><span>${r.n ? r.avg.toFixed(1) + '×' : '–'}</span></div>`).join('') + '</div>';
+}
+function emptyNiche() {
+  const ex = ['stickman animation', 'minecraft animation', 'satisfying asmr', 'roblox funny moments', 'ai short film'];
+  return `<div class="empty"><h3>Scan a niche to see what's working</h3><p>You'll get the fastest-growing videos, the breakouts that beat their channel's size, the hours they were posted and the keywords that win.</p>
+  <div class="chips">${ex.map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+}
+function renderNiche() {
+  const o = $('#nicheOut');
+  if (!SCAN) { o.innerHTML = emptyNiche(); return; }
+  LS.set('ns', NS);
+  const S2 = NS.sub === 'ai' ? SCAN : viewScan(SCAN, NS.sub === 'times');
+  const A = analyze(S2), F = A.F[NS.f], all = A.F.all;
+  const ns = A.F.short.list.length, nl = A.F.long.list.length;
+  const top20 = [...all.list].sort((a, b) => b.vph - a.vph).slice(0, 20);
+  const shortShare = top20.length ? top20.filter(v => v.isShort).length / top20.length : 0;
+  const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
+  const b0 = F.heat.best[0], age = (Date.now() - SCAN.at) / 36e5;
+  let h = `<div class="scanline"><span class="what"><span class="tally"></span><b>${esc(SCAN.q)}</b></span><span class="meta">Last ${SCAN.days} days in ${esc(SCAN.region || cfg.region)}, scanned ${since(age)}</span>
+    <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button></span></div>
+  <div class="kpis">
+    <div class="kpi"><b>${all.list.length}</b><span>${S2 !== SCAN ? 'of ' + SCAN.videos.length + ' videos, ' : 'videos, '}${ns} Shorts and ${nl} long</span></div>
+    <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' for Shorts' : ' for longform'}</span></div>
+    <div class="kpi"><b>${fast ? esc(num(fast.vph)) : '–'}</b><span>views per hour, fastest video</span></div>
+    <div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3, true) : '–'}</b><span>best time to post; ${Math.round(shortShare * 100)}% of the top 20 are Shorts</span></div>
+  </div>
+  <div class="subnav"><div class="seg" role="tablist" aria-label="View">${[['ai', 'Brief'], ['trend', 'Trending'], ['bo', 'Breakouts'], ['times', 'Times'], ['kw', 'Keywords']].map(([k, l]) => `<button role="tab" aria-selected="${NS.sub === k}" data-act="sub" data-k="${k}" class="${NS.sub === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${NS.f === k}" data-act="fmt" data-f="${k}">${l}</button>`).join('')}</div></div>`;
+  if (NS.sub !== 'ai' && NS.sub !== 'kw') h += pfHTML(SCAN, all.list.length, NS.sub === 'times');
+  const none = S2 !== SCAN && !all.list.length ? `<p class="lead">No videos in this scan were posted ${esc(pfDesc(NS.pf, NS.sub === 'times'))}. <button class="btn sm" data-act="pf-clear">Clear filters</button></p>` : '';
+  const ranked = NS.pf.sort === 'rank';
+  if (NS.sub === 'ai') h += '<div id="briefOut" style="margin-top:16px"></div>';
+  else if (none) h += none;
+  else if (NS.sub === 'trend') {
+    h += `<p class="lead">${S2.dated ? 'Fastest-growing videos (views per hour) posted in your date range' : S2.filtered ? 'Fastest-growing videos that match your filters' : 'Fastest-growing videos (views per hour) from the last 7 days'}${ranked ? '' : ', ' + (NS.pf.sort === 'new' ? 'newest' : 'oldest') + ' first'}.</p><div class="vlist">${sortV(F.trend).map((v, i) => vrow(v, ranked ? i : null)).join('') || '<p class="note">No videos in this format.</p>'}</div>`;
+  } else if (NS.sub === 'bo') {
+    const sec = (f, label) => `<h3 class="sub" style="font-size:15px;color:var(--ink);margin-top:20px">${label}</h3><div class="vlist">${sortV(A.F[f].bo.slice(0, NS.f === 'all' ? 8 : 15)).map((v, i) => vrow(v, ranked ? i : null)).join('') || '<p class="note">None found in this scan.</p>'}</div>`;
+    h += `<p class="lead">Videos that beat their channel's size. “× subs” is views divided by the channel's subscribers.</p>`;
+    h += NS.f === 'all' ? sec('short', 'Breakout Shorts') + sec('long', 'Breakout longform') : sec(NS.f, NS.f === 'short' ? 'Breakout Shorts' : 'Breakout longform');
+  } else if (NS.sub === 'times') {
+    h += `<div class="heatwrap"><div class="panel"><div class="panel-h"><span>When the best ${NS.f === 'short' ? 'Shorts' : NS.f === 'long' ? 'longform videos' : 'videos'} were posted</span><span class="num dim">${F.heat.n} videos</span></div>
+      ${heatHTML(F.heat)}<div class="legend"><span>slower</span><span class="bar"></span><span>faster than the niche median</span></div><div class="cellinfo" id="cellinfo">Tap a square for details. Dots mark the top 3. Times are in ${esc(TZ)}.</div></div>
+      <div class="stack"><div class="panel"><div class="panel-h"><span>Best slots to post</span></div>${slotsHTML(F.heat.best)}</div>
+      <div class="panel"><div class="panel-h"><span>By day</span></div>${barsHTML(F.heat.days, DAYS)}</div>
+      <div class="panel"><div class="panel-h"><span>By time of day</span></div>${barsHTML(F.heat.blocks, [...Array(8)].map((_, b) => hr(b * 3)))}</div></div></div>`;
+  } else {
+    h += `<div class="two" style="margin-top:16px"><div class="panel"><div class="panel-h"><span>Hot topics in this niche</span></div><p class="note" style="margin-top:-6px">Words and tags that show up in fast-growing videos. Tap one to narrow your search.</p>
+      <div class="kw">${A.kw.map((k, i) => `<button class="chip${i < 5 ? ' hot' : ''}" data-act="kw" data-k="${esc(k.t)}">${esc(k.t)}<small>${k.n}</small></button>`).join('') || '<p class="note">Not enough repeat keywords.</p>'}</div></div>
+      <div class="panel"><div class="panel-h"><span>Title patterns that win${NS.f === 'all' ? '' : NS.f === 'short' ? ' in Shorts' : ' in longform'}</span></div><p class="note" style="margin-top:-6px">Share of the top quarter of videos using each pattern.</p>
+      ${F.pats.map(p => `<div class="pat"><div>${esc(p.label)}<small>${p.lift >= 1.15 ? fx(p.lift) + ' more common than average' : 'Common across the niche'}</small></div><span>${Math.round(p.top * 100)}%</span></div>`).join('') || '<p class="note">No clear pattern.</p>'}</div></div>`;
+  }
+  o.innerHTML = h;
+  if (NS.sub === 'ai') fillBrief();
+}
+
+/* AI brief */
+const IDEAS = new Map();
+const ideaRef = o => { const k = 'i' + IDEAS.size; IDEAS.set(k, o); return k; };
+const aS = x => typeof x === 'string' ? x : '', aA = x => Array.isArray(x) ? x : [];
+function lsKeep(group, k, v, max = 20) {
+  const idx = LS.get('idx:' + group, []).filter(x => x !== k); idx.unshift(k);
+  while (idx.length > max) LS.del(idx.pop());
+  LS.set('idx:' + group, idx); LS.set(k, v);
+}
+const noAiHint = what => `<div class="aihint"><span>${S.mode === 'direct' ? `Add the Gemini key under Account to get ${what}.` : `AI isn't available right now.`}</span>${S.mode === 'direct' && isAdmin() ? '<a class="btn sm pri" href="#account">Open Account</a>' : ''}</div>`;
+function briefHTML(b, scan) {
+  return `<div class="pack">
+  <section class="blk idea"><header><h3>AI brief by ${esc(aiName())}</h3><button class="btn sm" data-act="brief-retry">${ic('refresh')}Refresh</button></header><h2>${esc(aS(b.headline))}</h2><p class="log">${esc(aS(b.summary))}</p></section>
+  ${aA(b.trendsNow).length ? `<section class="blk"><header><h3>Trending right now</h3></header>${aA(b.trendsNow).map(t => `<div class="theme"><b><span class="badge trend">Trend</span>${esc(aS(t.trend))}</b><small>${esc(aS(t.evidence))}</small></div>`).join('')}</section>` : ''}
+  <section class="blk"><header><h3>What's driving views</h3></header>${aA(b.themes).map(t => `<div class="theme"><b>${esc(aS(t.name))}</b><p>${esc(aS(t.why))}</p>${aA(t.examples).length ? `<small>${aA(t.examples).map(x => '“' + esc(aS(x)) + '”').join(', ')}</small>` : ''}</div>`).join('')}</section>
+  <div class="two"><section class="blk"><header><h3>What wins in Shorts</h3></header><p style="margin:0">${esc(aS(b.shorts))}</p></section><section class="blk"><header><h3>What wins in longform</h3></header><p style="margin:0">${esc(aS(b.longform))}</p></section></div>
+  <section class="blk"><header><h3>Title formulas that win here</h3></header><div class="titles">${aA(b.titleFormulas).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
+  <section class="blk"><header><h3>Openings nobody owns yet</h3></header><ul class="beats">${aA(b.gaps).map(g => `<li>${esc(aS(g))}</li>`).join('')}</ul></section>
+  <section class="blk"><header><h3>Ideas to make</h3></header><div class="titles">${aA(b.ideas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${/evergreen/i.test(aS(i.trendTag)) ? 'Evergreen' : 'Trend'}, ${aS(i.format) === 'long' ? 'longform' : 'Short'}. ${esc(aS(i.hook))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ niche: scan.q, fmt: aS(i.format) === 'long' ? 'long' : 'short', title: aS(i.title), hook: aS(i.hook) })}">Build</button></div>`).join('')}</div></section></div>`;
+}
+async function fillBrief(force) {
+  const o = $('#briefOut'), scan = SCAN; if (!o || !scan) return;
+  if (!aiReady()) { o.innerHTML = noAiHint('an AI brief on this niche'); return; }
+  const k = 'brief:' + scan.q.toLowerCase() + '|' + scan.at, c = !force && LS.get(k, null);
+  if (c) { o.innerHTML = briefHTML(c, scan); return; }
+  if (!force && !unlimited()) {
+    o.innerHTML = `<section class="blk"><header><h3>AI brief</h3></header><p style="margin:0 0 10px">${esc(aiName())} reads this scan and tells you the biggest finding, what's trending now, the themes driving views, title formulas, gaps nobody owns and four ideas.</p><div class="row"><button class="btn pri sm" data-act="brief-retry">Write the brief</button><span class="note">Uses 1 of your ${left('insights')} AI insights left this month.</span></div></section>`;
+    return;
+  }
+  o.innerHTML = `<section class="blk"><p class="status" style="margin:0"><span class="spin"></span>${esc(aiName())} is reading this niche…</p></section>`;
+  try { const b = await aiBrief(scan); lsKeep('brief', k, b, 10); if (SCAN === scan && $('#briefOut')) $('#briefOut').innerHTML = briefHTML(b, scan); }
+  catch (e) { if ($('#briefOut')) $('#briefOut').innerHTML = `<div class="err">${esc(e.message)}</div><button class="btn sm" data-act="brief-retry">Try again</button>`; }
+}
+
+/* ---------- studio ---------- */
+const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '', profiles: [], prof: '', hour: 18 }, LS.get('st', {}));
+if (!ST.profiles.length) ST.profiles = [{ id: 'p1', chan: ST.chan || '', days: ST.days || [], hour: ST.hour ?? 18 }];
+if (!ST.profiles.some(p => p.id === ST.prof)) ST.prof = ST.profiles[0].id;
+ST.seed = LS.get('seed', null); ST.packs = LS.get('packs', []); ST.view = 0; ST.savedView = false;
+const prof = () => ST.profiles.find(p => p.id === ST.prof) || ST.profiles[0];
+const maxProfiles = () => unlimited() ? 5 : planInfo().profiles;
+function saveST(sync = true) {
+  const p = prof(); p.chan = $('#stChan').value.trim(); p.hour = +$('#stHour').value;
+  ST.niche = $('#stNiche').value; ST.custom = $('#stCustom').value;
+  LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: ST.niche, custom: ST.custom, profiles: ST.profiles, prof: ST.prof });
+  renderChanSum();
+  if (sync && FB.api && FB.api.saveMeta && S.user) { clearTimeout(saveST.t); saveST.t = setTimeout(() => FB.api.saveMeta({ profiles: ST.profiles, prof: ST.prof }).catch(() => {}), 800); }
+}
+function renderChanSum() {
+  const p = prof(), d = p.days.length ? [...p.days].sort().map(i => DAYS[i]).join(', ') + ' at ' + hr(p.hour, true) : 'No schedule yet';
+  $('#stChanSum').textContent = (p.chan ? p.chan + '. ' : '') + d;
+  $$('#stDays button').forEach(b => b.classList.toggle('on', p.days.includes(+b.dataset.d)));
+  const wrap = $('#stProfWrap'), max = maxProfiles();
+  wrap.hidden = max < 2;
+  if (max >= 2) $('#stProfile').innerHTML = ST.profiles.map((x, i) => `<option value="${x.id}"${x.id === ST.prof ? ' selected' : ''}>${esc(x.chan || 'Profile ' + (i + 1))}</option>`).join('') + (ST.profiles.length < max ? '<option value="new">Add a channel profile</option>' : '');
+}
+const hashesOf = v => [...new Set(((v.title || '') + ' ' + (v.desc || '')).match(/#[\p{L}\p{N}_]+/gu) || [])];
+function setSeed(v) {
+  ST.seed = v ? { id: v.id, title: v.title, ch: v.ch, thumb: v.thumb, tags: (v.tags || []).slice(0, 80), hashtags: hashesOf(v).slice(0, 15), views: v.views, ratio: v.ratio, isShort: v.isShort, desc: (v.desc || '').slice(0, 1500) } : null;
+  LS.set('seed', ST.seed); renderSeed();
+}
+function renderSeed() {
+  const s = ST.seed;
+  $('#stSeed').innerHTML = s ? `<div class="seed"><img src="${esc(s.thumb)}" alt=""><div><span>Building on this video: same theme, tags and hashtags</span><b>${esc(s.title)}</b><span>${esc(s.ch)}, ${esc(num(s.views))} views</span></div><button type="button" class="ib" data-act="clear-seed" aria-label="Remove the inspiration video">${ic('x')}</button></div>`
+    : '<p class="note">Tip: tap “Use in Studio” on any breakout video to build on it.</p>';
+}
+function deriveNiche(v) {
+  const chName = (v.ch || '').toLowerCase(), tt = new Set(tok(v.title));
+  const hashes = ((v.title + ' ' + (v.desc || '')).match(/#[\p{L}\p{N}_]+/gu) || []).map(h => h.slice(1).toLowerCase());
+  const cands = [...(v.tags || []).map(t => t.toLowerCase().trim()), ...hashes]
+    .filter(t => t && t.length <= 30 && t.split(' ').length <= 3 && !/^shorts?$|^viral$|^fyp$|^trending$/.test(t) && !(chName && (chName.includes(t) || t.includes(chName))));
+  let best = null, bs = -1;
+  cands.forEach((t, i) => { const w = t.split(' '); const s = w.filter(x => tt.has(x)).length * 2 + (w.length === 2 ? 1 : 0) + Math.max(0, (10 - i) / 10); if (s > bs) { bs = s; best = t; } });
+  if (best) return best;
+  return tok(v.title).filter(w => !STOP.has(w) && !/^\d+$/.test(w)).slice(0, 2).join(' ') || 'animation';
+}
+async function nicheFor(v) {
+  const k = 'niche:' + v.id, c = LS.get(k, null); if (c) return c;
+  let n = deriveNiche(v);
+  if (aiReady()) { try { const x = await aiNiche(v); if (x) n = x; } catch {} }
+  lsKeep('niche', k, n, 40); return n;
+}
+const subjectOf = HLE.subjectOf;
+function seedTerms(seed, niche) {
+  const nw = new Set(tok(niche)), t = tok(seed.title.replace(/#[\p{L}\p{N}_]+/gu, ' ')).filter(w => !STOP.has(w)), out = [];
+  t.forEach((x, i) => { const y = t[i + 1]; if (y && !nw.has(x) && !nw.has(y)) out.push(x + ' ' + y); });
+  t.forEach(x => { if (!nw.has(x) && x.length > 3 && !/^\d+$/.test(x)) out.push(x); });
+  return out;
+}
+function context(scan, fmt, niche) {
+  const A = scan ? analyze(scan) : null, FA = A ? A.F[fmt] : null, p = prof();
+  const seed = ST.seed, subject = subjectOf(niche), sw = new Set(tok(subject));
+  const kws = A ? A.kw.map(k => k.t) : [];
+  const nw = new Set(tok(niche)), chw = new Set(seed ? tok(seed.ch) : []);
+  const cands = [...(seed ? seedTerms(seed, niche) : []), ...kws, ...(seed ? (seed.tags || []).map(g => g.toLowerCase()) : [])];
+  const hot = [], squash = x => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const chans = new Set(scan ? scan.videos.map(v => squash(v.ch)) : []); if (seed) chans.add(squash(seed.ch));
+  for (const c of cands) {
+    const w = tok(c);
+    if (!w.length || w.length > 3 || w.some(x => sw.has(x) || nw.has(x) || chw.has(x) || GENERIC.has(x)) || w.every(x => STOP.has(x)) || w.some(x => /^\d+$/.test(x))) continue;
+    if (chans.has(squash(c))) continue;
+    if (!hot.some(h => squash(h) === squash(c) || squash(h).includes(squash(c)) || squash(c).includes(squash(h)))) hot.push(tcase(w.join(' ')));
+    if (hot.length >= 8) break;
+  }
+  return {
+    niche, fmt, seed, subject, hot, kws, pats: FA ? FA.pats : (seed ? patterns([{ ...seed, vph: 1 }]) : []),
+    bo: FA ? FA.bo.slice(0, 5) : [], mv: FA ? FA.mv : 0, slots: FA && FA.heat.best.length ? FA.heat.best : A ? A.F.all.heat.best : [], n: FA ? FA.list.length : 0, scanAt: scan ? scan.at : null,
+    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, notes: $('#stNotes').value.trim(),
+    trend: FA ? FA.trend.filter(v => v.ageH <= 24 * 28).slice(0, 8) : [], chan: (p.chan || niche).trim(), days: [...p.days], hour: p.hour
+  };
+}
+function themeToSeed(base, c) {
+  const sd = c.seed, seen = new Set(), tags = [];
+  const sq = x => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), chq = sq(sd.ch || '').replace(/minecraftanimations?|animations?|official|tv|channel$/g, '');
+  const theirs = t => chq.length > 2 && sq(t).includes(chq);
+  const add = t => { t = String(t || '').trim(); const k = t.toLowerCase(); if (t && !theirs(t) && !seen.has(k) && [...tags, t].join(', ').length <= 500) { seen.add(k); tags.push(t); } };
+  (sd.tags || []).forEach(add);
+  if (tags.length < 8) (sd.hashtags || []).map(h => h.slice(1)).filter(h => !/^shorts?$/i.test(h)).forEach(add);
+  if (tags.length < 15) base.tags.forEach(add);
+  base.tags = tags.length ? tags : base.tags;
+  const hs = (sd.hashtags || []).filter(h => h.length > 1 && !theirs(h));
+  if (hs.length) { base.hashtags = hs.slice(0, 5); base.description = base.description.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + base.hashtags.join(' '); }
+}
+function packCost() {
+  const n = ST.fmt === 'both' ? 2 : 1;
+  if (!aiReady() || !$('#stAi').checked) return 'Built from templates, no AI.';
+  if (unlimited()) return '';
+  const l = left('packs');
+  return l < n ? 'No AI packs left this month.' : `Uses ${n} of your ${l} AI pack${l === 1 ? '' : 's'} left.`;
+}
+function syncCost() { $('#stCost').textContent = packCost(); }
+
+async function generate() {
+  saveST();
+  const out = $('#studioOut');
+  let niche = $('#stNiche').value.trim();
+  if (!niche && ST.seed) { niche = deriveNiche(ST.seed); $('#stNiche').value = niche; }
+  if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
+  const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
+  $$('[data-act=regen]').forEach(b => b.disabled = true);
+  try {
+    out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;
+    let scan = null, warn = '';
+    try { scan = SCAN && SCAN.q.toLowerCase() === niche.toLowerCase() && Date.now() - SCAN.at < 6 * 36e5 ? SCAN : await runScan(niche); }
+    catch (e) { warn = `Couldn't load niche data (${e.message}). This pack is built from the inspiration video only, with no post times.`; }
+    const fmts = ST.fmt === 'both' ? ['short', 'long'] : [ST.fmt];
+    const ctxs = fmts.map(f => context(scan, f, niche));
+    let ai = null, mode = 'formula';
+    if (aiReady() && $('#stAi').checked) {
+      out.innerHTML = `<p class="status"><span class="spin"></span>${esc(aiName())} is writing your pack…</p>`;
+      const past = ctxs.flatMap(c => LS.get('names:' + c.niche.toLowerCase() + '|' + c.fmt, [])).slice(0, 15);
+      try { ai = await aiPacks(ctxs, past); mode = 'ai'; }
+      catch (e) { if (e.status === 402) { out.innerHTML = ''; return; } warn += (warn ? ' ' : '') + `${aiName()} couldn't write this one (${e.message}), so the template engine was used.`; }
+    }
+    const at = Date.now(), prevView = ST.view, prevLen = ST.packs.length;
+    ST.packs = ctxs.map(c => {
+      const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
+      const base = g && g.titles.length && g.idea.name ? g : formula(c);
+      if (c.seed) themeToSeed(base, c);
+      const slot = bookSlot(c);
+      const p = {
+        id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula', engine: base === g ? aiName() : '',
+        seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
+        idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
+        trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
+        endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
+        times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
+        slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
+      };
+      p.prompt = HLE.buildPrompt(p, c);
+      const nk = 'names:' + niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
+      p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
+      LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
+      return p;
+    });
+    ST.view = Math.min(prevLen === fmts.length ? prevView : 0, fmts.length - 1); LS.set('packs', ST.packs);
+    renderPacks(true);
+    if (innerWidth < 1100) out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast(ST.packs.length > 1 ? 'New Shorts and longform packs' : 'New pack written');
+  } catch (e) {
+    out.innerHTML = `<div class="err">Something went wrong: ${esc(e.message)}</div>`;
+  } finally { btn.disabled = false; btn.textContent = 'Generate pack'; syncCost(); }
+}
+
+const packText = p => `IDEA: ${p.idea.name}${p.trendTag ? ` [${p.trendTag}]` : ''}\n${p.idea.logline}${p.trend ? `\nWHY NOW: ${p.trend}` : ''}${p.nicheNote ? `\nNICHE: ${p.nicheNote}` : ''}\n\nHOOK: ${p.idea.hook}${(p.hookPlan || []).length ? `\n\nOPENING:\n${p.hookPlan.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}${p.endScreen ? `\n\nEND SCREEN: ${p.endScreen}` : ''}${(p.shortsCuts || []).length ? `\n\n3 SHORTS TO CUT:\n${p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : ''}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.postAt ? fmtWhen(p.postAt) + ' (' + TZ + ')' : p.slot ? p.slot.when : 'not scheduled'}\n\nBEST WINDOWS:\n${(p.times || []).map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+const LONG_SEC = 9 * 60;
+const BENCH_ROWS = [['Retention under 30%', 'Hook, pacing or structure', 'Rework the first 60 seconds, cut slow parts, add open loops'], ['Click-through under 5% at scale', 'Packaging', 'New title and thumbnail angle'], ['Good retention and click-through, few impressions', 'Topic isn\'t current', 'Tie the next video to a trend'], ['Dies right after the subscriber burst', 'Audience mismatch', 'Get back to your one topic']];
+function benchHTML(p) {
+  if (p.fmt === 'short') return `<p style="margin:0 0 8px">The 10-minute retention numbers don't apply to Shorts. What decides growth here: riding a current trend, staying on your one topic and posting on schedule.</p><p class="note" style="margin:0">Check it at 2 to 6 hours, 48 hours and 7 days. If it dies right after the first burst, the topic drifted from your channel. If views are flat, the next Short needs a current trend.</p>`;
+  return `<div class="bench"><div><b>${clock(LONG_SEC * 0.3)}+</b><span>minimum average view duration (30%)</span></div><div><b>${clock(LONG_SEC * 0.35)}–${clock(LONG_SEC * 0.4)}</b><span>where YouTube keeps pushing it (35–40%)</span></div><div><b>5–10%</b><span>click-through to hold around 100K impressions</span></div></div>
+    <p class="note" style="margin:12px 0 6px">For a video of about 9 minutes. Click-through starts high with subscribers and drops as impressions widen; that drop is normal. Check at 2 to 6 hours, 48 hours and 7 days:</p>
+    <table class="mini"><thead><tr><th>If you see</th><th>Likely cause</th><th>Fix</th></tr></thead><tbody>${BENCH_ROWS.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function checklistItems(p) {
+  const tw = new Set(tok((p.titles || []).join(' ')));
+  const overlap = tok(p.thumbText || '').filter(w => w.length > 3 && tw.has(w));
+  return [
+    ['Trend', p.trendTag !== 'EVERGREEN', p.trendTag === 'EVERGREEN' ? 'Evergreen on purpose. Most uploads should ride a trend when growth is the goal.' : 'Tied to something people in this niche care about now.'],
+    ['Niche', p.onNiche !== false, p.onNiche === false ? 'Drifts from your channel topic: ' + (p.nicheNote || 'rework it or post it elsewhere.') : (p.nicheNote || 'Matches your one topic in every signal.')],
+    ['Cadence', !!(p.slot && p.slot.cadence), p.slot && p.slot.cadence ? `Lands on your schedule (${p.slot.label.replace('Your schedule: ', '')})${p.fmt === 'long' ? ', with 3 Shorts cut from it' : ''}.` : 'Set your upload days under “Your channel” so every idea lands on a fixed schedule.'],
+    ['Benchmarks', true, p.fmt === 'long' ? `Retention ${clock(LONG_SEC * 0.3)}+ and click-through 5–10% targets set.` : 'Shorts: trend, topic and schedule decide growth.'],
+    ['Packaging', !overlap.length && (p.hookPlan || []).length > 0, overlap.length ? `Cover text repeats “${overlap.join(', ')}” from the title. The thumbnail should show, the title explain.` : 'The thumbnail shows it, the title explains it, and the hook follows the template.'],
+    ['Patience', true, 'Judge it on retention and click-through, not on how one upload did.']
+  ];
+}
+const STATUS = [['idea', 'Idea'], ['scripted', 'Scripted'], ['made', 'Made'], ['scheduled', 'Scheduled'], ['posted', 'Posted']];
+function packHTML(p, saved) {
+  const blk2 = (title, body, copyText, extra = '') => `<section class="blk"><header><h3>${title}</h3>${extra}${copyText != null ? `<button class="btn sm" data-act="copy" data-c="${clip(copyText)}">${ic('copy')}Copy</button>` : ''}</header>${body}</section>`;
+  const tagStr = p.tags.join(', '), isSaved = saved || SAVED.some(x => x.id === p.id);
+  const engine = p.mode === 'gemini' || p.mode === 'ai' || p.mode === 'claude' ? `Written by <b>${esc(p.engine || (p.mode === 'claude' ? 'Claude' : 'Gemini'))}</b>${p.source === 'connector' ? ' through an AI connection' : ''}` : 'Template engine';
+  return `<div class="pack">
+    ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
+    ${saved ? `<section class="blk"><header><h3>Planner</h3><a class="btn sm ghost" href="#saved">Back to Saved</a></header><div class="planbar">
+      <label>Status<select data-plan-status="${esc(p.id)}">${STATUS.map(([k, l]) => `<option value="${k}"${(p.status || 'idea') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Post at (${esc(TZ)})<input type="datetime-local" data-plan-at="${esc(p.id)}" value="${p.postAt ? toLocalInput(p.postAt) : ''}"></label></div></section>` : ''}
+    <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'}${p.num ? ' idea ' + p.num : ''} for ${esc(p.niche)}</h3><span class="engine">${engine}${p.n ? `, from ${p.n} videos` : ''}</span></header>
+      ${p.mode === 'formula' ? `<p class="note" style="margin:0 0 6px">Built from templates filled with the niche's hot topics, not AI.</p>` : ''}
+      ${p.trendTag ? `<div class="badges"><span class="badge ${p.trendTag === 'EVERGREEN' ? '' : 'trend'}">${p.trendTag === 'EVERGREEN' ? 'Evergreen' : 'Trend'}</span><span class="badge ${p.onNiche === false ? 'off' : 'on'}">${p.onNiche === false ? 'Off topic' : 'On topic'}</span>${p.chan ? `<span class="badge">${esc(p.chan)}</span>` : ''}</div>` : ''}
+      <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p>
+      ${p.trend ? `<p class="trendline"><b>Why now:</b> ${esc(p.trend)}</p>` : ''}
+      <div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
+      ${(p.hookPlan || []).length ? `<h3 class="sub">${p.fmt === 'short' ? 'First 3 seconds' : 'First 60 seconds'}</h3><ol class="beats">${p.hookPlan.map(b => `<li>${esc(b)}</li>`).join('')}</ol>` : ''}
+      <h3 class="sub">Beats</h3><ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
+      ${p.endScreen ? `<p class="trendline"><b>End screen:</b> ${esc(p.endScreen)}</p>` : ''}</section>
+    ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
+    ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
+    ${blk2(`Tags, ${tagStr.length} of 500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
+    <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, p.hashtags.join(' '))}
+    ${blk2('Thumbnail', `<p class="thumbtext">${esc(p.thumbText)}</p>${(p.thumbs || []).map((t, i) => `<p class="note" style="margin:4px 0 0"><b>Concept ${i + 1}:</b> ${esc(t.visual)}${t.text && t.text !== p.thumbText ? `, text “${esc(t.text)}”` : ''}</p>`).join('')}`, p.thumbText)}</div>
+    ${(p.shortsCuts || []).length ? blk2('3 Shorts to cut from this video', `<ol class="beats">${p.shortsCuts.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="note" style="margin:6px 0 0">Spread them across the week to keep your cadence.</p>`, p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')) : ''}
+    ${blk2(`Post time, ${esc(TZ)}`, (p.postAt || p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.postAt ? fmtWhen(p.postAt) : p.slot.when)}</b>${p.slot ? `<small>${p.slot.cadence ? `The next open slot on your upload schedule.${p.slot.hit ? ` It's also one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed).` : ''}` : `${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Set your upload days under “Your channel” to post on a fixed schedule.`}</small>` : ''}</div><h3 class="sub">Best windows in this niche</h3>` : '') + ((p.times || []).length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>Next: ${esc(t.next)}. ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.postAt ? fmtWhen(p.postAt) : p.slot ? p.slot.when : null)}
+    ${blk2('Benchmarks to check after upload', benchHTML(p), null)}
+    ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'a video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
+    ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'alert')}<b>${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
+    <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
+  </div>`;
+}
+function renderPacks(fresh) {
+  const o = $('#studioOut');
+  if (!ST.packs.length) { $('#stGo').classList.add('pri'); o.innerHTML = `<div class="out-empty"><h3>Your pack shows up here</h3><p>Pick a niche and press Generate pack. HookLine reads the niche first, so the idea rides what's working this week.</p></div>`; return; }
+  const p = ST.packs[Math.min(ST.view, ST.packs.length - 1)];
+  $('#stGo').classList.toggle('pri', ST.savedView); // once a pack is showing, Save pack is the one main action
+  o.innerHTML = (ST.packs.length > 1 ? `<div class="seg" style="margin-bottom:12px" role="tablist">${ST.packs.map((x, i) => `<button role="tab" aria-selected="${i === ST.view}" data-act="pack-tab" data-i="${i}" class="${i === ST.view ? 'on' : ''}">${x.fmt === 'short' ? 'Shorts pack' : 'Longform pack'}</button>`).join('')}</div>` : '') + packHTML(p, ST.savedView);
+  if (fresh) $$('#studioOut .blk').forEach((b, i) => { b.style.animationDelay = Math.min(i, 8) * 30 + 'ms'; b.classList.add('fresh'); });
+}
+function syncStudioForm() {
+  $('#stHour').innerHTML = [...Array(24)].map((_, h) => `<option value="${h}">${hr(h, true)}</option>`).join('');
+  const p = prof();
+  $('#stNiche').value = ST.niche || '';
+  syncFmt();
+  $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
+  $('#stChan').value = p.chan || ''; $('#stHour').value = String(p.hour ?? 18); renderChanSum();
+  if (!p.chan && !p.days.length) $('#stChanBox').open = true;
+  $('#stCustomWrap').hidden = ST.style !== 'custom';
+  syncAiToggle(); renderSeed();
+}
+function syncFmt() { $$('#stFmt button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.f === ST.fmt))); syncCost(); }
+function syncAiToggle() {
+  $('#stAiWrap').hidden = !aiReady();
+  $('#stAiLabel').textContent = `Write it with ${aiName()}`;
+  syncCost();
+}
+
+/* ---------- template engine (fallback when AI is off or fails): every Generate picks a fresh angle ---------- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const wpick = (items, w) => { const tot = w.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < items.length; i++) { r -= w[i]; if (r <= 0) return items[i]; } return items[items.length - 1]; };
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const lc = s => s.toLowerCase();
+const ARCH = {
+  vs: { pats: ['vs'], names: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}: The Rematch`],
+    log: [(S, T) => `${S} goes head-to-head with ${T}. Every round raises the stakes until someone finds a way to cheat.`, (S, T) => `A straight fight between ${S} and ${T}, scored round by round, where the underdog keeps finding dirtier tricks.`],
+    hooks: [(S, T) => `Open mid-fight: ${S} and ${T} lock eyes, freeze-frame with huge “${S.toUpperCase()} VS ${T.toUpperCase()}” text.`, (S, T) => `Two corners light up, ${S} on the left and ${T} on the right, and the bell rings on frame one.`],
+    titles: [(S, T) => `${S} vs ${T}`, (S, T) => `${S} vs ${T}… Who Wins?`, (S, T) => `${S} vs ${T} (Rematch)`], thumbs: [(S, T) => `${S} VS ${T}`, () => 'WHO WINS?'] },
+  can: { pats: ['q'], names: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Escape ${T}?`],
+    log: [(S, T) => `${S} tries to beat ${T}. Each attempt fails in a bigger, funnier way until one ridiculous idea works.`, (S, T) => `${S} is trapped with ${T} and has to think their way out, one failed plan at a time.`],
+    hooks: [(S, T) => `The question fills the screen: “CAN ${S.toUpperCase()} BEAT ${T.toUpperCase()}?” as ${T} towers over ${S}.`, (S, T) => `${S} looks up at ${T}, gulps, and a countdown starts.`],
+    titles: [(S, T) => `Can ${S} Beat ${T}?`, (S, T) => `Can ${S} Survive ${T}?`, (S, T) => `Can ${S} Escape ${T}?`], thumbs: [() => 'CAN HE WIN?!', () => 'IMPOSSIBLE?'] },
+  made: { pats: ['first'], names: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Trapped ${S} Inside ${T}`],
+    log: [(S, T) => `The creator drops ${S} into a world full of ${T} and keeps changing the rules mid-fight.`, (S, T) => `The creator's hand keeps “helping” ${S} against ${T}, and every helpful edit makes it worse.`],
+    hooks: [(S, T) => `A hand drops ${S} straight into ${T} in the first second.`, (S, T) => `A cursor drags ${S} onto the screen and clicks “START”. ${T} appears instantly.`],
+    titles: [(S, T) => `I Made ${S} Fight ${T}`, (S, T) => `I Trapped ${S} Inside ${T}`, (S, T) => `I Gave ${S} the Power of ${T}`], thumbs: [(S, T) => `${S} IN ${T}?!`, () => 'I MADE THIS?'] },
+  levels: { pats: ['num'], names: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `Every Level, ${T} Gets Harder`],
+    log: [(S, T) => `${S} has to clear level after level of ${T}, each harder than the last, with a counter racing up on screen.`, (S, T) => `A level-select run through ${T}: easy, hard, insane, and a secret level nobody expected.`],
+    hooks: [(S, T) => `Start on level 99 with ${S} barely hanging on, then smash-cut to “LEVEL 1”.`, (S, T) => `A level counter spins from 1 to 100 while ${S} gets flung across the screen.`],
+    titles: [(S, T) => `${S} Survives 100 Levels of ${T}`, (S, T) => `Every Level, ${T} Gets Harder`, (S, T) => `${S} vs Level 100 ${T}`], thumbs: [() => 'LEVEL 100?!', () => 'LEVEL 1 vs 100'] },
+  cliff: { pats: ['ell', 'emoji'], names: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `This Is ${S}'s Last Chance…`],
+    log: [(S, T) => `${S} is one mistake away from losing to ${T}. Every try gets closer, and the last one ends on a cliffhanger.`, (S, T) => `Down to the last life against ${T}, ${S} has to land a move that has never worked before.`],
+    hooks: [(S, T) => `First frame: ${S} at the edge with a blinking “1 LIFE LEFT” counter while ${T} closes in.`, (S, T) => `A heartbeat sound, a red vignette, and ${S}'s health bar at 1%.`],
+    titles: [(S, T) => `${S} Has ONE Shot Left…`, (S, T) => `${T} Wasn't Ready for This…`, (S, T) => `This Is ${S}'s Last Chance…`], thumbs: [() => 'ONE SHOT LEFT…', () => 'LAST CHANCE…'] },
+  pov: { pats: ['pov'], names: [(S, T) => `pov: you're ${lc(S)} and ${lc(T)} just showed up`, (S, T) => `pov: ${lc(T)} picked the wrong ${lc(S)}`],
+    log: [(S, T) => `First-person story: the viewer is ${S}, and ${T} turns an ordinary moment into chaos.`, (S, T) => `Told from ${S}'s eyes: ${T} thinks this will be easy and finds out the hard way.`],
+    hooks: [(S, T) => `The camera is the viewer's eyes; ${T} bursts into frame in the first second.`, (S, T) => `Over-the-shoulder shot of ${S} as ${T} slowly turns around.`],
+    titles: [(S, T) => `pov: ${lc(S)} meets ${lc(T)}`, (S, T) => `pov: ${lc(T)} picked the wrong ${lc(S)}`], thumbs: [(S, T) => `POV: ${T}`, () => 'POV…'] },
+  help: { pats: ['caps', 'ex', 'emoji'], names: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `Only YOU Can Save ${S}`],
+    log: [(S, T) => `${S} talks straight to the viewer and asks for help getting out of ${T}. The viewer's “help” changes what happens next.`, (S, T) => `An interactive Short: the viewer is told to tap, like or swipe, and ${S} reacts as if it worked.`],
+    hooks: [(S, T) => `${S} looks into the camera and points: “Quick, I need your help!” as ${T} rumbles behind.`, (S, T) => `${S} knocks on the screen from the inside: “Hey! Tap here!”`],
+    titles: [(S, T) => `Help ${S} Escape ${T}!`, (S, T) => `${S} NEEDS Your Help…`, (S, T) => `Only YOU Can Save ${S}`], thumbs: [() => 'HELP HIM!', () => 'TAP TO SAVE HIM'] },
+  grow: { pats: ['caps', 'num'], names: [(S, T) => `Every Time ${S} Wins, ${T} Gets Bigger`, (S, T) => `${T} Keeps Getting Bigger…`],
+    log: [(S, T) => `Each time ${S} wins a round, ${T} comes back bigger, until it fills the whole screen.`, (S, T) => `A size-escalation battle: ${T} grows every 5 seconds and ${S} has to keep up.`],
+    hooks: [(S, T) => `A tiny ${T} pops into frame, ${S} laughs, and it doubles in size.`, (S, T) => `A size meter on screen jumps from “S” to “XXL” as ${T} grows.`],
+    titles: [(S, T) => `Every Time ${S} Wins, ${T} Gets Bigger`, (S, T) => `${T} Keeps Getting Bigger…`, (S, T) => `${S} vs GIANT ${T}`], thumbs: [() => 'IT KEEPS GROWING', (S, T) => `GIANT ${T}?!`] },
+  swap: { pats: ['q', 'vs'], names: [(S, T) => `What If ${S} Became ${T}?`, (S, T) => `${S} and ${T} Swapped Places`],
+    log: [(S, T) => `${S} wakes up with ${T}'s powers, and everything they know stops working.`, (S, T) => `${S} and ${T} swap places for one day and each tries to ruin the other.`],
+    hooks: [(S, T) => `A flash, a swap sound, and ${S} is suddenly in ${T}'s body.`, (S, T) => `“WHAT IF…” text slams in over ${S} glitching into ${T}.`],
+    titles: [(S, T) => `What If ${S} Became ${T}?`, (S, T) => `${S} and ${T} Swapped Places`, (S, T) => `${S} but It's ${T}`], thumbs: [() => 'WHAT IF?!', () => 'SWAPPED!'] },
+  team: { pats: ['vs'], names: [(S, T) => `${S} and ${T} Team Up`, (S, T) => `${S} + ${T} vs Everyone`],
+    log: [(S, T) => `Sworn enemies ${S} and ${T} have to work together against something worse than either of them.`, (S, T) => `${S} and ${T} hate each other, but the only way out is together.`],
+    hooks: [(S, T) => `${S} and ${T} mid-fight, then both freeze and slowly look up at something huge.`, (S, T) => `A handshake between ${S} and ${T}… and one of them is clearly lying.`],
+    titles: [(S, T) => `${S} and ${T} Team Up`, (S, T) => `${S} + ${T} vs Everyone`, (S, T) => `${S} and ${T} Had to Work Together`], thumbs: [() => 'TEAM UP?!', () => 'ENEMIES → ALLIES'] },
+  secret: { pats: ['ell'], names: [(S, T) => `${S} Found Something Inside ${T}…`, (S, T) => `The Secret Behind ${T}`],
+    log: [(S, T) => `${S} discovers a hidden door inside ${T}, and what's behind it changes the whole fight.`, (S, T) => `Everyone thinks they know ${T}, until ${S} finds the hidden layer underneath.`],
+    hooks: [(S, T) => `A crack of light inside ${T}; ${S} leans in, and we cut before we see it.`, (S, T) => `${S} whispers “wait… what is THAT?” while zooming toward a hidden detail.`],
+    titles: [(S, T) => `${S} Found Something Inside ${T}…`, (S, T) => `The Secret Behind ${T}`, (S, T) => `Nobody Noticed This About ${T}…`], thumbs: [() => 'WHAT IS THAT?', () => 'HIDDEN…'] },
+  timer: { pats: ['num', 'caps'], names: [(S, T) => `${S} Has 60 Seconds to Beat ${T}`, (S, T) => `${S} vs ${T}, but It Changes Every 10 Seconds`],
+    log: [(S, T) => `A ticking clock: ${S} has exactly 60 seconds to beat ${T}, shown in real time.`, (S, T) => `Every 10 seconds the rules of the fight between ${S} and ${T} randomly change.`],
+    hooks: [(S, T) => `A big timer starts at 0:60 and ${S} sprints toward ${T} on frame one.`, (S, T) => `A slot machine spins “NEW RULE!” and lands as ${S} faces ${T}.`],
+    titles: [(S, T) => `${S} Has 60 Seconds to Beat ${T}`, (S, T) => `${S} vs ${T}, but It Changes Every 10 Seconds`], thumbs: [() => '60 SECONDS', () => 'NEW RULE!'] },
+  origin: { pats: ['ell'], names: [(S, T) => `How ${S} Met ${T}`, (S, T) => `The Day ${T} Changed ${S} Forever`],
+    log: [(S, T) => `The origin story nobody asked for but everyone needs: how the rivalry between ${S} and ${T} started.`, (S, T) => `A flashback episode: ${S} before the fame, and the moment ${T} showed up.`],
+    hooks: [(S, T) => `Sepia flashback filter with “10 YEARS AGO…”, then ${T} walks in.`, (S, T) => `${S}, older and scarred, says: “Let me tell you how it started.”`],
+    titles: [(S, T) => `How ${S} Met ${T}`, (S, T) => `The Day ${T} Changed ${S} Forever`, (S, T) => `${S}'s Origin Story`], thumbs: [() => 'THE ORIGIN', () => 'HOW IT STARTED'] },
+  rank: { pats: ['num'], longOnly: true, names: [(S, T) => `${S} Tries Every ${T} Ever`, (S, T) => `Ranking Every ${T} Fight`],
+    log: [(S, T) => `${S} works through every kind of ${T}, rating each one, until the S-tier one nearly wins.`, (S, T) => `A tier list come to life: each ${T} gets a fight with ${S} and a rank.`],
+    hooks: [(S, T) => `A tier list on screen with one empty S-tier slot, and ${S} glaring at it.`, (S, T) => `A montage of 10 different ${T} in 10 seconds, then “let's rank them”.`],
+    titles: [(S, T) => `${S} Tries Every ${T} Ever`, (S, T) => `Ranking Every ${T} Fight`, (S, T) => `${S} Fights Every Type of ${T}`], thumbs: [() => 'S TIER?', () => 'EVERY ONE?!'] }
+};
+const PAT_BOOST = {};
+for (const [k, a] of Object.entries(ARCH)) for (const p of a.pats) (PAT_BOOST[p] = PAT_BOOST[p] || []).push(k);
+const RIVALS = ['the Giant Boss', 'an Evil Clone', 'the Final Level', 'a Tiny Menace', 'the Animator', 'a Glitch', 'the Shadow Version'];
+const ESC_S = [(S, T) => `three attempts against ${T}, each bigger and faster than the last`, (S, T) => `${T} copies every move ${S} makes, so ${S} has to improvise`, (S, T) => `the arena shrinks every few seconds while ${S} dodges ${T}`, (S, T) => `${S} tries three gadgets on ${T}; each one backfires in a funnier way`, (S, T) => `each round gets faster and the music speeds up with it`];
+const TWISTS = [(S, T, T2) => `${T2} crashes in and takes out both sides`, (S, T) => `the animator's cursor reaches in and changes the rules`, (S, T) => `${S} and ${T} realise they're being controlled and turn on the controller`, (S, T) => `the roles flip and ${T} becomes the underdog`, (S, T) => `a tiny side character steals the win`, (S, T) => `the scene rewinds and ${S} uses what they learned`, (S, T) => `${T} was a disguise; something bigger was behind it all along`];
+const END_S = [() => 'Payoff that cuts back to the first frame so the Short loops.', () => 'Cliffhanger: freeze right before the final hit with “PART 2?” text.', () => 'Punchline reaction shot, then a hard cut to black.', () => 'Freeze on two outcomes and ask viewers to pick the winner in the comments.'];
+const END_L = [(S, T, T2) => `Wrap up and tease ${T2} as the next rival on the end screen.`, () => 'Quiet epilogue scene, then an end screen pointing to part 2.', () => 'Post-credits sting that sets up the next episode.'];
+const OPEN_S = [(S, T) => `${S} takes on ${T}, and it doesn't go how you think.`, (S, T) => `${S} thought this would be easy. ${T} had other plans.`, (S, T) => `${S} vs ${T}. Only one walks away.`, (S, T, l) => l];
+const CTA_S = ['Who should win? Comment below 👇', 'Would you have done it differently? 👇', 'Part 2? Let me know in the comments 👇', 'Tag someone who needs to see this 👇'];
+const SUB_L = [n => `Subscribe for more ${n}.`, n => `New ${n} every week. Subscribe so you don't miss part 2.`, () => 'Which round was your favorite? Tell me in the comments.'];
+const EMOJI = ['😱', '🔥', '💀', '😳', '⚡', '🤯'];
+const cap = x => /^pov/.test(x) ? x : x.charAt(0).toUpperCase() + x.slice(1);
+const ATAGS = {
+  vs: (s, t) => [`${s} vs ${t}`, `${t} vs ${s}`, 'who wins'], can: (s, t) => [`can ${s} beat ${t}`, 'impossible challenge'],
+  made: (s, t) => [`i made ${s} fight ${t}`, 'animator vs animation'], levels: s => [`${s} 100 levels`, 'level 100', 'levels challenge'],
+  cliff: () => ['last chance', 'one life left', 'cliffhanger'], pov: (s, t) => [`pov ${t}`, 'pov animation'],
+  help: s => ['interactive shorts', `help ${s}`, 'save him'], grow: (s, t) => [`giant ${t}`, 'gets bigger every time'],
+  swap: (s, t) => [`${s} becomes ${t}`, 'what if', 'body swap'], team: (s, t) => [`${s} and ${t}`, 'team up', 'enemies to allies'],
+  secret: (s, t) => [`${t} secret`, 'hidden details', 'mystery'], timer: s => ['60 second challenge', `${s} 60 seconds`, 'rules change'],
+  origin: s => [`${s} origin story`, 'how it started', 'backstory'], rank: (s, t) => [`every ${t} ranked`, 'tier list']
+};
+function bookSlot(c) {
+  if (c.days.length) {
+    const k = 'cadence:' + c.chan.toLowerCase(), now = Date.now(), booked = LS.get(k, []).filter(t => t > now), cands = [];
+    for (let w = 0; w < 8; w++) for (const d of c.days) {
+      const t = new Date(); t.setHours(c.hour, 0, 0, 0); t.setDate(t.getDate() + (d - (t.getDay() + 6) % 7 + 7) % 7 + 7 * w);
+      if (t > now) cands.push(t);
+    }
+    cands.sort((x, y) => x - y);
+    const f = cands.find(x => !booked.includes(x.getTime())); if (!f) return null;
+    booked.push(f.getTime()); LS.set(k, booked);
+    const fd = (f.getDay() + 6) % 7, fb = Math.floor(c.hour / 3), hit = c.slots.find(sl => sl.d === fd && sl.b === fb);
+    return { at: f.getTime(), when: fmtWhen(f), label: `Your schedule: ${DAYS[fd]} ${hr(c.hour, true)}`, cadence: true, hit: !!hit, avg: hit ? hit.avg : 0, n: hit ? hit.n : 0 };
+  }
+  if (!c.slots.length) return null;
+  const k = 'booked:' + c.niche.toLowerCase() + '|' + c.fmt, now = Date.now();
+  const booked = LS.get(k, []).filter(t => t > now);
+  const cands = [];
+  for (let w = 0; w < 8; w++) for (const sl of c.slots) { const d = nextSlot(sl.d, sl.b); d.setDate(d.getDate() + 7 * w); cands.push({ d, sl }); }
+  cands.sort((x, y) => x.d - y.d);
+  const f = cands.find(x => !booked.includes(x.d.getTime()));
+  if (!f) return null;
+  booked.push(f.d.getTime()); LS.set(k, booked);
+  return { at: f.d.getTime(), when: fmtWhen(f.d), label: `${DAYS[f.sl.d]} ${blk(f.sl.b, true)}`, avg: f.sl.avg, n: f.sl.n };
+}
+const histKey = c => 'gens:' + c.niche.toLowerCase() + '|' + c.fmt;
+function formula(c) {
+  const S = c.subject || 'Hero';
+  const pool = c.hot.length ? c.hot.slice(0, 8) : RIVALS;
+  const hist = LS.get(histKey(c), []);
+  const boost = {}; c.pats.forEach((p, i) => (PAT_BOOST[p.k] || []).forEach(k => { boost[k] = (boost[k] || 0) + (3 - Math.min(i, 2)) * p.top; }));
+  const keys = Object.keys(ARCH).filter(k => !(ARCH[k].longOnly && c.fmt === 'short'));
+  let archKey, T, tries = 0;
+  do {
+    archKey = wpick(keys, keys.map(k => 1 + 4 * (boost[k] || 0)));
+    T = wpick(pool, pool.map((_, i) => 1 / (i + 1)));
+    tries++;
+  } while (tries < 25 && (hist.includes(archKey + '|' + T) || (hist[0] || '').startsWith(archKey + '|')));
+  const others = pool.filter(x => x !== T), T2 = others.length ? pick(others.slice(0, 4)) : pick(RIVALS.filter(x => x !== T));
+  LS.set(histKey(c), [archKey + '|' + T, ...hist].slice(0, 20));
+  const A = ARCH[archKey];
+  const name = cap(pick(A.names)(S, T)), log = cap(pick(A.log)(S, T)), hook = cap(pick(A.hooks)(S, T));
+  // titles: the chosen angle first, then pattern-matched angles, never repeated
+  const titleAngles = [archKey, ...shuffle(Object.keys(boost)).sort((a, b) => boost[b] - boost[a]), ...shuffle(keys)];
+  const tk = 'titles:' + histKey(c), usedT = LS.get(tk, []);
+  const titles = [];
+  for (const pass of [0, 1]) for (const k of [...new Set(titleAngles)]) {
+    if (titles.length >= 5) break;
+    for (const f of shuffle(ARCH[k].titles)) {
+      const t = cap(f(S, titles.length % 3 === 2 ? T2 : T));
+      if (!titles.includes(t) && [...t].length <= 80 && (pass || !usedT.includes(t))) { titles.push(t); break; }
+    }
+  }
+  LS.set(tk, [...titles, ...usedT].slice(0, 40));
+  const useEmoji = c.pats.some(p => p.k === 'emoji' && p.top >= 0.3), useHash = c.fmt === 'short' && c.pats.some(p => p.k === 'hash' && p.top >= 0.3);
+  const titlesF = titles.map((t, i) => (useEmoji && i < 2 ? t + ' ' + pick(EMOJI) : t) + (useHash ? ' #shorts' : ''));
+  const twist = pick(TWISTS)(S, T, T2);
+  const beats = c.fmt === 'short' ? [
+    `0–2s · Hook: ${hook}`,
+    `2–8s · Setup: ${pick([`show who ${S} is and what's at stake in one line of on-screen text`, `a quick title card sets the rule, then ${T} appears`, `${S} is calm and confident until ${T} shows up`])}.`,
+    `8–20s · Escalation: ${pick(ESC_S)(S, T)}.`,
+    `20–30s · Twist: ${twist}.`,
+    `30–35s · ${pick(END_S)(S, T, T2)}`
+  ] : [
+    `0:00–0:30 · Cold open: ${hook} Then “how did we get here?”`,
+    `0:30–2:00 · Setup: ${pick([`the rules, the stakes and who ${S} is up against`, `${S}'s normal day, interrupted by ${T}`, `a training montage that clearly isn't enough`])}.`,
+    `2:00–5:00 · Escalation: ${pick(ESC_S)(S, T)}, each round ending on a small win or loss.`,
+    `5:00–7:00 · Midpoint twist: ${twist}.`,
+    `7:00–9:00 · Climax: ${pick([`the all-out final round, the biggest visuals of the video`, `${S} uses everything learned so far in one long take`, `a comeback from 1% health`])}.`,
+    `Final 20s · ${pick(END_L)(S, T, T2)}`
+  ];
+  const tags = [];
+  const addTag = t => { t = t.toLowerCase().trim(); if (t && !tags.includes(t) && tags.join(',').length + t.length < 470) tags.push(t); };
+  [c.niche, S, T, ...ATAGS[archKey](lc(S), lc(T)), T2, ...shuffle(c.kws.slice(0, 16)).slice(0, 8), ...shuffle((c.seed?.tags || []).slice(0, 12)).slice(0, 5), `${c.niche} ${c.fmt === 'short' ? 'shorts' : 'video'}`].forEach(addTag);
+  const hashtags = [...new Set([camel(S), camel(T), c.fmt === 'short' ? pick(['#shorts', '#shorts', camel(ATAGS[archKey](lc(S), lc(T))[0])]) : pick([camel(c.niche), camel(ATAGS[archKey](lc(S), lc(T))[0])])])].slice(0, 3);
+  addTag(`${c.niche} ${YEAR}`); addTag(`${S} ${YEAR}`);
+  const description = c.fmt === 'short'
+    ? `${pick(OPEN_S)(S, T, log)}\nThe ${lc(c.niche)} ${YEAR} short everyone's arguing about. ${pick(CTA_S)}\n\n${hashtags.join(' ')}`
+    : `Watch next: part 2 is on the end screen.\n\n${log}\n\nIf you're into ${lc(c.niche)} in ${YEAR}, this one takes the trend and pushes it further.\n\n0:00 Cold open\n0:30 The setup\n2:00 Round 1\n3:00 Round 2\n4:00 Round 3\n5:00 The twist\n7:00 ${pick(['Final showdown', 'The comeback', 'Last round'])}\n\n${pick(SUB_L)(c.niche)}\n\n${hashtags.join(' ')}`;
+  const tr = c.trend[0];
+  const thumbText = pick(A.thumbs)(S, T).toUpperCase();
+  const hookPlan = c.fmt === 'short'
+    ? [`0–1s · Payoff first: ${hook}`, `1–2s · On-screen text that teases the twist without giving it away`, `2–3s · The struggle: ${S} is already losing to ${T}`]
+    : [`0:00 · Show the payoff first: the biggest moment of the video, then freeze`, `0:10 · The struggle: ${S} keeps losing to ${T}`, `0:20 · Mirror: “If you've ever felt stuck against something bigger, this is you”`, `0:30 · Reframe: the fight was never about strength`, `0:40 · Promise: by the end, ${S} finds the one move that works`, `0:50 · Tease: one moment nobody expects, held back until the end`];
+  return { idea: { name, logline: log, hook, beats: beats.map((b, i) => i < beats.length - 1 ? b.replace(/\.?$/, '. But that wasn\'t the end of it…') : b) },
+    titles: titlesF.slice(0, 3), description, tags, hashtags, thumbText, angle: archKey,
+    trendTag: tr ? 'TREND' : 'EVERGREEN', trend: tr ? `Rides what's hot this week: “${tr.title}” is pulling ${num(tr.vph)} views/hour.` : 'No clear trend in this scan, so this one is evergreen.',
+    onNiche: true, nicheNote: `Stays on ${c.chan || c.niche}.`, hookPlan,
+    thumbs: [{ visual: `${S} pointing at ${T} at the peak moment, dark plain background, red arrow to the key spot`, text: thumbText }],
+    endScreen: `Part 2: ${S} vs ${T2}`,
+    shortsCuts: c.fmt === 'long' ? [`The cold open moment as a standalone hook`, `The midpoint twist with ${T2 !== T ? T2 : T}`, `The final hit, cut right before the result`] : [] };
+}
+
+/* ---------- analyzer ---------- */
+let AV = LS.get('anLast', null);
+async function analyzeVideo(input) {
+  const id = HLE.vidId(input), o = $('#anOut');
+  if (!id) { o.innerHTML = '<div class="err">That doesn\'t look like a YouTube link. Paste a video or Shorts URL.</div>'; return; }
+  $('#anUrl').value = 'https://youtu.be/' + id;
+  o.innerHTML = '<p class="status"><span class="spin"></span>Loading the video…</p>';
+  try {
+    const v = await getVideo(id);
+    AV = v; LS.set('anLast', v);
+    LS.set('anRecent', [{ id: v.id, title: v.title }, ...LS.get('anRecent', []).filter(x => x.id !== v.id)].slice(0, 8));
+    renderAnRecent(); renderAnalyzer(); ping();
+  } catch (e) { o.innerHTML = e.status === 402 ? `<div class="aihint"><span>${esc(e.message)}</span><a class="btn sm pri" href="#plans">See plans</a></div>` : `<div class="err">${esc(e.message)}</div>`; }
+}
+function renderAnRecent() {
+  $('#anRecent').innerHTML = LS.get('anRecent', []).map(x => `<button class="chip" data-act="an-recent" data-id="${esc(x.id)}">${esc(x.title.length > 34 ? x.title.slice(0, 33) + '…' : x.title)}</button>`).join('');
+}
+function renderAnalyzer() {
+  const v = AV, o = $('#anOut');
+  if (!v) { o.innerHTML = '<div class="empty"><h3>Read any video in seconds</h3><p>See its stats, copy its title, description and tags, save the thumbnail, and get an AI breakdown of why it worked. One tap turns it into a new idea.</p></div>'; return; }
+  const hashes = [...new Set((v.desc.match(/#[\p{L}\p{N}_]+/gu) || []))];
+  const pats = PATS.filter(([, re]) => re.test(v.title)).map(p => p[2]);
+  const best = v.thumbs?.[0]?.url || v.thumb;
+  const m = (val, lab) => `<div class="m"><b>${esc(val)}</b><span>${lab}</span></div>`;
+  o.innerHTML = `<div class="an2"><div>
+    <div class="player${v.isShort ? ' v' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v.id)}?playsinline=1&rel=0" title="${esc(v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <h2>${esc(v.title)}</h2><p class="note">${esc(v.ch)}, ${esc(num(v.subs))} subscribers, ${esc(num(v.chVids))} videos</p>
+    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="an-gen">${ic('studio')}Generate idea from this video</button><button class="btn" data-act="an-scan">Scan this niche</button><a class="btn" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">${ic('ext')}Open on YouTube</a></div>
+    <div class="mgrid">${m(num(v.views), 'views')}${m(num(v.likes), 'likes')}${m(num(v.comments), 'comments')}${m(pct(v.eng), 'engagement')}${m(num(v.vph), 'views per hour')}${m(v.ratio != null ? fx(v.ratio) : '–', 'views ÷ subscribers')}${m(clock(v.dur), v.isShort ? 'Short' : 'longform')}${m(ago(v.ageH), 'old')}${m(new Date(v.pub).toLocaleDateString([], { month: 'short', day: 'numeric' }), 'posted ' + new Date(v.pub).getFullYear() + ', ' + fmtTime(v.pub))}${m(HLE.CATS[v.cat] || '–', 'category')}${m((v.def || '–') + (v.caption ? ', CC' : ''), 'quality')}${m(v.kids ? 'Yes' : 'No', 'made for kids')}</div>
+    ${(v.topics || []).length ? `<p class="note">Topics: ${esc(v.topics.join(', '))}</p>` : ''}
+  </div><div class="pack">
+    <div id="aiBreak" class="pack"></div>
+    <section class="blk"><header><h3>Title, ${[...v.title].length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.title)}">${ic('copy')}Copy</button></header><b style="font-weight:500">${esc(v.title)}</b>${pats.length ? `<div class="tags" style="margin-top:8px">${pats.map(p => `<span class="tag">${esc(p)}</span>`).join('')}</div>` : ''}</section>
+    <section class="blk"><header><h3>Description, ${v.desc.length} characters</h3><button class="btn sm" data-act="copy" data-c="${clip(v.desc)}">${ic('copy')}Copy</button></header><pre class="txt">${esc(v.desc) || '<span class="note">No description.</span>'}</pre></section>
+    <section class="blk"><header><h3>${v.tags.length} tags, ${v.tags.join(', ').length} of 500 characters</h3>${v.tags.length ? `<button class="btn sm" data-act="copy" data-c="${clip(v.tags.join(', '))}">${ic('copy')}Copy</button>` : ''}</header>${v.tags.length ? `<div class="tags">${v.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '<p class="note" style="margin:0">This video has no public tags.</p>'}</section>
+    ${hashes.length ? `<section class="blk"><header><h3>Hashtags</h3><button class="btn sm" data-act="copy" data-c="${clip(hashes.join(' '))}">${ic('copy')}Copy</button></header><div class="tags">${hashes.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></section>` : ''}
+    <section class="blk thumbbox"><header><h3>Thumbnail</h3></header><img src="${esc(best)}" alt="Thumbnail of ${esc(v.title)}"><div class="row">${(v.thumbs || []).map((t, i) => `<button class="btn sm${i === 0 ? ' pri' : ''}" data-act="thumb" data-u="${esc(t.url)}">${ic('download')}Save ${t.w}×${t.h}</button>`).join('')}</div></section>
+  </div></div>`;
+  fillBreakdown();
+}
+async function saveThumb(url) {
+  const name = (AV ? AV.id : 'thumbnail') + '-thumbnail.jpg';
+  try {
+    const r = await fetch(url); if (!r.ok) throw new Error();
+    const b = await r.blob(); const f = new File([b], name, { type: b.type || 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [f] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) { await navigator.share({ files: [f] }); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Thumbnail saved');
+  } catch (e) { if (e && e.name === 'AbortError') return; window.open(url, '_blank', 'noopener'); toast('Opened the image: press and hold to save'); }
+}
+const score10 = n => { n = Math.max(0, Math.min(10, +n || 0)); return `<span class="score">${Number.isInteger(n) ? n : n.toFixed(1)}/10</span>`; };
+function breakHTML(b, v) {
+  return `<section class="blk idea"><header><h3>AI breakdown by ${esc(aiName())}</h3><button class="btn sm" data-act="break-retry">${ic('refresh')}Redo</button></header>
+  ${b.trendTag ? `<div class="badges"><span class="badge ${/evergreen/i.test(aS(b.trendTag)) ? '' : 'trend'}">${/evergreen/i.test(aS(b.trendTag)) ? 'Evergreen' : 'Trend'}</span></div>` : ''}
+  <h2 style="font-size:24px">${esc(aS(b.verdict))}</h2>${b.trendNote ? `<p class="trendline">${esc(aS(b.trendNote))}</p>` : ''}<ul class="beats" style="margin-top:10px">${aA(b.whyItWorked).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul>
+  ${b.stallCheck ? `<p class="trendline"><b>48-hour check:</b> ${esc(aS(b.stallCheck))}</p>` : ''}</section>
+  ${aA(b.lessons).length ? `<section class="blk"><header><h3>Lessons for your channel</h3></header><ul class="beats">${aA(b.lessons).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>` : ''}
+  <section class="blk"><header><h3>Thumbnail ${score10(b.thumbnail?.score)}</h3></header><p style="margin:0">${esc(aS(b.thumbnail?.notes))}</p></section>
+  <section class="blk"><header><h3>Title ${score10(b.title?.score)}</h3></header><p style="margin:0 0 8px">${esc(aS(b.title?.notes))}</p><div class="titles">${aA(b.title?.alternatives).map(t => `<div class="trow"><span>${esc(aS(t))}</span><button class="btn sm" data-act="copy" data-c="${clip(aS(t))}">Copy</button></div>`).join('')}</div></section>
+  <section class="blk"><header><h3>SEO fixes</h3></header><ul class="beats">${aA(b.seo).map(x => `<li>${esc(aS(x))}</li>`).join('')}</ul></section>
+  <section class="blk"><header><h3>Remix ideas</h3></header><div class="titles">${aA(b.remixIdeas).map(i => `<div class="trow"><span>${esc(aS(i.title))}<small>${esc(aS(i.angle))}</small></span><button class="btn sm pri" data-act="idea-studio" data-k="${ideaRef({ fromVideo: true, fmt: v.isShort ? 'short' : 'long', title: aS(i.title), hook: aS(i.angle) })}">Build</button></div>`).join('')}</div></section>`;
+}
+async function fillBreakdown(force) {
+  const o = $('#aiBreak'), v = AV; if (!o || !v) return;
+  if (!aiReady()) { o.innerHTML = noAiHint('an AI breakdown of why this video works'); return; }
+  const k = 'break:' + v.id, c = !force && LS.get(k, null);
+  if (c) { o.innerHTML = breakHTML(c, v); return; }
+  if (!force && !unlimited()) {
+    o.innerHTML = `<section class="blk"><header><h3>AI breakdown</h3></header><p style="margin:0 0 10px">${esc(aiName())} reads the numbers and the thumbnail, explains why it worked, scores the title and suggests remixes.</p><div class="row"><button class="btn pri sm" data-act="break-retry">Break it down</button><span class="note">Uses 1 of your ${left('insights')} AI insights left this month.</span></div></section>`;
+    return;
+  }
+  o.innerHTML = `<section class="blk"><p class="status" style="margin:0"><span class="spin"></span>${esc(aiName())} is breaking this video down…</p></section>`;
+  try { const b = await aiBreakdown(v); lsKeep('break', k, b, 25); if (AV && AV.id === v.id && $('#aiBreak')) $('#aiBreak').innerHTML = breakHTML(b, v); }
+  catch (e) { if ($('#aiBreak')) $('#aiBreak').innerHTML = `<div class="err">${esc(e.message)}</div><button class="btn sm" data-act="break-retry">Try again</button>`; }
+}
+
+/* ---------- saved packs: library + planner (Firestore, cached on this device) ---------- */
+let SAVED = LS.get('saved', []);
+const SV = Object.assign({ view: 'board', f: 'all' }, LS.get('sv', {}));
+const cacheSaved = () => { if (!LS.set('saved', SAVED.slice(0, 200))) LS.set('saved', SAVED.slice(0, 40)); renderSavedCount(); };
+const savedCap = () => unlimited() ? null : planInfo().saved;
+async function loadSaved() {
+  if (!FB.api || !FB.api.packs) return;
+  try {
+    SAVED = await FB.api.packs();
+    // One-time copy of packs saved in the v1 app on this device.
+    if (!LS.get('v1imported', false)) {
+      LS.set('v1imported', true);
+      let old = []; try { old = JSON.parse(localStorage.getItem('hl_saved') || '[]'); } catch {}
+      const fresh = old.filter(p => p && p.id && !SAVED.some(x => x.id === p.id)).slice(0, savedCap() ?? 200);
+      for (const p of fresh) { p.status = p.status || 'idea'; await FB.api.savePack(p).catch(() => {}); SAVED.push(p); }
+      if (fresh.length) toast(`Copied ${fresh.length} saved pack${fresh.length > 1 ? 's' : ''} from the old app`);
+      SAVED.sort((a, b) => b.at - a.at);
+    }
+    cacheSaved();
+    if (location.hash.startsWith('#saved')) renderSaved();
+    if (location.hash.startsWith('#home') || !location.hash) renderHome();
+  } catch (e) { console.warn('saved packs', e); }
+}
+async function savePack(p) {
+  const cap = savedCap();
+  if (cap != null && SAVED.length >= cap) { showLimit({ meter: 'saved', plan: planInfo().id, message: `The ${planInfo().name} plan keeps up to ${cap} saved packs. Delete one or upgrade for an unlimited library.` }); return false; }
+  const doc = { ...p, status: p.status || (p.postAt ? 'scheduled' : 'idea') };
+  SAVED = [doc, ...SAVED.filter(x => x.id !== doc.id)]; cacheSaved();
+  try { if (FB.api && FB.api.savePack) await FB.api.savePack(doc); } catch (e) { toast('Saved on this device only: ' + e.message); }
+  return true;
+}
+async function updatePack(id, patch) {
+  const p = SAVED.find(x => x.id === id); if (!p) return;
+  Object.assign(p, patch); cacheSaved();
+  try { if (FB.api && FB.api.updatePack) await FB.api.updatePack(id, patch); } catch (e) { toast('Couldn\'t sync: ' + e.message); }
+}
+async function deletePack(id) {
+  SAVED = SAVED.filter(x => x.id !== id); cacheSaved();
+  try { if (FB.api && FB.api.deletePack) await FB.api.deletePack(id); } catch {}
+}
+function renderSavedCount() { const c = $('#savedCount'); if (c) { c.hidden = !SAVED.length; c.textContent = SAVED.length; } }
+const statusLabel = s => (STATUS.find(x => x[0] === (s || 'idea')) || STATUS[0])[1];
+const fmtBadge = p => `<span class="badge${p.fmt === 'long' ? ' long' : ''}">${p.fmt === 'long' ? 'Long' : 'Short'}</span>`;
+function pcard(p) {
+  return `<button class="pcard" data-act="open-saved" data-id="${esc(p.id)}"><b>${esc(p.idea?.name || 'Untitled')}</b><span class="meta">${fmtBadge(p)}<span>${esc(p.niche)}</span></span>${p.postAt ? `<span class="when">${esc(fmtWhen(p.postAt))}</span>` : ''}</button>`;
+}
+function renderSaved() {
+  LS.set('sv', SV);
+  const tools = $('#savedTools');
+  tools.innerHTML = `<div class="seg" role="radiogroup" aria-label="Layout">${[['board', 'Board'], ['cal', 'Calendar'], ['list', 'List']].map(([k, l]) => `<button role="radio" aria-checked="${SV.view === k}" data-act="sv-view" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${SV.f === k}" data-act="sv-f" data-k="${k}">${l}</button>`).join('')}</div>
+    <button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
+  const o = $('#savedOut');
+  const list = SAVED.filter(p => SV.f === 'all' || p.fmt === SV.f);
+  if (!SAVED.length) { o.innerHTML = `<div class="empty"><h3>Nothing saved yet</h3><p>Generate a pack in the Studio and press Save pack. It lands here on your upload schedule, ready to move from idea to posted.</p><a class="btn pri" href="#studio">Open the Studio</a></div>`; return; }
+  const cap = savedCap();
+  const capNote = cap != null ? `<p class="note">${SAVED.length} of ${cap} saved packs on the ${esc(planInfo().name)} plan.</p>` : '';
+  if (SV.view === 'board') {
+    o.innerHTML = capNote + `<div class="board">${STATUS.map(([k, l]) => { const items = list.filter(p => (p.status || 'idea') === k).sort((a, b) => (a.postAt || 9e15) - (b.postAt || 9e15)); return `<section class="col" aria-label="${l}"><div class="col-h ${k}"><span>${l}</span><span class="num">${items.length}</span></div>${items.map(pcard).join('') || '<p class="col-empty">Nothing here</p>'}</section>`; }).join('')}</div>`;
+  } else if (SV.view === 'cal') {
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const sched = list.filter(p => p.postAt && p.postAt >= +now && (p.status || 'idea') !== 'posted').sort((a, b) => a.postAt - b.postAt);
+    const days = new Map();
+    for (const p of sched) { const d = new Date(p.postAt); d.setHours(0, 0, 0, 0); const k = +d; if (!days.has(k)) days.set(k, []); days.get(k).push(p); }
+    const unsched = list.filter(p => !p.postAt && (p.status || 'idea') !== 'posted');
+    o.innerHTML = capNote + `<div class="agenda">${[...days].map(([d, ps]) => `<section class="aday${d === +now ? ' today' : ''}"><h3>${esc(fmtDay(d))}${d === +now ? ', today' : ''}</h3>${ps.map(p => `<button class="arow" data-act="open-saved" data-id="${esc(p.id)}"><span class="num">${esc(fmtTime(p.postAt))}</span><span><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}, ${esc(statusLabel(p.status).toLowerCase())}</span></span>${ic('chev')}</button>`).join('')}</section>`).join('') || '<p class="note">No upcoming posts. Open a pack and set a post time, or set your upload days in the Studio so new packs land on your schedule.</p>'}
+      ${unsched.length ? `<section class="aday"><h3>No post time yet <span class="num">${unsched.length}</span></h3>${unsched.map(p => `<button class="arow" data-act="open-saved" data-id="${esc(p.id)}"><span class="num">–</span><span><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}</span></span>${ic('chev')}</button>`).join('')}</section>` : ''}</div>`;
+  } else {
+    o.innerHTML = capNote + list.map(p => `<article class="lrow">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="ph">${esc(p.thumbText)}</div>`}
+      <div><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'short' ? 'Short' : 'Longform'} for ${esc(p.niche)}, ${esc(statusLabel(p.status).toLowerCase())}${p.postAt ? ', ' + esc(fmtWhen(p.postAt)) : ''}</span></div>
+      <div class="row"><button class="btn sm" data-act="open-saved" data-id="${esc(p.id)}">Open</button><button class="btn sm" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy</button><button class="btn sm danger" data-act="del-saved" data-id="${esc(p.id)}" aria-label="Delete ${esc(p.idea?.name || 'pack')}">${ic('trash')}</button></div></article>`).join('');
+  }
+}
+function exportCsv() {
+  if (!unlimited() && !planInfo().exportCsv) { openSheet(`<div class="sheet-hd"><h2>CSV export is on Creator and Studio</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p>Export your library and planner to a spreadsheet with titles, descriptions, tags and post times.</p><div class="row"><button class="btn pri" data-act="checkout" data-plan="creator" data-iv="month">Upgrade to Creator</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>`); return; }
+  const cols = ['Idea', 'Format', 'Niche', 'Status', 'Post at', 'Title 1', 'Title 2', 'Title 3', 'Description', 'Tags', 'Hashtags', 'Thumbnail text', 'Hook'];
+  const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+  const rows = SAVED.map(p => [p.idea?.name, p.fmt, p.niche, statusLabel(p.status), p.postAt ? new Date(p.postAt).toISOString() : '', ...(p.titles || []).concat(['', '', '']).slice(0, 3), p.description, (p.tags || []).join(', '), (p.hashtags || []).join(' '), p.thumbText, p.idea?.hook].map(q).join(','));
+  const blob = new Blob(['\ufeff' + [cols.map(q).join(','), ...rows].join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hookline-packs.csv'; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Exported ' + SAVED.length + ' packs');
+}
+
+/* ---------- home ---------- */
+function renderHome() {
+  const o = $('#homeOut'); if (!o) return;
+  $('#homeDate').textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  const now = Date.now();
+  const upcoming = SAVED.filter(p => p.postAt && p.postAt > now - 36e5 && (p.status || 'idea') !== 'posted').sort((a, b) => a.postAt - b.postAt);
+  const next = upcoming[0];
+  const p0 = prof();
+  const nextUp = next ? `<div class="panel next-up"><div class="panel-h"><span>Next up</span><a href="#saved" data-act="sv-cal">Calendar</a></div>
+      <span class="when"><span class="tally"></span>${esc(fmtWhen(next.postAt))}</span>
+      <h4>${esc(next.idea?.name || 'Untitled')}</h4>
+      <p class="note">${next.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(next.niche)}, ${esc(statusLabel(next.status).toLowerCase())}</p>
+      <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="open-saved" data-id="${esc(next.id)}">Open pack</button>${(next.status || 'idea') !== 'made' ? `<button class="btn sm" data-act="mark" data-id="${esc(next.id)}" data-s="made">Mark as made</button>` : `<button class="btn sm" data-act="mark" data-id="${esc(next.id)}" data-s="posted">Mark as posted</button>`}</div>
+      ${upcoming.length > 1 ? `<div class="linklist" style="margin-top:14px">${upcoming.slice(1, 4).map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${esc(fmtWhen(p.postAt))}</span></span>${ic('chev')}</button>`).join('')}</div>` : ''}</div>`
+    : `<div class="panel next-up"><div class="panel-h"><span>Next up</span></div><h4>Nothing scheduled yet</h4><p class="note">${p0.days.length ? 'Generate a pack and save it. It takes the next open slot on your upload schedule.' : 'Set your upload days in the Studio, then generate a pack. Each one takes the next open slot.'}</p><div class="row" style="margin-top:12px"><a class="btn sm pri" href="#studio">Open the Studio</a></div></div>`;
+  const usage = S.mode === 'server' && S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'This month (admin, no limits)' : esc(planInfo().name) + ' plan this month'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>`
+    : S.mode === 'direct' ? `<div class="panel"><div class="panel-h"><span>Direct mode</span></div><p class="note" style="margin:0">HookLine is using the owner's keys with no plan limits. Today: <span class="num">${esc(num(quotaLocal().u))}</span> of 10,000 YouTube units.</p></div>` : '';
+  let last = '';
+  if (SCAN) {
+    const A = analyze(SCAN), b0 = A.F.all.heat.best[0], bo = A.F.all.bo[0];
+    last = `<div class="panel"><div class="panel-h"><span>Last scan</span><a href="#niche">Open</a></div>
+      <p style="margin:0 0 10px;display:flex;gap:10px;align-items:center"><span class="tally"></span><b style="font-weight:500">${esc(SCAN.q)}</b><span class="note">${since((now - SCAN.at) / 36e5)}</span></p>
+      <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b>${A.F.all.list.length}</b><span>videos</span></div><div class="kpi"><b>${b0 ? DAYS[b0.d] + ' ' + hr(b0.b * 3) : '–'}</b><span>best time</span></div><div class="kpi"><b>${bo && bo.ratio != null ? fx(bo.ratio) : '–'}</b><span>top breakout vs subs</span></div></div>
+      ${bo ? `<p class="note" style="margin:10px 0 0">Top breakout: “${esc(bo.title)}”</p>` : ''}</div>`;
+  }
+  const recent = SAVED.slice(0, 4);
+  const lib = recent.length ? `<div class="panel"><div class="panel-h"><span>Recently saved</span><a href="#saved">All saved</a></div><div class="linklist">${recent.map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${p.fmt === 'long' ? 'Longform' : 'Short'}, ${esc(statusLabel(p.status).toLowerCase())}</span></span>${ic('chev')}</button>`).join('')}</div></div>` : '';
+  const rq = recentQ();
+  o.innerHTML = `${rq.length ? `<div class="chips">${rq.slice(0, 6).map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
+    <div class="home-grid"><div class="stack">${nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
+}
+
+/* ---------- plans and billing ---------- */
+let BILL_IV = LS.get('billiv', 'month');
+const priceHTML = (p, iv) => p.price.month === 0 ? `<div class="price"><b>$0</b><span>forever</span></div>`
+  : iv === 'year' ? `<div class="price"><b>$${p.price.year}</b><span>a year, about $${(p.price.year / 12).toFixed(2)} a month</span></div>` : `<div class="price"><b>$${p.price.month}</b><span>a month</span></div>`;
+function plansHTML(where) {
+  const cur = where === 'app' && S.mode === 'server' && S.me ? S.me.plan : null;
+  return HLP.ORDER.map(id => {
+    const p = HLP.PLANS[id], isCur = cur === id;
+    let cta;
+    if (where === 'welcome') cta = `<button class="btn${p.recommended ? ' pri' : ''} wide" data-auth="signup" data-intent="${id}">${id === 'free' ? 'Start free' : 'Start with ' + p.name}</button>`;
+    else if (S.mode !== 'server') cta = `<button class="btn wide" disabled>Available when billing is live</button>`;
+    else if (S.me && S.me.unlimited) cta = `<button class="btn wide" disabled>Included with your admin access</button>`;
+    else if (isCur) cta = id === 'free' ? `<button class="btn wide" disabled>Your plan</button>` : `<button class="btn wide" data-act="portal">Manage billing</button>`;
+    else if (id === 'free') cta = `<button class="btn wide" data-act="portal">Switch to Free</button>`;
+    else cta = `<button class="btn${p.recommended || cur === 'creator' ? ' pri' : ''} wide" data-act="checkout" data-plan="${id}" data-iv="${BILL_IV}">${cur && cur !== 'free' ? 'Switch to ' : 'Upgrade to '}${p.name}</button>`;
+    return `<article class="plan${isCur ? ' cur' : p.recommended && !cur ? ' rec' : ''}"><h3>${p.name}${isCur ? '<span class="tag cur">Your plan</span>' : p.recommended ? '<span class="tag">Recommended</span>' : ''}</h3>
+      <p class="note" style="margin:-6px 0 0">${esc(p.tagline)}</p>${priceHTML(p, BILL_IV)}
+      <ul>${p.features.map(f => `<li>${ic('check')}<span>${esc(f)}</span></li>`).join('')}</ul>${cta}</article>`;
+  }).join('');
+}
+function renderPlans() {
+  $$('[data-bill-toggle] button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.iv === BILL_IV)));
+  const w = $('#wPlans'); if (w) w.innerHTML = plansHTML('welcome');
+  const a = $('#appPlans'); if (a) a.innerHTML = plansHTML('app');
+  const n = $('#plansNote');
+  if (n) n.textContent = S.mode !== 'server' ? 'Plans and billing switch on when the HookLine server is live. Right now HookLine runs in direct mode with the owner\'s keys.'
+    : S.me && S.me.unlimited ? 'You have admin access, so every limit is off.' : `You're on ${planInfo().name}. Limits reset on the 1st.`;
+}
+async function checkout(plan, iv) {
+  if (S.mode !== 'server') { toast('Billing isn\'t live yet'); return; }
+  toast('Opening secure checkout…');
+  try { const r = await api('/api/billing/checkout', { plan, interval: iv }); location.href = r.url; }
+  catch (e) { toast(e.message); }
+}
+async function portal() {
+  if (S.mode !== 'server') { toast('Billing isn\'t live yet'); return; }
+  toast('Opening billing…');
+  try { const r = await api('/api/billing/portal', {}); location.href = r.url; } catch (e) { toast(e.message); }
+}
+
+/* ---------- AI connections ---------- */
+const TOOL_HELP = [['scan_niche', 'Scan a niche: trending, breakouts, post times, keywords, title patterns'], ['get_breakouts', 'Videos beating their channel\'s size'], ['get_best_post_times', 'The heat map\'s best windows, in your time zone'],
+  ['analyze_video', 'Stats, tags, description and thumbnails for any link'], ['breakdown_video', 'AI breakdown of why a video worked'], ['niche_brief', 'AI brief of a niche'], ['generate_content_pack', 'Write a pack and save it to your planner'],
+  ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['get_usage', 'Your plan and what\'s left']];
+let NEWTOK = null;
+async function renderConnections() {
+  const o = $('#connOut');
+  if (S.mode !== 'server') {
+    o.innerHTML = `<div class="panel" style="max-width:720px"><h3 style="font-size:17px;margin-bottom:8px">AI connections switch on with the HookLine server</h3><p class="note">Claude, ChatGPT and other AI tools connect through HookLine's server, which signs them in to your account and keeps them inside your plan. ${isAdmin() ? 'Deploy it with the steps in docs/LAUNCH.md, then paste its address into v2/config.js.' : 'It isn\'t deployed yet.'}</p></div>`;
+    return;
+  }
+  o.innerHTML = '<p class="status"><span class="spin"></span>Loading your connections…</p>';
+  let c;
+  try { c = await api('/api/connections'); } catch (e) { o.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const url = c.mcpUrl;
+  o.innerHTML = `<div class="conn-grid"><div class="stack">
+    <div class="panel"><div class="panel-h"><span>Connector address</span></div>
+      <div class="urlbox"><code>${esc(url)}</code><button class="btn sm" data-act="copy" data-c="${clip(url)}">${ic('copy')}Copy</button></div>
+      <p class="note" style="margin:10px 0 0">Paste this into your AI tool. It opens HookLine so you can sign in and press Allow. Everything it does uses your ${esc(planInfo().name)} plan.</p>
+      <div class="howto">
+        <details open><summary>Claude</summary><ol><li>Add a custom connector and paste the address above.</li><li>Claude opens HookLine: sign in if asked, then press Allow.</li><li>Ask: “Use HookLine to scan stickman animation and write me a Short.”</li></ol></details>
+        <details><summary>ChatGPT</summary><ol><li>Create a custom connector with the address above and choose OAuth sign-in.</li><li>Sign in to HookLine when ChatGPT opens it, then press Allow.</li></ol></details>
+        <details><summary>Claude Code</summary><pre class="code">claude mcp add --transport http hookline ${esc(url)}</pre><ol><li>Then run <code>/mcp</code> in Claude Code and pick hookline to sign in.</li></ol></details>
+        <details><summary>Other tools and scripts</summary><ol><li>Create a personal token on the right.</li><li>Send it as a header: <code>Authorization: Bearer hlp_…</code></li></ol><pre class="code">{
+  "mcpServers": {
+    "hookline": {
+      "url": "${esc(url)}",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}</pre></details>
+      </div></div>
+    <div class="panel"><div class="panel-h"><span>What AI tools can do</span><span class="num dim">${TOOL_HELP.length} tools</span></div><div class="tool-list">${TOOL_HELP.map(([n, d]) => `<div><code>${n}</code><span>${esc(d)}</span></div>`).join('')}</div></div>
+  </div><div class="stack">
+    <div class="panel"><div class="panel-h"><span>Connected apps</span></div>${c.apps.length ? c.apps.map(a => `<div class="item"><div><b>${esc(a.name)}</b><span>Connected ${esc(new Date(a.createdAt).toLocaleDateString())}${a.lastUsed ? ', last used ' + esc(since((Date.now() - a.lastUsed) / 36e5)) : ''}</span></div><button class="btn sm danger" data-act="rm-app" data-id="${esc(a.id)}">Remove</button></div>`).join('') : '<p class="note" style="margin:0">No apps yet. Add the connector address to your AI tool to see it here.</p>'}</div>
+    <div class="panel"><div class="panel-h"><span>Personal tokens</span></div><p class="note" style="margin-top:-6px">For tools that take a header instead of a sign-in. A token works like your password: keep it private.</p>
+      ${NEWTOK ? `<div class="newtok"><b>Copy your new token now. It won't be shown again.</b><div class="urlbox"><code>${esc(NEWTOK.token)}</code><button class="btn sm" data-act="copy" data-c="${clip(NEWTOK.token)}">${ic('copy')}Copy</button></div></div>` : ''}
+      <form class="keyrow" id="tokForm" autocomplete="off"><input id="tokName" maxlength="60" placeholder="Name, for example Claude Code" aria-label="Token name"><button class="btn" type="submit">${ic('key')}Create</button></form>
+      <div style="margin-top:8px">${c.tokens.map(t => `<div class="item"><div><b>${esc(t.name)}</b><span><span class="num">${esc(t.prefix)}…</span>, created ${esc(new Date(t.createdAt).toLocaleDateString())}${t.lastUsed ? ', last used ' + esc(since((Date.now() - t.lastUsed) / 36e5)) : ''}</span></div><button class="btn sm danger" data-act="rm-token" data-id="${esc(t.id)}">Delete</button></div>`).join('')}</div></div>
+  </div></div>`;
+  NEWTOK = null;
+}
+
+/* ---------- OAuth consent (an AI tool asked to connect) ---------- */
+async function renderConsent(id) {
+  const o = $('#consentOut');
+  if (S.mode !== 'server') { o.innerHTML = '<div class="panel"><h2>Connections aren\'t live yet</h2><p class="note">The HookLine server isn\'t deployed, so AI tools can\'t connect.</p></div>'; return; }
+  o.innerHTML = '<p class="status"><span class="spin"></span>Checking the request…</p>';
+  try {
+    const r = await api('/api/oauth/request/' + encodeURIComponent(id));
+    o.innerHTML = `<div class="panel"><div class="from"><span class="tally"></span><span>Signed in as ${esc(S.user.email)}</span></div>
+      <h2>Allow ${esc(r.clientName)} to use HookLine?</h2>
+      <p>${esc(r.clientName)} will be able to:</p>
+      <ul><li>Scan niches and read trending videos, breakouts and post times</li><li>Analyze YouTube videos and write AI briefs and breakdowns</li><li>Write content packs and save them to your library</li><li>Change the status and post time of your saved packs</li><li>See your plan and what's left this month</li></ul>
+      <p class="note">It can't see your password or payment details. Everything it does counts toward your ${esc(planInfo().name)} plan. You'll go back to <b>${esc(r.redirectHost)}</b>. Remove it anytime under AI connections.</p>
+      <div class="row"><button class="btn" data-act="consent" data-id="${esc(id)}" data-allow="0">Don't allow</button><button class="btn pri" data-act="consent" data-id="${esc(id)}" data-allow="1">Allow</button></div></div>`;
+  } catch (e) { o.innerHTML = `<div class="panel"><h2>This request can't be used</h2><p class="note">${esc(e.message)}</p><a class="btn" href="#home">Go to HookLine</a></div>`; }
+}
+async function consent(id, allow, btn) {
+  btn.disabled = true;
+  try { const r = await api('/api/oauth/approve', { id, allow }); $('#consentOut').innerHTML = `<div class="panel"><h2>${allow ? 'Connected' : 'Not connected'}</h2><p class="note">Taking you back…</p></div>`; location.href = r.redirect; }
+  catch (e) { btn.disabled = false; toast(e.message); }
+}
+
+/* ---------- account ---------- */
+async function renderAccount() {
+  const o = $('#acctOut'), u = S.user, me = S.me;
+  if (!u) return;
+  const p = planInfo(), b = me && me.billing;
+  const opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const regions = ['US', 'GB', 'CA', 'AU', 'IN', 'PH', 'DE', 'FR', 'BR', 'MX', 'ES', 'JP'], langs = [['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['fr', 'French'], ['de', 'German'], ['hi', 'Hindi'], ['ja', 'Japanese']];
+  o.innerHTML = `<div class="acct">
+    <nav class="panel phone-only linklist" aria-label="More"><a href="#connections"><span class="t"><b>AI connections</b><span>Use HookLine from Claude, ChatGPT and other tools</span></span>${ic('chev')}</a><a href="#plans"><span class="t"><b>Plans</b><span>${S.mode === 'server' ? 'You\'re on ' + esc(p.name) : 'Compare plans'}</span></span>${ic('chev')}</a></nav>
+    <div class="panel"><h3>Profile</h3><dl class="kv"><dt>Email</dt><dd>${esc(u.email)}</dd><dt>Plan</dt><dd>${S.mode === 'direct' ? 'Direct mode (owner keys)' : me && me.unlimited ? 'Admin, no limits' : esc(p.name)}</dd><dt>Time zone</dt><dd>${esc(TZ)}</dd></dl>
+      <div class="row" style="margin-top:14px"><button class="btn" data-act="signout">Sign out</button></div></div>
+    <div class="panel" id="billing"><h3>Plan and billing</h3>${S.mode === 'server' && me ? `<div class="meters" style="margin-bottom:16px">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div>
+      ${b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
+      <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${b && b.status ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
+      : `<p class="note" style="margin:0">Billing switches on when the HookLine server is live. Until then there are no limits and nothing to pay.</p>`}</div>
+    <div class="panel"><h3>Research settings</h3><div class="grid2"><label>Region<select id="setRegion">${regions.map(r => opt(r, r, cfg.region)).join('')}</select></label><label>Language<select id="setLang">${langs.map(([v, l]) => opt(v, l, cfg.lang)).join('')}</select></label></div>
+      <p class="note" style="margin:10px 0 0">Scans search YouTube in this region and language. Times show in ${esc(TZ)}.</p></div>
+    <div class="panel"><h3>Channel profiles</h3>${ST.profiles.map((x, i) => `<div class="item"><div><b>${esc(x.chan || 'Profile ' + (i + 1))}</b><span>${x.days.length ? esc([...x.days].sort().map(d => DAYS[d]).join(', ') + ' at ' + hr(x.hour, true)) : 'No schedule'}</span></div>${ST.profiles.length > 1 ? `<button class="btn sm danger" data-act="rm-profile" data-id="${esc(x.id)}">Delete</button>` : ''}</div>`).join('')}
+      <p class="note" style="margin:10px 0 0">${maxProfiles() > 1 ? `Your plan keeps up to ${maxProfiles()} profiles. Add and switch them under “Your channel” in the Studio.` : 'Creator and Studio keep several channel profiles, each with its own topic and upload schedule.'}</p></div>
+    ${isAdmin() ? `<div class="panel" id="adminBox"><h3>Admin</h3><p class="note" id="srvStatus">${S.mode === 'server' ? `Server ${esc(me?.server?.version || '')} is live. Payments ${me?.server?.payments ? 'on' : 'off'}.${me?.quotaToday ? ` YouTube today: <span class="num">${esc(num(me.quotaToday.used))}</span> of ${esc(num(me.quotaToday.limit))} units.` : ''}` : 'Direct mode: the server isn\'t connected, so the app uses the shared keys below.'}</p>
+      ${S.mode === 'direct' ? `<div class="form" style="margin-top:10px"><label>YouTube Data API key<input id="fbYt" type="password" autocomplete="off" spellcheck="false" value="${esc(cfg.key)}" placeholder="AIza…"></label><label>Gemini API key<input id="fbGem" type="password" autocomplete="off" spellcheck="false" value="${esc(cfg.gkey)}" placeholder="AQ.… or AIza…"></label><div class="row"><button class="btn sm" data-act="keys-show">Show</button><button class="btn sm pri" data-act="keys-save">Save keys</button><span class="note" id="keysOut"></span></div></div>` : ''}
+      <h3 style="margin-top:20px">People</h3><p class="note">Change access or give someone a plan without billing.</p><div id="teamList"><p class="note">Loading…</p></div></div>` : ''}
+    <div class="panel"><h3>This device</h3><div class="row"><button class="btn sm" data-act="clear-cache">Clear cached scans</button></div><p class="note" style="margin:10px 0 0">On iPhone, tap Share, then Add to Home Screen so HookLine opens like an app.</p></div>
+  </div>`;
+  if (isAdmin()) loadTeam();
+  if (location.hash.startsWith('#billing')) setTimeout(() => $('#billing')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}
+async function loadTeam() {
+  const o = $('#teamList'); if (!o) return;
+  try {
+    const order = { pending: 0, admin: 1, member: 2, user: 3, blocked: 4 };
+    const us = (await FB.api.users()).sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
+    const roles = { user: 'User', member: 'Team (v1)', admin: 'Admin', pending: 'Pending', blocked: 'Blocked' };
+    o.innerHTML = us.map(x => `<div class="member"><div><b>${esc(x.email || x.uid)}</b><span>${esc(roles[x.role] || x.role)}${x.uid === S.user.uid ? ', you' : ''}${x.billing?.status ? ', paying' : ''}</span></div>${x.uid === S.user.uid ? '<span></span><span></span>' : `<select data-uid="${esc(x.uid)}" data-field="role" aria-label="Access for ${esc(x.email)}">${Object.keys(roles).map(r => `<option value="${r}"${x.role === r ? ' selected' : ''}>${roles[r]}</option>`).join('')}</select>
+      <select data-uid="${esc(x.uid)}" data-field="plan" aria-label="Plan for ${esc(x.email)}">${HLP.ORDER.map(id => `<option value="${id}"${(x.plan || 'free') === id ? ' selected' : ''}>${HLP.PLANS[id].name}</option>`).join('')}</select>`}</div>`).join('') || '<p class="note">No accounts yet.</p>';
+  } catch (e) { o.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+}
+
+/* ---------- sign in ---------- */
+const authMsg = e => {
+  const c = (e && e.code) || '';
+  if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'Wrong email or password.';
+  if (/email-already-in-use/.test(c)) return 'That email already has an account. Sign in instead.';
+  if (/weak-password/.test(c)) return 'Use at least 6 characters.';
+  if (/too-many-requests/.test(c)) return 'Too many tries. Wait a minute and try again.';
+  if (/popup-closed|cancelled-popup/.test(c)) return '';
+  if (/popup-blocked|operation-not-supported|web-storage/.test(c)) return 'Google sign-in is blocked in this browser. Use email and password, or open HookLine in Safari or Chrome.';
+  if (/unauthorized-domain/.test(c)) return 'This site isn\'t on Firebase\'s authorized domains yet.';
+  return (e && e.message) || 'Something went wrong.';
+};
+function authSheet(state, msg = '') {
+  const d = $('#authSheet'), b = $('#authBody');
+  const close = `<button class="ib" type="button" data-g="close" aria-label="Close">${ic('x')}</button>`;
+  const why = location.hash.startsWith('#connect/') ? '<p class="note">Sign in to connect your AI tool to HookLine.</p>' : '';
+  if (state === 'login' || state === 'signup') b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">${state === 'login' ? 'Sign in' : 'Create your account'}</h2>${close}</div>${why}
+    ${state === 'signup' ? '<p class="note">Free plan: 5 niche scans and 10 AI packs a month. No card needed.</p>' : ''}
+    <button class="btn wide" type="button" data-g="google">Continue with Google</button><div class="or">or with email</div>
+    <form id="authForm" class="form" data-mode="${state}">
+      <label>Email<input id="authEmail" type="email" autocomplete="email" autocapitalize="off" required></label>
+      <label>Password<input id="authPass" type="password" autocomplete="${state === 'login' ? 'current-password' : 'new-password'}" minlength="6" required></label>
+      <p class="note" id="authErr" role="alert" style="margin:0;color:#ff8d90">${esc(msg)}</p>
+      <button class="btn pri lg" id="authGo">${state === 'login' ? 'Sign in' : 'Create account'}</button>
+    </form>
+    <div class="row" style="justify-content:space-between">${state === 'login' ? '<button class="btn sm ghost" type="button" data-g="signup">Create an account</button><button class="btn sm ghost" type="button" data-g="reset">Forgot password?</button>' : '<button class="btn sm ghost" type="button" data-g="login">I already have an account</button>'}</div>`;
+  else if (state === 'verify') b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">Check your email</h2></div><p>We sent a link to <b>${esc(S.user?.email)}</b>. Open it, then come back and press Continue.</p>
+    <button class="btn pri lg" data-g="recheck">Continue</button><div class="row"><button class="btn sm ghost" data-g="resend">Send the email again</button><button class="btn sm ghost" data-g="signout">Sign out</button></div>`;
+  else if (state === 'soon') b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">You're on the list</h2></div><p>You're signed in as <b>${esc(S.user?.email)}</b>. HookLine is opening to everyone soon, and your Free plan will be ready the moment it does.</p><button class="btn" data-g="recheck">Check again</button><button class="btn sm ghost" data-g="signout">Sign out</button>`;
+  else if (state === 'blocked') b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">No access</h2></div><p>This account doesn't have access to HookLine.</p><button class="btn sm" data-g="signout">Sign out</button>`;
+  else if (state === 'loading') b.innerHTML = `<p class="status" style="margin:0"><span class="spin"></span>${esc(msg || 'Signing you in…')}</p>`;
+  else b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">Can't sign in right now</h2>${close}</div><p class="note">${esc(msg)}</p><button class="btn" data-g="retry">Try again</button>`;
+  if (!d.open) d.showModal();
+  setTimeout(() => $('#authEmail')?.focus(), 60);
+}
+const closeAuth = () => { const d = $('#authSheet'); if (d.open) d.close(); };
+
+/* ---------- welcome ---------- */
+function renderWelcome() {
+  const pattern = [.1, .25, .15, .55, .8, .45, .3, .1, .2, .35, .2, .5, .7, .9, .4, .15, .1, .15, .3, .45, .6, .5, .25, .1, .15, .3, .25, .6, .85, .7, .35, .2, .2, .4, .3, .65, 1, .8, .5, .25, .3, .45, .4, .7, .95, .85, .6, .3, .25, .35, .3, .5, .75, .6, .4, .2];
+  let h = '<span></span>' + [...Array(8)].map((_, b) => `<span>${hr(b * 3)}</span>`).join('');
+  DAYS.forEach((d, i) => { h += `<span>${d}</span>` + [...Array(8)].map((_, b) => `<i style="background:${heatColor(pattern[i * 8 + b])}"></i>`).join(''); });
+  $('#wHeat').innerHTML = h;
+  renderPlans();
+  const tc = $('#wTc'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tick = () => { const n = new Date(); tc.textContent = [n.getHours(), n.getMinutes(), n.getSeconds()].map(x => String(x).padStart(2, '0')).join(':') + ':' + String(Math.floor(n.getMilliseconds() / 40)).padStart(2, '0'); };
+  tick(); clearInterval(renderWelcome.t); if (!still) renderWelcome.t = setInterval(tick, 1000);
+}
+function showWelcome() { $('#boot').hidden = true; $('#app').hidden = true; $('#welcome').hidden = false; renderWelcome(); }
+function showApp() { $('#boot').hidden = true; $('#welcome').hidden = true; $('#app').hidden = false; clearInterval(renderWelcome.t); }
+
+/* ---------- session ---------- */
+async function onAuth(u) {
+  S.user = u; S.prof = null; S.me = null; S.mode = null;
+  if (!u) { cfg.key = cfg.gkey = cfg.akey = ''; closeSheet(); showWelcome(); if (location.hash.startsWith('#connect/')) authSheet('login'); else closeAuth(); return; }
+  const pw = (u.providerData || []).some(p => p.providerId === 'password');
+  if (pw && !u.emailVerified) { showWelcome(); authSheet('verify'); return; }
+  authSheet('loading');
+  try {
+    S.prof = await FB.api.profile(u);
+    if (S.prof.role === 'blocked') { authSheet('blocked'); return; }
+    if (API) {
+      try { S.me = await api('/api/me'); S.mode = 'server'; }
+      catch (e) { if (e.status === 403) { authSheet(e.code === 'verify' ? 'verify' : 'blocked'); return; } console.warn('server unavailable, trying direct mode', e.message); }
+    }
+    if (!S.mode) {
+      if (S.prof.role !== 'admin' && S.prof.role !== 'member') { showWelcome(); authSheet('soon'); return; }
+      const k = await FB.api.keys(); cfg.key = k.youtubeKey || ''; cfg.gkey = k.geminiKey || ''; cfg.akey = k.anthropicKey || '';
+      S.mode = 'direct';
+    }
+    closeAuth(); showApp();
+    $('#avatar').textContent = (u.email || '?')[0].toUpperCase();
+    try { const m = await FB.api.meta(); if (m.profiles && m.profiles.length) { ST.profiles = m.profiles; ST.prof = m.prof || m.profiles[0].id; saveST(false); syncStudioForm(); } } catch {}
+    renderUsage(); syncAiToggle(); renderPlans(); route();
+    loadSaved();
+    const intent = LS.get('intent', null); LS.del('intent');
+    if (intent && intent !== 'free' && S.mode === 'server' && S.me && S.me.plan === 'free' && !S.me.unlimited) checkout(intent, BILL_IV);
+    if (S.mode === 'direct' && isAdmin() && (!cfg.key || !cfg.gkey)) toast('Add the shared YouTube and Gemini keys under Account');
+  } catch (e) { authSheet('error', e.message || String(e)); }
+}
+function startFB() {
+  const t = setTimeout(() => { if (!FB.api) { showWelcome(); authSheet('error', 'The sign-in service didn\'t load. Check your connection.'); } }, 15000);
+  const begin = () => {
+    clearTimeout(t); FB.api = window.HL_FB;
+    if (!FB.api || FB.api.error || !FB.api.enabled) { showWelcome(); authSheet('error', (FB.api && FB.api.error) || 'Sign-in isn\'t set up.'); return; }
+    FB.api.onUser(onAuth);
+  };
+  if (window.HL_FB) begin(); else window.addEventListener('hl-fb', begin, { once: true });
+}
+
+/* ---------- routing ---------- */
+const VIEWS = { home: 'Home', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
+function route() {
+  if ($('#app').hidden) return;
+  const raw = location.hash.slice(1);
+  let v = raw.split(/[/?]/)[0];
+  if (v === 'billing') v = 'account';
+  if (!VIEWS[v]) v = 'home';
+  $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  $$('.nav a, .tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#topTitle').textContent = VIEWS[v];
+  document.title = VIEWS[v] + ' · HookLine';
+  if (v === 'home') renderHome();
+  else if (v === 'niche') renderNiche();
+  else if (v === 'studio') { if (!$('#studioOut').innerHTML) renderPacks(); syncCost(); }
+  else if (v === 'analyzer') renderAnalyzer();
+  else if (v === 'saved') renderSaved();
+  else if (v === 'plans') { renderPlans(); refreshMe().then(renderPlans); }
+  else if (v === 'connections') renderConnections();
+  else if (v === 'connect') renderConsent(raw.split('/')[1] || '');
+  else if (v === 'account') renderAccount();
+  if (/[?]upgraded=1/.test(raw)) { toast('Thanks! Your plan updates in a few seconds'); setTimeout(() => refreshMe().then(() => { renderAccount(); renderUsage(); }), 2500); history.replaceState(null, '', '#billing'); }
+}
+const go = v => { if (location.hash !== '#' + v) location.hash = v; else route(); window.scrollTo(0, 0); };
+const findVid = id => (SCAN && SCAN.videos.find(v => v.id === id)) || (AV && AV.id === id ? AV : null);
+function openPack(p) { ST.packs = [p]; ST.view = 0; ST.savedView = true; go('studio'); renderPacks(); if (innerWidth < 1100) setTimeout(() => $('#studioOut').scrollIntoView({ block: 'start' }), 30); }
+
+/* ---------- events ---------- */
+document.addEventListener('click', async e => {
+  const g = e.target.closest('[data-auth]');
+  if (g) { e.preventDefault(); if (g.dataset.intent) LS.set('intent', g.dataset.intent); authSheet(g.dataset.auth); return; }
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act, d = t.dataset;
+  if (a === 'copy') copy(CLIP.get(d.c) || '');
+  else if (a === 'sheet-close') closeSheet();
+  else if (a === 'q') { go('niche'); runScan(d.q).catch(() => {}); }
+  else if (a === 'refresh') runScan(SCAN.q, { force: true }).catch(() => {});
+  else if (a === 'sub') { NS.sub = d.k; renderNiche(); }
+  else if (a === 'fmt') { NS.f = d.f; renderNiche(); }
+  else if (a === 'kw') { $('#nicheQ').value = (SCAN.q + ' ' + d.k).trim(); $('#nicheQ').focus(); window.scrollTo(0, 0); toast('Press Scan to search this'); }
+  else if (a === 'cell') { $$('.cell.sel').forEach(c => c.classList.remove('sel')); t.classList.add('sel'); $('#cellinfo').innerHTML = `${DAYS_LONG[d.d]}, ${blk(+d.b, true)}: ${d.n} video${d.n > 1 ? 's' : ''} posted, growing ${d.a}× the niche's median speed. <button class="btn sm" style="margin-left:6px" data-act="cell-show" data-d="${esc(d.d)}" data-b="${esc(d.b)}">Show ${+d.n > 1 ? 'these ' + esc(d.n) + ' videos' : 'this video'}</button>`; }
+  else if (a === 'cell-show') { NS.pf.day = String(d.d); NS.pf.time = 'b' + d.b; NS.sub = 'trend'; NS.pfOpen = true; renderNiche(); }
+  else if (a === 'pf-clear') { NS.pf = { ...PF0, sort: NS.pf.sort }; renderNiche(); }
+  else if (a === 'analyze') { go('analyzer'); analyzeVideo(d.id); }
+  else if (a === 'an-recent') analyzeVideo(d.id);
+  else if (a === 'seed') {
+    const v = findVid(d.id); if (!v || $('#stGo').disabled) return;
+    t.disabled = true;
+    let full = v; if (S.mode !== 'server' || left('analyses') > 0) { try { full = await getVideo(d.id); } catch {} }
+    t.disabled = false;
+    setSeed(full); if (SCAN) $('#stNiche').value = SCAN.q;
+    ST.fmt = full.isShort ? 'short' : 'long'; ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; syncFmt(); saveST();
+    go('studio'); generate();
+  }
+  else if (a === 'clear-seed') setSeed(null);
+  else if (a === 'to-studio') { $('#stNiche').value = SCAN.q; setSeed(null); saveST(); go('studio'); }
+  else if (a === 'brief-retry') fillBrief(true);
+  else if (a === 'break-retry') fillBreakdown(true);
+  else if (a === 'idea-studio') {
+    const i = IDEAS.get(d.k); if (!i || $('#stGo').disabled) return;
+    if (i.fromVideo && AV) { t.disabled = true; setSeed(AV); $('#stNiche').value = await nicheFor(AV); ST.style = 'match'; $('#stStyle').value = 'match'; t.disabled = false; }
+    else { $('#stNiche').value = i.niche; setSeed(null); }
+    $('#stNotes').value = `Build this idea: "${i.title}". ${i.hook}`;
+    ST.fmt = i.fmt; syncFmt(); saveST(); go('studio'); generate();
+  }
+  else if (a === 'an-gen') { if ($('#stGo').disabled) return; t.disabled = true; const nn = await nicheFor(AV); t.disabled = false; setSeed(AV); $('#stNiche').value = nn; ST.fmt = AV.isShort ? 'short' : 'long'; ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; syncFmt(); saveST(); go('studio'); generate(); }
+  else if (a === 'an-scan') { const nn = await nicheFor(AV); go('niche'); runScan(nn).catch(() => {}); }
+  else if (a === 'thumb') saveThumb(d.u);
+  else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
+  else if (a === 'save-pack') {
+    const p = ST.packs.find(x => x.id === d.id); if (!p) return;
+    if (await savePack(p)) { t.textContent = 'Saved'; t.disabled = true; toast(p.postAt ? 'Saved to your planner for ' + fmtWhen(p.postAt) : 'Saved'); }
+  }
+  else if (a === 'del-saved') {
+    const p = SAVED.find(x => x.id === d.id); if (!p) return;
+    if (!confirm(`Delete “${p.idea?.name || 'this pack'}”? This can't be undone.`)) return;
+    await deletePack(d.id); toast('Deleted');
+    if (location.hash.startsWith('#studio')) { ST.packs = []; ST.savedView = false; go('saved'); } else renderSaved();
+  }
+  else if (a === 'open-saved') { const p = SAVED.find(x => x.id === d.id); if (p) openPack(p); }
+  else if (a === 'mark') { await updatePack(d.id, { status: d.s }); toast('Marked as ' + statusLabel(d.s).toLowerCase()); renderHome(); }
+  else if (a === 'sv-view') { SV.view = d.k; renderSaved(); }
+  else if (a === 'sv-cal') { SV.view = 'cal'; LS.set('sv', SV); }
+  else if (a === 'sv-f') { SV.f = d.k; renderSaved(); }
+  else if (a === 'export-csv') exportCsv();
+  else if (a === 'regen') { if (!t.disabled) generate(); }
+  else if (a === 'checkout') { closeSheet(); checkout(d.plan, d.iv || BILL_IV); }
+  else if (a === 'portal') portal();
+  else if (a === 'rm-app') { if (!confirm('Remove this app? It loses access to HookLine right away.')) return; try { await api('/api/connections/apps/' + encodeURIComponent(d.id), undefined, 'DELETE'); toast('Removed'); renderConnections(); } catch (x) { toast(x.message); } }
+  else if (a === 'rm-token') { if (!confirm('Delete this token? Anything using it stops working.')) return; try { await api('/api/connections/tokens/' + encodeURIComponent(d.id), undefined, 'DELETE'); toast('Deleted'); renderConnections(); } catch (x) { toast(x.message); } }
+  else if (a === 'consent') consent(d.id, d.allow === '1', t);
+  else if (a === 'signout') { FB.api.signOut(); location.hash = ''; }
+  else if (a === 'rm-profile') { if (ST.profiles.length < 2) return; ST.profiles = ST.profiles.filter(x => x.id !== d.id); if (ST.prof === d.id) ST.prof = ST.profiles[0].id; saveST(); syncStudioForm(); renderAccount(); }
+  else if (a === 'keys-show') { const show = $('#fbYt').type === 'password'; ['#fbYt', '#fbGem'].forEach(x => $(x).type = show ? 'text' : 'password'); t.textContent = show ? 'Hide' : 'Show'; }
+  else if (a === 'keys-save') {
+    const o = $('#keysOut'); o.textContent = 'Saving…';
+    try { const k = { youtubeKey: $('#fbYt').value.trim(), geminiKey: $('#fbGem').value.trim() }; await FB.api.saveKeys(k); cfg.key = k.youtubeKey; cfg.gkey = k.geminiKey; LS.del('gmodels'); syncAiToggle(); o.textContent = 'Saved for the team'; }
+    catch (x) { o.textContent = x.message; }
+  }
+  else if (a === 'clear-cache') { LS.get('scanidx', []).forEach(k => LS.del('scan:' + k)); LS.set('scanidx', []); toast('Cached scans cleared'); }
+});
+$('#authSheet').addEventListener('submit', async e => {
+  const f = e.target.closest('#authForm'); if (!f) return; e.preventDefault();
+  const btn = $('#authGo'), err = $('#authErr'), em = $('#authEmail').value.trim(), pw = $('#authPass').value;
+  btn.disabled = true; err.textContent = '';
+  try { if (f.dataset.mode === 'signup') { await FB.api.signUp(em, pw); toast('Account created. Check your email for the link.'); } else await FB.api.signIn(em, pw); }
+  catch (x) { err.textContent = authMsg(x); btn.disabled = false; }
+});
+$('#authSheet').addEventListener('click', async e => {
+  const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
+  if (g === 'login' || g === 'signup') authSheet(g);
+  else if (g === 'close') closeAuth();
+  else if (g === 'google') { try { await FB.api.google(); } catch (x) { const m = authMsg(x); if (m) { const er = $('#authErr'); if (er) er.textContent = m; else toast(m); } } }
+  else if (g === 'reset') { const em = ($('#authEmail')?.value || '').trim(); if (!em) { $('#authErr').textContent = 'Type your email above first.'; return; } try { await FB.api.reset(em); $('#authErr').style.color = 'var(--pos)'; $('#authErr').textContent = 'Reset link sent. Check your email.'; } catch (x) { $('#authErr').textContent = authMsg(x); } }
+  else if (g === 'signout') { closeAuth(); FB.api.signOut(); }
+  else if (g === 'resend') { try { await FB.api.resendVerify(); toast('Email sent'); } catch (x) { toast(authMsg(x)); } }
+  else if (g === 'recheck') { authSheet('loading', 'Checking…'); try { onAuth(await FB.api.reload()); } catch (x) { authSheet('error', x.message); } }
+  else if (g === 'retry') location.reload();
+});
+document.addEventListener('click', e => { const b = e.target.closest('[data-bill-toggle] button'); if (!b) return; BILL_IV = b.dataset.iv; LS.set('billiv', BILL_IV); renderPlans(); });
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.closest('[data-pf]') && SCAN) {
+    const k = t.dataset.pf; NS.pf[k] = t.value; NS.pfOpen = true;
+    if (k === 'when' && t.value === 'custom' && !NS.pf.from && !NS.pf.to) { NS.pf.from = toLocalInput(Math.max(SCAN.at - SCAN.days * 864e5, Date.now() - 7 * 864e5)); NS.pf.to = toLocalInput(Date.now()); }
+    if (k === 'when' && t.value !== 'custom') { NS.pf.from = ''; NS.pf.to = ''; }
+    renderNiche();
+  } else if (t.dataset.planStatus) { await updatePack(t.dataset.planStatus, { status: t.value }); ST.packs[0] && (ST.packs[0].status = t.value); toast('Moved to ' + statusLabel(t.value).toLowerCase()); }
+  else if (t.dataset.planAt) { const ms = t.value ? +new Date(t.value) : null; await updatePack(t.dataset.planAt, { postAt: ms }); renderPacks(); toast(ms ? 'Post time set' : 'Post time cleared'); }
+  else if (t.id === 'setRegion' || t.id === 'setLang') { cfg.region = $('#setRegion').value; cfg.lang = $('#setLang').value; saveCfg(); toast('Saved. New scans use this setting'); }
+  else if (t.id === 'stProfile') {
+    if (t.value === 'new') { const id = 'p' + Date.now().toString(36); ST.profiles.push({ id, chan: '', days: [], hour: 18 }); ST.prof = id; }
+    else ST.prof = t.value;
+    saveST(); syncStudioForm(); $('#stChanBox').open = true; $('#stChan').focus();
+  } else if (t.dataset.uid) {
+    try { await FB.api.setUser(t.dataset.uid, { [t.dataset.field]: t.value }); toast(t.dataset.field === 'plan' ? 'Plan updated' : 'Access updated'); loadTeam(); } catch (x) { toast(x.message); }
+  }
+});
+document.addEventListener('toggle', e => { if (e.target.id === 'pfBox') NS.pfOpen = e.target.open; }, true);
+$('#stFmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.fmt = b.dataset.f; syncFmt(); saveST(); });
+$('#stStyle').addEventListener('change', e => { ST.style = e.target.value; $('#stCustomWrap').hidden = ST.style !== 'custom'; saveST(); });
+$('#stTool').addEventListener('change', e => { ST.tool = e.target.value; saveST(); });
+$('#stDays').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const p = prof(), d = +b.dataset.d; p.days = p.days.includes(d) ? p.days.filter(x => x !== d) : [...p.days, d]; saveST(); });
+$('#stHour').addEventListener('change', () => saveST());
+$('#stChan').addEventListener('change', () => { saveST(); renderChanSum(); });
+$('#stAi').addEventListener('change', syncCost);
+$('#nicheForm').addEventListener('submit', e => { e.preventDefault(); runScan($('#nicheQ').value).catch(() => {}); });
+$('#days').addEventListener('change', () => { if (SCAN) runScan(SCAN.q).catch(() => {}); });
+$('#studioForm').addEventListener('submit', e => { e.preventDefault(); generate(); });
+$('#anForm').addEventListener('submit', e => { e.preventDefault(); analyzeVideo($('#anUrl').value); });
+$('#cmdForm').addEventListener('submit', e => {
+  e.preventDefault(); const q = $('#cmdQ').value.trim(); if (!q) return;
+  if (HLE.vidId(q) && /youtu|^[\w-]{11}$/.test(q)) { go('analyzer'); analyzeVideo(q); } else { go('niche'); runScan(q).catch(() => {}); }
+  $('#cmdQ').value = '';
+});
+$('#anPaste').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); $('#anUrl').value = t; if (HLE.vidId(t)) analyzeVideo(t); }
+  catch { $('#anUrl').focus(); toast('Press and hold the box, then tap Paste'); }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'tokForm') return; e.preventDefault();
+  try { NEWTOK = await api('/api/connections/tokens', { name: $('#tokName').value.trim() || 'Personal token' }); renderConnections(); } catch (x) { toast(x.message); }
+});
+$('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
+$('#authSheet').addEventListener('click', e => { if (e.target === $('#authSheet') && !$('#authSheet [data-g=recheck]') && !$('#authSheet .spin')) closeAuth(); });
+window.addEventListener('hashchange', () => { route(); if (!$('#welcome').hidden && location.hash.startsWith('#connect/')) authSheet('login'); });
+
+/* ---------- init ---------- */
+renderRecent(); renderAnRecent(); syncStudioForm(); renderSavedCount();
+const lastKey = LS.get('scanidx', [])[0];
+if (lastKey) { SCAN = LS.get('scan:' + lastKey, null); if (SCAN) { $('#nicheQ').value = SCAN.q; $('#days').value = String(SCAN.days); } }
+startFB();
+})();

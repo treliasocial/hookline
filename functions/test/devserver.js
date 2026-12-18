@@ -1,0 +1,14 @@
+/* Local HookLine API for trying the v2 app offline: fake YouTube, Gemini and Stripe, in-memory store.
+   node test/devserver.js 8790   (the app's test harness signs in with the token "tokA") */
+'use strict';
+const { createApp } = require('../src/api');
+const { MemoryStore } = require('../src/store');
+const { fakeFetch, fakeStripe } = require('./fakes');
+const port = +process.argv[2] || 8790;
+const store = new MemoryStore();
+const users = { tokA: { uid: 'alice', email: 'alice@example.com', email_verified: true, firebase: { sign_in_provider: 'google.com' } }, tokAdm: { uid: 'boss', email: 'owner@example.com', email_verified: true, firebase: { sign_in_provider: 'google.com' } } };
+store.set('users/boss', { email: 'owner@example.com', role: 'admin', plan: 'free' });
+const env = { YOUTUBE_API_KEY: 'yt', GEMINI_API_KEY: 'gm', STRIPE_WEBHOOK_SECRET: 'whsec', APP_URL: 'http://localhost:8765/hookline/v2/index.html', PUBLIC_URL: '', ALLOWED_ORIGINS: 'http://localhost:8765',
+  PRICE_CREATOR_MONTH: 'price_cm', PRICE_CREATOR_YEAR: 'price_cy', PRICE_STUDIO_MONTH: 'price_sm', PRICE_STUDIO_YEAR: 'price_sy' };
+createApp({ env, store, fetch: fakeFetch, stripe: fakeStripe, verifyIdToken: async t => { if (!users[t]) throw new Error('bad'); return users[t]; } })
+  .listen(port, () => console.log('dev API on http://localhost:' + port));

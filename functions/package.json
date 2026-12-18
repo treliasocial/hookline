@@ -1,0 +1,21 @@
+{
+  "name": "hookline-functions",
+  "private": true,
+  "description": "HookLine API: YouTube and Gemini proxy with plan limits, Stripe billing, OAuth and the MCP connector.",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "test": "node test/run.js",
+    "sync": "node scripts/sync-shared.js",
+    "stripe:setup": "node scripts/stripe-setup.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  }
+}

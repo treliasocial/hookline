@@ -1,0 +1,6 @@
+{
+  "indexes": [
+    { "collectionGroup": "oauth_tokens", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "uid", "order": "ASCENDING" }, { "fieldPath": "clientId", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}

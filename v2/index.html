@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121213">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HookLine">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="HookLine scans any YouTube niche with live data, finds the videos beating their channel's size and the hours they were posted, then writes your next video pack.">
+<title>HookLine</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- Loading -->
+<div id="boot" class="boot" role="status"><span class="tally"></span><span>Opening HookLine</span></div>
+
+<!-- Signed out: welcome, plans, sign in -->
+<div id="welcome" class="welcome" hidden>
+  <header class="w-top">
+    <a class="brand" href="#welcome"><span class="tally"></span>HookLine</a>
+    <nav class="w-nav" aria-label="Welcome">
+      <a href="#w-plans">Plans</a>
+      <a href="#w-connect">AI tools</a>
+      <button class="btn" data-auth="login">Sign in</button>
+    </nav>
+  </header>
+  <main class="w-main">
+    <section class="w-hero">
+      <div class="w-copy">
+        <h1>Find what's breaking out in your niche, then post the next one.</h1>
+        <p class="w-lede">HookLine scans any YouTube niche with live data, finds the videos beating their channel's size and the hours they were posted, then writes the pack for your next video: idea, hook, titles, tags and the time to post.</p>
+        <div class="w-cta"><button class="btn pri lg" data-auth="signup">Start free</button><a class="btn lg" href="#w-plans">Compare plans</a></div>
+        <p class="note">The Free plan includes 5 niche scans and 10 AI packs a month. No card needed.</p>
+      </div>
+      <figure class="w-monitor" aria-label="Illustration of HookLine's posting-time heat map">
+        <div class="mon-bar"><span class="tally live"></span><span>Posting times</span><span class="mon-tc" id="wTc">00:00:00:00</span></div>
+        <div class="mon-heat" id="wHeat"></div>
+        <figcaption>Illustration. A live scan colours each day and time by how fast the videos posted then grew.</figcaption>
+      </figure>
+    </section>
+
+    <section class="w-steps" aria-labelledby="wStepsH">
+      <h2 id="wStepsH">From a niche to a scheduled post</h2>
+      <ol>
+        <li><h3>Scan the niche</h3><p>Up to 150 recent videos: the fastest-growing, the breakouts measured against each channel's subscribers, the keywords and title patterns that win, and a heat map of posting times.</p></li>
+        <li><h3>Write the pack</h3><p>Gemini turns that research into a Shorts or longform pack that stays on your channel's one topic: hook, beats, three titles, description, tags, thumbnail text and a build prompt for your AI video tool.</p></li>
+        <li><h3>Plan the week</h3><p>Every pack lands in your planner on your upload schedule. Move it from idea to posted as you go.</p></li>
+      </ol>
+    </section>
+
+    <section class="w-connect" id="w-connect" aria-labelledby="wConnH">
+      <div>
+        <h2 id="wConnH">Use HookLine from Claude or ChatGPT</h2>
+        <p>Add HookLine as a connector and ask your AI tool to scan a niche, find breakouts, pick a post time or write a pack. It signs in to your account and uses your plan.</p>
+      </div>
+      <figure class="w-codefig"><figcaption class="note">What a request looks like</figcaption><pre class="w-code"><span class="dim">you</span>  Scan "stickman animation" and write me a Short for Saturday.
+<span class="dim">tool</span> hookline.scan_niche → hookline.generate_content_pack
+<span class="dim">tool</span> Saved "Robot Rematch" to your planner for Sat 3 PM.</pre></figure>
+    </section>
+
+    <section class="w-plans" id="w-plans" aria-labelledby="wPlansH">
+      <div class="plans-head"><h2 id="wPlansH">Plans</h2><div class="seg" role="radiogroup" aria-label="Billing period" data-bill-toggle><button type="button" role="radio" aria-checked="true" data-iv="month">Monthly</button><button type="button" role="radio" aria-checked="false" data-iv="year">Yearly, 2 months free</button></div></div>
+      <div class="plans" id="wPlans"></div>
+      <p class="note">Limits reset on the 1st of each month. Cancel anytime from Billing. Prices in US dollars.</p>
+    </section>
+  </main>
+  <footer class="w-foot"><span class="brand sm"><span class="tally"></span>HookLine</span><span class="note">YouTube data from the YouTube Data API. HookLine isn't affiliated with YouTube or Google.</span></footer>
+</div>
+
+<!-- Signed in -->
+<div id="app" class="shell" hidden>
+  <aside class="side" aria-label="Main">
+    <a class="brand" href="#home"><span class="tally" id="liveDot"></span>HookLine</a>
+    <nav class="nav">
+      <a href="#home" data-v="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+      <a href="#niche" data-v="niche"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Niche</a>
+      <a href="#studio" data-v="studio"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>Studio</a>
+      <a href="#analyzer" data-v="analyzer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>Analyzer</a>
+      <a href="#saved" data-v="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Saved<span class="count" id="savedCount" hidden></span></a>
+    </nav>
+    <nav class="nav sub" aria-label="Account">
+      <a href="#connections" data-v="connections"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></svg>AI connections</a>
+      <a href="#plans" data-v="plans"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Plans</a>
+      <a href="#account" data-v="account"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</a>
+    </nav>
+    <div class="side-foot" id="sideUsage"></div>
+  </aside>
+
+  <header class="top">
+    <a class="brand" href="#home"><span class="tally"></span>HookLine</a>
+    <h1 class="top-title" id="topTitle">Home</h1>
+    <a class="usage-chip" id="usageChip" href="#account" aria-label="Plan and usage"></a>
+    <a class="avatar" id="avatar" href="#account" aria-label="Account"></a>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- HOME -->
+    <section id="v-home" class="view" aria-labelledby="hHome">
+      <div class="page-head"><h2 id="hHome" class="display">Today</h2><p class="note" id="homeDate"></p></div>
+      <form id="cmdForm" class="cmd" autocomplete="off" role="search">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        <input id="cmdQ" type="search" enterkeyhint="go" placeholder="Scan a niche or paste a YouTube link" aria-label="Scan a niche or paste a YouTube link">
+        <button class="btn" type="submit">Go</button>
+      </form>
+      <div id="homeOut"></div>
+    </section>
+
+    <!-- NICHE -->
+    <section id="v-niche" class="view" aria-labelledby="hNiche">
+      <div class="page-head"><h2 id="hNiche" class="display">Niche</h2><p class="note">What's working in any niche right now.</p></div>
+      <form id="nicheForm" class="searchbar" autocomplete="off" role="search">
+        <input id="nicheQ" type="search" enterkeyhint="search" placeholder="Niche, for example stickman animation" aria-label="Niche">
+        <select id="days" aria-label="Time window">
+          <option value="7">7 days</option>
+          <option value="30" selected>30 days</option>
+          <option value="90">90 days</option>
+        </select>
+        <button class="btn pri" type="submit">Scan</button>
+      </form>
+      <div id="recent" class="chips"></div>
+      <div id="nicheOut"></div>
+    </section>
+
+    <!-- STUDIO -->
+    <section id="v-studio" class="view" aria-labelledby="hStudio">
+      <div class="page-head"><h2 id="hStudio" class="display">Studio</h2><p class="note">Live niche data in, a ready-to-post video pack out.</p></div>
+      <div class="studio">
+        <form id="studioForm" class="form studio-form" autocomplete="off">
+          <label>Niche<input id="stNiche" placeholder="for example stickman animation"></label>
+          <details class="chanbox" id="stChanBox">
+            <summary><span>Your channel</span><span id="stChanSum" class="note"></span></summary>
+            <div class="form">
+              <label id="stProfWrap" hidden>Channel profile<select id="stProfile"></select></label>
+              <label>Your channel's one topic<input id="stChan" placeholder="for example stickman animation battles"></label>
+              <div class="form tight"><span class="lbl">Upload days</span><div class="days" id="stDays"><button type="button" data-d="0">Mon</button><button type="button" data-d="1">Tue</button><button type="button" data-d="2">Wed</button><button type="button" data-d="3">Thu</button><button type="button" data-d="4">Fri</button><button type="button" data-d="5">Sat</button><button type="button" data-d="6">Sun</button></div></div>
+              <label>Upload time<select id="stHour"></select></label>
+              <p class="note">Every idea follows the growth method: ride a trend inside your one topic, post on a fixed schedule, cut 3 Shorts from each longform, and check retention and click-through after upload.</p>
+            </div>
+          </details>
+          <div class="seg" id="stFmt" role="radiogroup" aria-label="Format">
+            <button type="button" role="radio" data-f="short">Shorts</button>
+            <button type="button" role="radio" data-f="long">Longform</button>
+            <button type="button" role="radio" data-f="both">Both</button>
+          </div>
+          <div class="grid2">
+            <label>Style
+              <select id="stStyle">
+                <option value="match">Match the video or niche</option>
+                <option value="stickman">Stickman animation</option>
+                <option value="3d">3D animation</option>
+                <option value="aivideo">AI video (Veo, Kling, Sora)</option>
+                <option value="voxel">Blocky voxel animation</option>
+                <option value="asmr">ASMR and satisfying</option>
+                <option value="faceless">Faceless narration</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            <label>Prompt for
+              <select id="stTool">
+                <option value="claude">Claude</option>
+                <option value="chatgpt">ChatGPT</option>
+                <option value="video">Video AI (Veo, Kling, Sora)</option>
+                <option value="other">Other tool</option>
+              </select>
+            </label>
+          </div>
+          <label id="stCustomWrap" hidden>Describe your style<input id="stCustom" placeholder="for example hand-drawn paper cutout look"></label>
+          <div id="stSeed"></div>
+          <label>Your angle (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid"></textarea></label>
+          <label class="check" id="stAiWrap"><input type="checkbox" id="stAi" checked> <span id="stAiLabel">Write it with Gemini</span></label>
+          <div class="studio-go"><button class="btn pri lg" type="submit" id="stGo">Generate pack</button><span class="note" id="stCost"></span></div>
+        </form>
+        <div id="studioOut" class="out" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ANALYZER -->
+    <section id="v-analyzer" class="view" aria-labelledby="hAnalyzer">
+      <div class="page-head"><h2 id="hAnalyzer" class="display">Analyzer</h2><p class="note">Paste any YouTube video or Shorts link.</p></div>
+      <form id="anForm" class="searchbar an" autocomplete="off">
+        <input id="anUrl" type="url" inputmode="url" enterkeyhint="go" placeholder="https://youtube.com/shorts/…" aria-label="YouTube link">
+        <button class="btn" type="button" id="anPaste">Paste</button>
+        <button class="btn pri" type="submit">Analyze</button>
+      </form>
+      <div id="anRecent" class="chips"></div>
+      <div id="anOut"></div>
+    </section>
+
+    <!-- SAVED: library + planner -->
+    <section id="v-saved" class="view" aria-labelledby="hSaved">
+      <div class="page-head row-between"><div><h2 id="hSaved" class="display">Saved</h2><p class="note">Your packs, from idea to posted.</p></div><div class="row" id="savedTools"></div></div>
+      <div id="savedOut"></div>
+    </section>
+
+    <!-- PLANS -->
+    <section id="v-plans" class="view" aria-labelledby="hPlans">
+      <div class="page-head row-between"><div><h2 id="hPlans" class="display">Plans</h2><p class="note" id="plansNote"></p></div>
+        <div class="seg" role="radiogroup" aria-label="Billing period" data-bill-toggle><button type="button" role="radio" aria-checked="true" data-iv="month">Monthly</button><button type="button" role="radio" aria-checked="false" data-iv="year">Yearly, 2 months free</button></div></div>
+      <div class="plans" id="appPlans"></div>
+      <div class="faq">
+        <details><summary>What counts as a niche scan?</summary><p>Each new niche you scan uses one. Opening the same niche again within 6 hours is free, and so is a niche someone else scanned in that time.</p></details>
+        <details><summary>When do limits reset?</summary><p>On the 1st of every month (UTC). Unused scans and packs don't carry over.</p></details>
+        <details><summary>Can I change or cancel?</summary><p>Yes. Open Billing in your account to switch plans, update your card or cancel. A cancelled plan keeps working until the end of the period you paid for.</p></details>
+        <details><summary>Do AI connections cost extra?</summary><p>No. Claude, ChatGPT and other tools use the same monthly limits as the app.</p></details>
+      </div>
+    </section>
+
+    <!-- AI CONNECTIONS -->
+    <section id="v-connections" class="view" aria-labelledby="hConn">
+      <div class="page-head"><h2 id="hConn" class="display">AI connections</h2><p class="note">Let Claude, ChatGPT and other AI tools use HookLine for you.</p></div>
+      <div id="connOut"></div>
+    </section>
+
+    <!-- OAUTH CONSENT -->
+    <section id="v-connect" class="view" aria-labelledby="hConnect">
+      <div id="consentOut" class="consent"></div>
+    </section>
+
+    <!-- ACCOUNT -->
+    <section id="v-account" class="view" aria-labelledby="hAcct">
+      <div class="page-head"><h2 id="hAcct" class="display">Account</h2></div>
+      <div id="acctOut"></div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="#home" data-v="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="#niche" data-v="niche"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>Niche</a>
+    <a href="#studio" data-v="studio"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>Studio</a>
+    <a href="#analyzer" data-v="analyzer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>Analyzer</a>
+    <a href="#saved" data-v="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Saved</a>
+  </nav>
+</div>
+
+<!-- Sign-in sheet -->
+<dialog id="authSheet" class="sheet" aria-labelledby="authTitle">
+  <div class="sheet-in" id="authBody"></div>
+</dialog>
+<!-- Generic sheet (filters, upgrade, confirm) -->
+<dialog id="sheet" class="sheet"><div class="sheet-in" id="sheetBody"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="../firebase-config.js?v=2"></script>
+<script src="config.js?v=1"></script>
+<script src="shared/plans.js?v=1"></script>
+<script src="shared/engine.js?v=1"></script>
+<script type="module" src="firebase.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

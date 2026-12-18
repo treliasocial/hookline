@@ -2,6 +2,8 @@
 
 **Live app: https://treliasocial.github.io/hookline/**
 
+**New: HookLine v2 preview at https://treliasocial.github.io/hookline/v2/** — a rebuilt app with a Home dashboard, a planner, Free/Creator/Studio plans with Stripe billing, and an MCP connector so Claude, ChatGPT and other AI tools can use HookLine. Setup and launch steps: [docs/LAUNCH.md](docs/LAUNCH.md). The app below (v1) is unchanged and stays live until v2 replaces it.
+
 HookLine is a phone-first YouTube research tool and content studio. It runs entirely in your browser: there's no server and no account.
 
 | Tab | What it does |
