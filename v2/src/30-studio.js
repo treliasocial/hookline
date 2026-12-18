@@ -177,8 +177,7 @@ function packHTML(p, saved) {
   const engine = p.mode === 'gemini' || p.mode === 'ai' || p.mode === 'claude' ? `Written by <b>${esc(p.engine || (p.mode === 'claude' ? 'Claude' : 'Gemini'))}</b>${p.source === 'connector' ? ' through an AI connection' : ''}` : 'Template engine';
   return `<div class="pack">
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
-    ${saved ? `<section class="blk"><header><h3>Planner</h3><a class="btn sm ghost" href="#saved">Back to Saved</a></header><div class="planbar">
-      <label>Status<select data-plan-status="${esc(p.id)}">${STATUS.map(([k, l]) => `<option value="${k}"${(p.status || 'idea') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${saved ? `<section class="blk"><header><h3>When to post</h3><a class="btn sm ghost" href="#saved">Back to Saved</a></header><div class="planbar">
       <label>Post at (${esc(TZ)})<input type="datetime-local" data-plan-at="${esc(p.id)}" value="${p.postAt ? toLocalInput(p.postAt) : ''}"></label></div></section>` : ''}
     <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'}${p.num ? ' idea ' + p.num : ''} for ${esc(p.niche)}</h3><span class="engine">${engine}${p.n ? `, from ${p.n} videos` : ''}</span></header>
       ${p.mode === 'formula' ? `<p class="note" style="margin:0 0 6px">Built from templates filled with the niche's hot topics, not AI.</p>` : ''}

@@ -234,6 +234,7 @@ function meterHTML(k, compact) {
 function renderUsage() {
   const chip = $('#usageChip'), side = $('#sideUsage');
   if (!chip) return;
+  const up = $('#userPlan'); if (up) up.textContent = S.mode === 'direct' ? 'Owner, direct mode' : S.me ? (S.me.unlimited ? 'Admin' : planInfo().name + ' plan') : '';
   if (S.mode === 'direct') {
     const u = quotaLocal().u;
     chip.innerHTML = `<span class="num">${esc(num(u))}</span><span>of 10k YouTube units today</span>`;
@@ -350,7 +351,7 @@ function vrow(v, i) {
   <div class="stats"><span><b>${esc(num(v.views))}</b>views</span><span><b>${esc(num(v.vph))}</b>per hour</span>${v.ratio != null ? `<span class="x"><b>${fx(v.ratio)}</b>subs</span>` : ''}<span title="${esc(posted(v.pub))}">${since((Date.now() - new Date(v.pub)) / 36e5)}</span></div>
   <div class="vacts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">${ic('scan')}Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">${ic('studio')}Use in Studio</button></div></div></article>`;
 }
-const HC = [[35, 35, 37], [74, 45, 38], [160, 70, 44], [255, 106, 61]];
+const HC = [[227, 231, 247], [157, 177, 244], [61, 99, 236], [26, 42, 138]];
 function heatColor(t) {
   t = Math.max(0, Math.min(1, t)) * (HC.length - 1); const i = Math.min(HC.length - 2, Math.floor(t)), f = t - i;
   return `rgb(${HC[i].map((x, k) => Math.round(x + (HC[i + 1][k] - x) * f))})`;
@@ -640,8 +641,7 @@ function packHTML(p, saved) {
   const engine = p.mode === 'gemini' || p.mode === 'ai' || p.mode === 'claude' ? `Written by <b>${esc(p.engine || (p.mode === 'claude' ? 'Claude' : 'Gemini'))}</b>${p.source === 'connector' ? ' through an AI connection' : ''}` : 'Template engine';
   return `<div class="pack">
     ${p.warn ? `<div class="err">${esc(p.warn)}</div>` : ''}
-    ${saved ? `<section class="blk"><header><h3>Planner</h3><a class="btn sm ghost" href="#saved">Back to Saved</a></header><div class="planbar">
-      <label>Status<select data-plan-status="${esc(p.id)}">${STATUS.map(([k, l]) => `<option value="${k}"${(p.status || 'idea') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${saved ? `<section class="blk"><header><h3>When to post</h3><a class="btn sm ghost" href="#saved">Back to Saved</a></header><div class="planbar">
       <label>Post at (${esc(TZ)})<input type="datetime-local" data-plan-at="${esc(p.id)}" value="${p.postAt ? toLocalInput(p.postAt) : ''}"></label></div></section>` : ''}
     <section class="blk idea"><header><h3>${p.fmt === 'short' ? 'Short' : 'Longform'}${p.num ? ' idea ' + p.num : ''} for ${esc(p.niche)}</h3><span class="engine">${engine}${p.n ? `, from ${p.n} videos` : ''}</span></header>
       ${p.mode === 'formula' ? `<p class="note" style="margin:0 0 6px">Built from templates filled with the niche's hot topics, not AI.</p>` : ''}
@@ -945,7 +945,7 @@ async function fillBreakdown(force) {
 
 /* ---------- saved packs: library + planner (Firestore, cached on this device) ---------- */
 let SAVED = LS.get('saved', []);
-const SV = Object.assign({ view: 'board', f: 'all' }, LS.get('sv', {}));
+const SV = Object.assign({ f: 'all', q: '' }, LS.get('sv', {}));
 const cacheSaved = () => { if (!LS.set('saved', SAVED.slice(0, 200))) LS.set('saved', SAVED.slice(0, 40)); renderSavedCount(); };
 const savedCap = () => unlimited() ? null : planInfo().saved;
 async function loadSaved() {
@@ -985,42 +985,34 @@ async function deletePack(id) {
 }
 function renderSavedCount() { const c = $('#savedCount'); if (c) { c.hidden = !SAVED.length; c.textContent = SAVED.length; } }
 const statusLabel = s => (STATUS.find(x => x[0] === (s || 'idea')) || STATUS[0])[1];
-const fmtBadge = p => `<span class="badge${p.fmt === 'long' ? ' long' : ''}">${p.fmt === 'long' ? 'Long' : 'Short'}</span>`;
-function pcard(p) {
-  return `<button class="pcard" data-act="open-saved" data-id="${esc(p.id)}"><b>${esc(p.idea?.name || 'Untitled')}</b><span class="meta">${fmtBadge(p)}<span>${esc(p.niche)}</span></span>${p.postAt ? `<span class="when">${esc(fmtWhen(p.postAt))}</span>` : ''}</button>`;
-}
+const fmtBadge = p => `<span class="badge${p.fmt === 'long' ? ' long' : ' trend'}">${p.fmt === 'long' ? 'Longform' : 'Short'}</span>`;
 function renderSaved() {
-  LS.set('sv', SV);
+  LS.set('sv', { f: SV.f });
   const tools = $('#savedTools');
-  tools.innerHTML = `<div class="seg" role="radiogroup" aria-label="Layout">${[['board', 'Board'], ['cal', 'Calendar'], ['list', 'List']].map(([k, l]) => `<button role="radio" aria-checked="${SV.view === k}" data-act="sv-view" data-k="${k}">${l}</button>`).join('')}</div>
-    <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${SV.f === k}" data-act="sv-f" data-k="${k}">${l}</button>`).join('')}</div>
-    <button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
+  tools.innerHTML = `<button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
   const o = $('#savedOut');
-  const list = SAVED.filter(p => SV.f === 'all' || p.fmt === SV.f);
-  if (!SAVED.length) { o.innerHTML = `<div class="empty"><h3>Nothing saved yet</h3><p>Generate a pack in the Studio and press Save pack. It lands here on your upload schedule, ready to move from idea to posted.</p><a class="btn pri" href="#studio">Open the Studio</a></div>`; return; }
+  if (!SAVED.length) { o.innerHTML = `<div class="empty"><h3>Nothing saved yet</h3><p>Generate a pack in the Studio and press Save pack. It shows up here.</p><a class="btn pri" href="#studio">Open the Studio</a></div>`; return; }
   const cap = savedCap();
-  const capNote = cap != null ? `<p class="note">${SAVED.length} of ${cap} saved packs on the ${esc(planInfo().name)} plan.</p>` : '';
-  if (SV.view === 'board') {
-    o.innerHTML = capNote + `<div class="board">${STATUS.map(([k, l]) => { const items = list.filter(p => (p.status || 'idea') === k).sort((a, b) => (a.postAt || 9e15) - (b.postAt || 9e15)); return `<section class="col" aria-label="${l}"><div class="col-h ${k}"><span>${l}</span><span class="num">${items.length}</span></div>${items.map(pcard).join('') || '<p class="col-empty">Nothing here</p>'}</section>`; }).join('')}</div>`;
-  } else if (SV.view === 'cal') {
-    const now = new Date(); now.setHours(0, 0, 0, 0);
-    const sched = list.filter(p => p.postAt && p.postAt >= +now && (p.status || 'idea') !== 'posted').sort((a, b) => a.postAt - b.postAt);
-    const days = new Map();
-    for (const p of sched) { const d = new Date(p.postAt); d.setHours(0, 0, 0, 0); const k = +d; if (!days.has(k)) days.set(k, []); days.get(k).push(p); }
-    const unsched = list.filter(p => !p.postAt && (p.status || 'idea') !== 'posted');
-    o.innerHTML = capNote + `<div class="agenda">${[...days].map(([d, ps]) => `<section class="aday${d === +now ? ' today' : ''}"><h3>${esc(fmtDay(d))}${d === +now ? ', today' : ''}</h3>${ps.map(p => `<button class="arow" data-act="open-saved" data-id="${esc(p.id)}"><span class="num">${esc(fmtTime(p.postAt))}</span><span><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}, ${esc(statusLabel(p.status).toLowerCase())}</span></span>${ic('chev')}</button>`).join('')}</section>`).join('') || '<p class="note">No upcoming posts. Open a pack and set a post time, or set your upload days in the Studio so new packs land on your schedule.</p>'}
-      ${unsched.length ? `<section class="aday"><h3>No post time yet <span class="num">${unsched.length}</span></h3>${unsched.map(p => `<button class="arow" data-act="open-saved" data-id="${esc(p.id)}"><span class="num">–</span><span><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}</span></span>${ic('chev')}</button>`).join('')}</section>` : ''}</div>`;
-  } else {
-    o.innerHTML = capNote + list.map(p => `<article class="lrow">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="ph">${esc(p.thumbText)}</div>`}
-      <div><b>${esc(p.idea?.name || 'Untitled')}</b><span class="note">${p.fmt === 'short' ? 'Short' : 'Longform'} for ${esc(p.niche)}, ${esc(statusLabel(p.status).toLowerCase())}${p.postAt ? ', ' + esc(fmtWhen(p.postAt)) : ''}</span></div>
-      <div class="row"><button class="btn sm" data-act="open-saved" data-id="${esc(p.id)}">Open</button><button class="btn sm" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy</button><button class="btn sm danger" data-act="del-saved" data-id="${esc(p.id)}" aria-label="Delete ${esc(p.idea?.name || 'pack')}">${ic('trash')}</button></div></article>`).join('');
-  }
+  $('#savedSub').textContent = cap != null ? `${SAVED.length} of ${cap} saved packs on the ${planInfo().name} plan, newest first.` : `${SAVED.length} saved pack${SAVED.length === 1 ? '' : 's'}, newest first.`;
+  if (!$('#savedQ')) {
+    o.innerHTML = `<div class="saved-bar"><input id="savedQ" type="search" placeholder="Search saved packs" aria-label="Search saved packs" value="${esc(SV.q || '')}">
+      <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${SV.f === k}" data-act="sv-f" data-k="${k}">${l}</button>`).join('')}</div></div><div id="savedList"></div>`;
+  } else $$('[data-act=sv-f]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.k === SV.f)));
+  renderSavedList();
+}
+function renderSavedList() {
+  const q = (SV.q || '').toLowerCase().trim();
+  const list = SAVED.filter(p => (SV.f === 'all' || p.fmt === SV.f) && (!q || [p.idea?.name, p.niche, ...(p.titles || [])].join(' ').toLowerCase().includes(q)));
+  $('#savedList').innerHTML = list.length ? `<div class="slist">${list.map(p => `<article class="lrow">${p.seed ? `<div class="th"><img loading="lazy" src="${esc(p.seed.thumb)}" alt=""></div>` : `<div class="ph">${esc(p.thumbText || p.idea?.name || '')}</div>`}
+      <div><b>${esc(p.idea?.name || 'Untitled')}</b><div class="meta">${fmtBadge(p)}<span>${esc(p.niche)}</span><span>Saved ${esc(new Date(p.at).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</span>${p.postAt && p.postAt > Date.now() ? `<span>Post ${esc(fmtWhen(p.postAt))}</span>` : ''}</div></div>
+      <div class="acts"><button class="btn sm pri" data-act="open-saved" data-id="${esc(p.id)}">Open</button><button class="btn sm" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy</button><button class="btn sm danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button></div></article>`).join('')}</div>`
+    : `<p class="note">No saved packs match${q ? ` “${esc(SV.q)}”` : ''}.</p>`;
 }
 function exportCsv() {
   if (!unlimited() && !planInfo().exportCsv) { openSheet(`<div class="sheet-hd"><h2>CSV export is on Creator and Studio</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p>Export your library and planner to a spreadsheet with titles, descriptions, tags and post times.</p><div class="row"><button class="btn pri" data-act="checkout" data-plan="creator" data-iv="month">Upgrade to Creator</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>`); return; }
-  const cols = ['Idea', 'Format', 'Niche', 'Status', 'Post at', 'Title 1', 'Title 2', 'Title 3', 'Description', 'Tags', 'Hashtags', 'Thumbnail text', 'Hook'];
+  const cols = ['Idea', 'Format', 'Niche', 'Post at', 'Title 1', 'Title 2', 'Title 3', 'Description', 'Tags', 'Hashtags', 'Thumbnail text', 'Hook'];
   const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
-  const rows = SAVED.map(p => [p.idea?.name, p.fmt, p.niche, statusLabel(p.status), p.postAt ? new Date(p.postAt).toISOString() : '', ...(p.titles || []).concat(['', '', '']).slice(0, 3), p.description, (p.tags || []).join(', '), (p.hashtags || []).join(' '), p.thumbText, p.idea?.hook].map(q).join(','));
+  const rows = SAVED.map(p => [p.idea?.name, p.fmt, p.niche, p.postAt ? new Date(p.postAt).toISOString() : '', ...(p.titles || []).concat(['', '', '']).slice(0, 3), p.description, (p.tags || []).join(', '), (p.hashtags || []).join(' '), p.thumbText, p.idea?.hook].map(q).join(','));
   const blob = new Blob(['\ufeff' + [cols.map(q).join(','), ...rows].join('\n')], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hookline-packs.csv'; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Exported ' + SAVED.length + ' packs');
@@ -1030,15 +1022,16 @@ function exportCsv() {
 function renderHome() {
   const o = $('#homeOut'); if (!o) return;
   $('#homeDate').textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  $('#liveState').textContent = S.mode === 'direct' ? 'Owner keys' : 'Live data';
   const now = Date.now();
-  const upcoming = SAVED.filter(p => p.postAt && p.postAt > now - 36e5 && (p.status || 'idea') !== 'posted').sort((a, b) => a.postAt - b.postAt);
+  const upcoming = SAVED.filter(p => p.postAt && p.postAt > now - 36e5).sort((a, b) => a.postAt - b.postAt);
   const next = upcoming[0];
   const p0 = prof();
-  const nextUp = next ? `<div class="panel next-up"><div class="panel-h"><span>Next up</span><a href="#saved" data-act="sv-cal">Calendar</a></div>
+  const nextUp = next ? `<div class="panel next-up"><div class="panel-h"><span>Next up</span><a href="#saved">All saved</a></div>
       <span class="when"><span class="tally"></span>${esc(fmtWhen(next.postAt))}</span>
       <h4>${esc(next.idea?.name || 'Untitled')}</h4>
-      <p class="note">${next.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(next.niche)}, ${esc(statusLabel(next.status).toLowerCase())}</p>
-      <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="open-saved" data-id="${esc(next.id)}">Open pack</button>${(next.status || 'idea') !== 'made' ? `<button class="btn sm" data-act="mark" data-id="${esc(next.id)}" data-s="made">Mark as made</button>` : `<button class="btn sm" data-act="mark" data-id="${esc(next.id)}" data-s="posted">Mark as posted</button>`}</div>
+      <p class="note">${next.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(next.niche)}</p>
+      <div class="row" style="margin-top:14px"><button class="btn sm pri" data-act="open-saved" data-id="${esc(next.id)}">Open pack</button></div>
       ${upcoming.length > 1 ? `<div class="linklist" style="margin-top:14px">${upcoming.slice(1, 4).map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${esc(fmtWhen(p.postAt))}</span></span>${ic('chev')}</button>`).join('')}</div>` : ''}</div>`
     : `<div class="panel next-up"><div class="panel-h"><span>Next up</span></div><h4>Nothing scheduled yet</h4><p class="note">${p0.days.length ? 'Generate a pack and save it. It takes the next open slot on your upload schedule.' : 'Set your upload days in the Studio, then generate a pack. Each one takes the next open slot.'}</p><div class="row" style="margin-top:12px"><a class="btn sm pri" href="#studio">Open the Studio</a></div></div>`;
   const usage = S.mode === 'server' && S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'This month (admin, no limits)' : esc(planInfo().name) + ' plan this month'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>`
@@ -1052,7 +1045,7 @@ function renderHome() {
       ${bo ? `<p class="note" style="margin:10px 0 0">Top breakout: “${esc(bo.title)}”</p>` : ''}</div>`;
   }
   const recent = SAVED.slice(0, 4);
-  const lib = recent.length ? `<div class="panel"><div class="panel-h"><span>Recently saved</span><a href="#saved">All saved</a></div><div class="linklist">${recent.map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${p.fmt === 'long' ? 'Longform' : 'Short'}, ${esc(statusLabel(p.status).toLowerCase())}</span></span>${ic('chev')}</button>`).join('')}</div></div>` : '';
+  const lib = recent.length ? `<div class="panel"><div class="panel-h"><span>Recently saved</span><a href="#saved">All saved</a></div><div class="linklist">${recent.map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}</span></span>${ic('chev')}</button>`).join('')}</div></div>` : '';
   const rq = recentQ();
   o.innerHTML = `${rq.length ? `<div class="chips">${rq.slice(0, 6).map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     <div class="home-grid"><div class="stack">${nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
@@ -1271,7 +1264,8 @@ async function onAuth(u) {
       S.mode = 'direct';
     }
     closeAuth(); showApp();
-    $('#avatar').textContent = (u.email || '?')[0].toUpperCase();
+    $('#avatar').textContent = (u.displayName || u.email || '?')[0].toUpperCase();
+    $('#userName').textContent = u.displayName || (u.email || '').split('@')[0];
     try { const m = await FB.api.meta(); if (m.profiles && m.profiles.length) { ST.profiles = m.profiles; ST.prof = m.prof || m.profiles[0].id; saveST(false); syncStudioForm(); } } catch {}
     renderUsage(); syncAiToggle(); renderPlans(); route();
     loadSaved();
@@ -1298,9 +1292,9 @@ function route() {
   let v = raw.split(/[/?]/)[0];
   if (v === 'billing') v = 'account';
   if (!VIEWS[v]) v = 'home';
+  document.body.classList.remove('nav-open');
   $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
-  $$('.nav a, .tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = VIEWS[v];
+  $$('.nav a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.title = VIEWS[v] + ' · HookLine';
   if (v === 'home') renderHome();
   else if (v === 'niche') renderNiche();
@@ -1325,6 +1319,8 @@ document.addEventListener('click', async e => {
   const a = t.dataset.act, d = t.dataset;
   if (a === 'copy') copy(CLIP.get(d.c) || '');
   else if (a === 'sheet-close') closeSheet();
+  else if (a === 'nav-open') document.body.classList.add('nav-open');
+  else if (a === 'nav-close') document.body.classList.remove('nav-open');
   else if (a === 'q') { go('niche'); runScan(d.q).catch(() => {}); }
   else if (a === 'refresh') runScan(SCAN.q, { force: true }).catch(() => {});
   else if (a === 'sub') { NS.sub = d.k; renderNiche(); }
@@ -1361,7 +1357,7 @@ document.addEventListener('click', async e => {
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
   else if (a === 'save-pack') {
     const p = ST.packs.find(x => x.id === d.id); if (!p) return;
-    if (await savePack(p)) { t.textContent = 'Saved'; t.disabled = true; toast(p.postAt ? 'Saved to your planner for ' + fmtWhen(p.postAt) : 'Saved'); }
+    if (await savePack(p)) { t.textContent = 'Saved'; t.disabled = true; toast(p.postAt ? 'Saved. Post it ' + fmtWhen(p.postAt) : 'Saved'); }
   }
   else if (a === 'del-saved') {
     const p = SAVED.find(x => x.id === d.id); if (!p) return;
@@ -1371,8 +1367,6 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'open-saved') { const p = SAVED.find(x => x.id === d.id); if (p) openPack(p); }
   else if (a === 'mark') { await updatePack(d.id, { status: d.s }); toast('Marked as ' + statusLabel(d.s).toLowerCase()); renderHome(); }
-  else if (a === 'sv-view') { SV.view = d.k; renderSaved(); }
-  else if (a === 'sv-cal') { SV.view = 'cal'; LS.set('sv', SV); }
   else if (a === 'sv-f') { SV.f = d.k; renderSaved(); }
   else if (a === 'export-csv') exportCsv();
   else if (a === 'regen') { if (!t.disabled) generate(); }
@@ -1454,6 +1448,8 @@ document.addEventListener('submit', async e => {
   try { NEWTOK = await api('/api/connections/tokens', { name: $('#tokName').value.trim() || 'Personal token' }); renderConnections(); } catch (x) { toast(x.message); }
 });
 $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
+document.addEventListener('input', e => { if (e.target.id === 'savedQ') { SV.q = e.target.value; renderSavedList(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.body.classList.remove('nav-open'); });
 $('#authSheet').addEventListener('click', e => { if (e.target === $('#authSheet') && !$('#authSheet [data-g=recheck]') && !$('#authSheet .spin')) closeAuth(); });
 window.addEventListener('hashchange', () => { route(); if (!$('#welcome').hidden && location.hash.startsWith('#connect/')) authSheet('login'); });
 

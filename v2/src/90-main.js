@@ -70,7 +70,8 @@ async function onAuth(u) {
       S.mode = 'direct';
     }
     closeAuth(); showApp();
-    $('#avatar').textContent = (u.email || '?')[0].toUpperCase();
+    $('#avatar').textContent = (u.displayName || u.email || '?')[0].toUpperCase();
+    $('#userName').textContent = u.displayName || (u.email || '').split('@')[0];
     try { const m = await FB.api.meta(); if (m.profiles && m.profiles.length) { ST.profiles = m.profiles; ST.prof = m.prof || m.profiles[0].id; saveST(false); syncStudioForm(); } } catch {}
     renderUsage(); syncAiToggle(); renderPlans(); route();
     loadSaved();
@@ -97,9 +98,9 @@ function route() {
   let v = raw.split(/[/?]/)[0];
   if (v === 'billing') v = 'account';
   if (!VIEWS[v]) v = 'home';
+  document.body.classList.remove('nav-open');
   $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
-  $$('.nav a, .tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('#topTitle').textContent = VIEWS[v];
+  $$('.nav a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.title = VIEWS[v] + ' · HookLine';
   if (v === 'home') renderHome();
   else if (v === 'niche') renderNiche();
@@ -124,6 +125,8 @@ document.addEventListener('click', async e => {
   const a = t.dataset.act, d = t.dataset;
   if (a === 'copy') copy(CLIP.get(d.c) || '');
   else if (a === 'sheet-close') closeSheet();
+  else if (a === 'nav-open') document.body.classList.add('nav-open');
+  else if (a === 'nav-close') document.body.classList.remove('nav-open');
   else if (a === 'q') { go('niche'); runScan(d.q).catch(() => {}); }
   else if (a === 'refresh') runScan(SCAN.q, { force: true }).catch(() => {});
   else if (a === 'sub') { NS.sub = d.k; renderNiche(); }
@@ -160,7 +163,7 @@ document.addEventListener('click', async e => {
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }
   else if (a === 'save-pack') {
     const p = ST.packs.find(x => x.id === d.id); if (!p) return;
-    if (await savePack(p)) { t.textContent = 'Saved'; t.disabled = true; toast(p.postAt ? 'Saved to your planner for ' + fmtWhen(p.postAt) : 'Saved'); }
+    if (await savePack(p)) { t.textContent = 'Saved'; t.disabled = true; toast(p.postAt ? 'Saved. Post it ' + fmtWhen(p.postAt) : 'Saved'); }
   }
   else if (a === 'del-saved') {
     const p = SAVED.find(x => x.id === d.id); if (!p) return;
@@ -170,8 +173,6 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'open-saved') { const p = SAVED.find(x => x.id === d.id); if (p) openPack(p); }
   else if (a === 'mark') { await updatePack(d.id, { status: d.s }); toast('Marked as ' + statusLabel(d.s).toLowerCase()); renderHome(); }
-  else if (a === 'sv-view') { SV.view = d.k; renderSaved(); }
-  else if (a === 'sv-cal') { SV.view = 'cal'; LS.set('sv', SV); }
   else if (a === 'sv-f') { SV.f = d.k; renderSaved(); }
   else if (a === 'export-csv') exportCsv();
   else if (a === 'regen') { if (!t.disabled) generate(); }
@@ -253,6 +254,8 @@ document.addEventListener('submit', async e => {
   try { NEWTOK = await api('/api/connections/tokens', { name: $('#tokName').value.trim() || 'Personal token' }); renderConnections(); } catch (x) { toast(x.message); }
 });
 $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
+document.addEventListener('input', e => { if (e.target.id === 'savedQ') { SV.q = e.target.value; renderSavedList(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.body.classList.remove('nav-open'); });
 $('#authSheet').addEventListener('click', e => { if (e.target === $('#authSheet') && !$('#authSheet [data-g=recheck]') && !$('#authSheet .spin')) closeAuth(); });
 window.addEventListener('hashchange', () => { route(); if (!$('#welcome').hidden && location.hash.startsWith('#connect/')) authSheet('login'); });
 

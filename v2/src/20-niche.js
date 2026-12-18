@@ -101,7 +101,7 @@ function vrow(v, i) {
   <div class="stats"><span><b>${esc(num(v.views))}</b>views</span><span><b>${esc(num(v.vph))}</b>per hour</span>${v.ratio != null ? `<span class="x"><b>${fx(v.ratio)}</b>subs</span>` : ''}<span title="${esc(posted(v.pub))}">${since((Date.now() - new Date(v.pub)) / 36e5)}</span></div>
   <div class="vacts"><button class="btn sm" data-act="analyze" data-id="${esc(v.id)}">${ic('scan')}Analyze</button><button class="btn sm" data-act="seed" data-id="${esc(v.id)}">${ic('studio')}Use in Studio</button></div></div></article>`;
 }
-const HC = [[35, 35, 37], [74, 45, 38], [160, 70, 44], [255, 106, 61]];
+const HC = [[227, 231, 247], [157, 177, 244], [61, 99, 236], [26, 42, 138]];
 function heatColor(t) {
   t = Math.max(0, Math.min(1, t)) * (HC.length - 1); const i = Math.min(HC.length - 2, Math.floor(t)), f = t - i;
   return `rgb(${HC[i].map((x, k) => Math.round(x + (HC[i + 1][k] - x) * f))})`;

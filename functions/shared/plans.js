@@ -20,21 +20,21 @@
       price: { month: 0, year: 0 },
       limits: { scans: 5, packs: 10, analyses: 20, insights: 5 },
       saved: 25, profiles: 1, model: 'lite', exportCsv: false,
-      features: ['5 niche scans a month', '10 AI content packs', '20 video analyses', 'Heat map, breakouts and keywords', 'Planner and library (25 packs)', 'Connect Claude or ChatGPT']
+      features: ['5 niche scans a month', '10 AI content packs', '20 video analyses', 'Heat map, breakouts and keywords', 'Saved library (25 packs)', 'Connect Claude or ChatGPT']
     },
     creator: {
       id: 'creator', name: 'Creator', tagline: 'For one channel posting every week.', recommended: true,
       price: { month: 19, year: 190 },
       limits: { scans: 60, packs: 300, analyses: 500, insights: 150 },
       saved: null, profiles: 2, model: 'flash', exportCsv: true,
-      features: ['60 niche scans a month', '300 AI content packs', '500 video analyses', '150 AI briefs and breakdowns', 'Unlimited library and planner', '2 channel profiles', 'Deeper Gemini model', 'CSV export']
+      features: ['60 niche scans a month', '300 AI content packs', '500 video analyses', '150 AI briefs and breakdowns', 'Unlimited saved library', '2 channel profiles', 'Deeper Gemini model', 'CSV export']
     },
     studio: {
       id: 'studio', name: 'Studio', tagline: 'For several channels or a small team.',
       price: { month: 49, year: 490 },
       limits: { scans: 200, packs: 1200, analyses: 2000, insights: 600 },
       saved: null, profiles: 5, model: 'flash', exportCsv: true,
-      features: ['200 niche scans a month', '1,200 AI content packs', '2,000 video analyses', '600 AI briefs and breakdowns', 'Unlimited library and planner', '5 channel profiles', 'Deeper Gemini model', 'CSV export']
+      features: ['200 niche scans a month', '1,200 AI content packs', '2,000 video analyses', '600 AI briefs and breakdowns', 'Unlimited saved library', '5 channel profiles', 'Deeper Gemini model', 'CSV export']
     }
   };
   const ORDER = ['free', 'creator', 'studio'];

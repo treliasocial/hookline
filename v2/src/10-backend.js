@@ -172,6 +172,7 @@ function meterHTML(k, compact) {
 function renderUsage() {
   const chip = $('#usageChip'), side = $('#sideUsage');
   if (!chip) return;
+  const up = $('#userPlan'); if (up) up.textContent = S.mode === 'direct' ? 'Owner, direct mode' : S.me ? (S.me.unlimited ? 'Admin' : planInfo().name + ' plan') : '';
   if (S.mode === 'direct') {
     const u = quotaLocal().u;
     chip.innerHTML = `<span class="num">${esc(num(u))}</span><span>of 10k YouTube units today</span>`;

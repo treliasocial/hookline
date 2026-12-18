@@ -1,67 +1,49 @@
-# HookLine DESIGN.md · Night Edit Bay
+# HookLine DESIGN.md · Frostline
 
-Every screen and every later change reads this file before writing CSS.
+Every screen and every later change reads this file before writing CSS. The look is Jeremiah's own
+**Frostline** style (the `frostline-dashboard` skill, from Admin Dashboard V20), chosen on purpose.
+The glass panels and the blue gradient field are deliberate exceptions to the anti-slop ban list.
 
 ## Direction
-- **Product:** a research desk and content studio for YouTube creators: find what is breaking out, turn it into a ready-to-post pack, keep the schedule.
-- **Character:** quick, exact, a little warm.
-- **World:** an edit bay at night: monitors, timecode, a red-orange tally light that means "live".
-- **Moments (rich colour and detail only here):** the posting-time heat map, the breakout "× subs" figure, the pack headline, the plan usage meter.
-- **Signature:** the tally dot, a small ember light that marks live data and the one thing to act on. Numbers are set like timecode (Geist Mono, tabular).
+- **Product:** a research desk and content studio for YouTube creators: find what's breaking out, turn it into a ready-to-post pack, keep the schedule.
+- **Look:** a deep royal-blue field, a dark navy glass sidebar, and one big frosted light panel that holds every page, with white glass cards inside.
+- **Moments:** the posting-time heat map (blue scale), the dark navy pack-idea card, the blue "Post this idea" slot, the dark navy recommended plan.
 
-## Colour (one accent)
+## Colour
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#121213` | page |
-| `--side` | `#0e0e0f` | sidebar, phone tab bar |
-| `--card` | `#18181a` | cards, panels |
-| `--raised` | `#212123` | inputs, buttons, chips |
-| `--raised2` | `#2a2a2d` | hover / pressed |
-| `--line` | `rgba(237,235,230,.08)` | hairlines |
-| `--line2` | `rgba(237,235,230,.15)` | focus / hover hairlines |
-| `--ink` | `#edebe6` | text |
-| `--mut` | `#a3a29d` | secondary text (6.9:1 on card) |
-| `--dim` | `#8b8a85` | tertiary text (5.1:1 on card) |
-| `--acc` | `#ff6a3d` | ember: tally dot, the one primary action per screen, heat map peak, × subs |
-| `--acc-ink` | `#1a0d07` | text on ember |
-| `--long` | `#8fb3ff` | data only: marks longform in lists and charts |
-| `--pos` / `--neg` | `#4cc38a` / `#e5484d` | status text only |
+| Field | `#0c1344` → `#2b4ba6` gradient, glows `#4a7ccc` / `#22308a` | page background |
+| Sidebar | navy glass, `rgba(15,23,66,.8)` with blur 18px | navigation |
+| Panel | `rgba(236,238,250,.88)` → `rgba(232,240,254,.88)`, blur 26px, radius 30px | the page |
+| `--card` | `rgba(255,255,255,.58)`, edge `rgba(255,255,255,.82)` | cards on the panel |
+| `--ink` / `--ink-2` | `#10163a` / `#262d5a` | text on the panel |
+| `--muted` / `--faint` | `#383f66` / `#454c72` | secondary text (solid tokens, never lowered with opacity) |
+| `--acc` | `#3d63ec` (hi `#4a76ff`, lo `#2f59ea`) | primary buttons, active nav pill, meters, heat map peak |
+| `--acc-text` | `#2c3eb8` | accent text on the panel |
+| Dark card | `#262d58` → `#1b2149` | pack idea, next up, recommended plan, code |
+| Status | good `#0a5f39`, bad `#9e1f3d`, warn `#6f4600` on their tinted backgrounds | pills and badges |
 
-Primary buttons are ember with dark text. Secondary buttons are raised graphite. White text never sits on ember.
+White text only sits on the accent gradient or the dark navy surfaces.
 
 ## Type
-- **Geist** 400/500/600 for the interface.
-- **Instrument Serif** italic for display moments only: page titles' accent word, the pack idea name, plan prices, the welcome headline.
-- **Geist Mono** 400/500 for numbers, timecode, quota and counts (`font-variant-numeric: tabular-nums`).
-- Scale: 12 / 13 / 15 / 17 / 22 / 28 / 40 / 56. Body 15/1.5. Inputs 16 px (no iOS zoom).
+- **DM Sans** 400–800 for everything. Numbers use `font-variant-numeric: tabular-nums`.
+- Page title 26–32px / 700 / -0.025em. Card titles 13.5px / 700. Body 13–14px. Breadcrumb 10px / 800 uppercase in `--acc-text`. Sidebar section labels 9.5px / 700 uppercase.
+- No serif, no monospace except code and the build prompt.
 
-## Space, shape, depth
-- 4 px base: 4 8 12 16 20 24 32 48 64.
-- Radius: tag 6, control 10, card 14, panel 18, sheet 22.
-- Depth: hairline borders, no drop shadows on cards. One soft shadow only on floating sheets and the toast.
-- Layout: sidebar 248 px from 1024 px up; bottom tab bar under 1024 px (5 items, 64 px + safe area). Content max 1200 px.
+## Shape and depth
+- Radius: panel 30, sidebar 24, cards 20, inner wells 14–16, controls 10–12, pills 8.
+- Cards: white glass with an inner top highlight and `0 10px 30px rgba(25,35,100,.12)`.
+- Primary button: accent gradient with a soft blue glow. Secondary: white glass.
 
-## Components
-- **Tally dot:** 8 px ember circle with a 3 px ember ring at 25 %; pulses once (not looping) when new data lands.
-- **Video row:** 16:9 thumbnail (9:16 crop badge for Shorts), title 2 lines, channel · subs, a mono stat line, one overflow menu for actions. Rank in mono.
-- **Segmented control:** raised track, the selected segment is `--raised2` with ink text.
-- **Meter:** 6 px track, ember fill; turns `--neg` at 90 %.
-- **Sheet:** filters and secondary actions open in a bottom sheet on phones, a popover on desktop.
-- **Plan card:** top rule instead of a box for Free; the recommended plan gets the ember rule and a serif price.
-
-## Imagery
-Real YouTube thumbnails from the API only. No stock photos, no illustrations of people, no AI art.
+## Layout
+- Desktop: 232px sidebar (Workspace: Home, Niche, Studio, Analyzer, Saved; Account: AI connections, Plans, Account) plus a column with the top bar (search pill "Scan a niche or paste a YouTube link", glass capsule with usage and the peach avatar) and the frosted panel.
+- Phones (860px and under): the sidebar becomes a drawer behind the menu button, the search pill drops to its own row, the panel scrolls with the page, grids go to 2 columns or 1.
+- Saved is a simple list: one row per pack (cover, name, format, niche, saved date, post time) with Open, Copy and Delete, newest first, plus search and a format filter. No board.
 
 ## Motion
-- 160 ms `cubic-bezier(.22,1,.36,1)` for colour, background, border, transform. Never `transition: all`.
-- Screen change: content fades up 6 px over 220 ms, 30 ms stagger, max 8 steps.
-- `prefers-reduced-motion: reduce` turns every animation into an instant change.
+- Page change: blocks rise in (10px, blur 6px to sharp, .5s `cubic-bezier(.22,.8,.24,1)`, 45ms stagger).
+- Buttons and nav: .18s colour and background. Sheets pop in at .2s.
+- `prefers-reduced-motion` turns animation off.
 
 ## Never
-Purple-blue gradients, Inter-for-everything, emoji as icons or bullets, identical three-card feature
-grids with icon tiles, glowing buttons, colour blobs, cards inside cards, grey text on colour, made-up
-testimonials, logos, ratings or user counts, filler copy ("supercharge", "unleash", "seamless",
-"next-gen", "elevate"), glass blur panels, gradient text, bouncy looping motion, uppercase tracked
-micro-labels on every heading.
-
-**Exceptions (deliberate):** none. The old sticky-header blur is removed; the bar is solid.
+Emoji as icons, made-up testimonials, logos, ratings or user counts, filler copy, cards nested three deep, kanban boards for the library, grey text lowered with opacity, mixing in other style skills (glassmorphism V3, Aurora Glass) unless asked.
