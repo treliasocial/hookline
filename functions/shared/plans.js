@@ -11,30 +11,31 @@
     scans: { label: 'Niche scans', unit: 'scan', note: 'A scan reads up to 150 recent videos. Re-opening the same niche within 6 hours is free.' },
     packs: { label: 'AI content packs', unit: 'pack', note: 'Each Shorts or longform pack Gemini writes counts once.' },
     analyses: { label: 'Video analyses', unit: 'analysis', note: 'Paste any YouTube link to read its stats, tags and thumbnail.' },
-    insights: { label: 'AI briefs and breakdowns', unit: 'insight', note: 'A niche brief or a video breakdown from Gemini.' }
+    insights: { label: 'AI briefs and breakdowns', unit: 'insight', note: 'A niche brief or a video breakdown from Gemini.' },
+    uploads: { label: 'YouTube uploads', unit: 'upload', note: 'Each video HookLine uploads or schedules to a linked channel counts once.' }
   };
 
   const PLANS = {
     free: {
       id: 'free', name: 'Free', tagline: 'Try the research desk on one channel.',
       price: { month: 0, year: 0 },
-      limits: { scans: 5, packs: 10, analyses: 20, insights: 5 },
-      saved: 25, profiles: 1, model: 'lite', exportCsv: false,
-      features: ['5 niche scans a month', '10 AI content packs', '20 video analyses', 'Heat map, breakouts and keywords', 'Saved library (25 packs)', 'Connect Claude or ChatGPT']
+      limits: { scans: 5, packs: 10, analyses: 20, insights: 5, uploads: 8 },
+      saved: 25, profiles: 1, channels: 1, model: 'lite', exportCsv: false,
+      features: ['Link 1 YouTube channel', '8 uploads and schedules a month', '5 niche scans a month', '10 AI content packs', '20 video analyses', 'Heat map, breakouts and keywords', 'Saved library (25 packs)', 'Connect Claude or ChatGPT']
     },
     creator: {
       id: 'creator', name: 'Creator', tagline: 'For one channel posting every week.', recommended: true,
       price: { month: 19, year: 190 },
-      limits: { scans: 60, packs: 300, analyses: 500, insights: 150 },
-      saved: null, profiles: 2, model: 'flash', exportCsv: true,
-      features: ['60 niche scans a month', '300 AI content packs', '500 video analyses', '150 AI briefs and breakdowns', 'Unlimited saved library', '2 channel profiles', 'Deeper Gemini model', 'CSV export']
+      limits: { scans: 60, packs: 300, analyses: 500, insights: 150, uploads: 60 },
+      saved: null, profiles: 2, channels: 2, model: 'flash', exportCsv: true,
+      features: ['Link 2 YouTube channels', '60 uploads and schedules a month', '60 niche scans a month', '300 AI content packs', '500 video analyses', '150 AI briefs and breakdowns', 'Unlimited saved library', 'Deeper Gemini model', 'CSV export']
     },
     studio: {
       id: 'studio', name: 'Studio', tagline: 'For several channels or a small team.',
       price: { month: 49, year: 490 },
-      limits: { scans: 200, packs: 1200, analyses: 2000, insights: 600 },
-      saved: null, profiles: 5, model: 'flash', exportCsv: true,
-      features: ['200 niche scans a month', '1,200 AI content packs', '2,000 video analyses', '600 AI briefs and breakdowns', 'Unlimited saved library', '5 channel profiles', 'Deeper Gemini model', 'CSV export']
+      limits: { scans: 200, packs: 1200, analyses: 2000, insights: 600, uploads: 250 },
+      saved: null, profiles: 5, channels: 5, model: 'flash', exportCsv: true,
+      features: ['Link 5 YouTube channels', '250 uploads and schedules a month', '200 niche scans a month', '1,200 AI content packs', '2,000 video analyses', '600 AI briefs and breakdowns', 'Unlimited saved library', 'Deeper Gemini model', 'CSV export']
     }
   };
   const ORDER = ['free', 'creator', 'studio'];

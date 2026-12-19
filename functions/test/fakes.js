@@ -5,8 +5,47 @@ const J = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { s
 const vid = i => ({ id: ('vid' + i + 'xxxxxxxxxxx').slice(0, 11), snippet: { title: ['Stickman vs Giant Robot', 'I Survived 100 Days', 'POV: Your Drawing Comes Alive', 'Stickman vs Evil Clone (Rematch)'][i % 4] + ' ' + i, description: 'desc #stickman', tags: ['stickman', 'stickman animation', 'robot fight'], channelTitle: 'Chan ' + (i % 5), channelId: 'ch' + (i % 5), publishedAt: new Date(Date.now() - (i + 1) * 9 * 36e5).toISOString(), categoryId: '1', liveBroadcastContent: 'none', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mq.jpg' }, high: { url: 'https://i.ytimg.com/vi/x/hq.jpg', width: 480, height: 360 } } },
   statistics: { viewCount: String(1000 * (i + 3) ** 2), likeCount: '100', commentCount: '10' }, contentDetails: { duration: i % 3 ? 'PT40S' : 'PT8M10S', caption: 'false', definition: 'hd' }, player: { embedWidth: i % 3 ? '200' : '480', embedHeight: i % 3 ? '356' : '270' }, status: { madeForKids: false } });
 const PACK = f => ({ format: f, trendTag: 'TREND', trend: 'Rides "Stickman vs Giant Robot"', onNiche: true, nicheNote: 'On topic', idea: { name: 'Robot Rematch ' + f, logline: 'A rematch.', hook: 'Freeze frame.', beats: ['0-2s hook', '2-8s setup'] }, hookPlan: ['0-1s payoff'], titles: ['Stickman vs ROBOT (Rematch)', 'B', 'C'], thumbnails: [{ visual: 'pointing', text: 'WHO WINS' }], thumbText: 'WHO WINS', description: 'Desc #a #b #c', tags: ['stickman 2026'], hashtags: ['#a', '#b', '#c'], endScreen: 'Part 2', shortsCuts: [] });
+// Google sign-in and a channel owner's YouTube, for the channel-linking tests.
+const G = { scope: 'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/yt-analytics.readonly', dead: new Set(), revoked: [], channel: 'UCredlion0000000000000a', uploads: {}, thumbs: 0, updates: 0, origin: null, nochannel: false };
+const ownChannel = id => ({ id, snippet: { title: id.endsWith('b') ? 'Second Channel' : 'RedLion Animations', customUrl: '@redlion', thumbnails: { medium: { url: 'https://yt3.ggpht.com/x' } } }, statistics: { subscriberCount: '1240', viewCount: '98000', videoCount: '41', hiddenSubscriberCount: false }, contentDetails: { relatedPlaylists: { uploads: 'UU' + id.slice(2) } } });
+const ownVideo = (i, ch) => ({ id: ('own' + i + 'vvvvvvvvvvv').slice(0, 11), snippet: { channelId: ch, title: i === 0 ? 'Stickman vs Robot (Part 3)' : 'Robot Uprising ' + i, publishedAt: new Date(Date.now() - i * 2 * 864e5).toISOString(), categoryId: '1', tags: ['stickman'], thumbnails: { medium: { url: 'https://i.ytimg.com/vi/o/mq.jpg' } } },
+  status: i === 0 ? { privacyStatus: 'private', publishAt: new Date(Date.now() + 2 * 864e5).toISOString(), uploadStatus: 'processed' } : { privacyStatus: 'public', uploadStatus: 'processed' }, statistics: { viewCount: String(i ? 4000 * i : 0), likeCount: '30', commentCount: '4' }, contentDetails: { duration: i % 2 ? 'PT45S' : 'PT9M2S' } });
+function googleOwner(u, opts) {
+  const auth = (opts.headers && (opts.headers.authorization || opts.headers.Authorization)) || '';
+  if (!/^Bearer ya29\./.test(auth)) return J({ error: { code: 401, message: 'Invalid Credentials', errors: [{ reason: 'authError' }] } }, 401);
+  const ch = auth.split('.').pop();
+  if (u.hostname === 'youtubeanalytics.googleapis.com') return J({ rows: [...Array(28)].map((_, i) => [new Date(Date.now() - (28 - i) * 864e5).toISOString().slice(0, 10), 100 + i * 10, 300 + i, 2, i % 5 === 0 ? 1 : 0, 61]) });
+  const p = u.pathname;
+  if (p.endsWith('/youtube/v3/channels')) return G.nochannel ? J({ items: [] }) : J({ items: [ownChannel(ch)] });
+  if (p.endsWith('/youtube/v3/playlistItems')) return J({ items: [0, 1, 2, 3].map(i => ({ contentDetails: { videoId: ownVideo(i, ch).id } })) });
+  if (p.endsWith('/youtube/v3/videos') && (opts.method || 'GET') === 'GET') { const ids = u.searchParams.get('id').split(','); const all = [0, 1, 2, 3].map(i => ownVideo(i, ch)).concat(Object.values(G.uploads).filter(x => x.id).map(x => ({ id: x.id, snippet: { channelId: ch, title: x.meta.snippet.title, categoryId: '1' }, status: x.meta.status }))); return J({ items: all.filter(v => ids.includes(v.id)) }); }
+  if (p.endsWith('/youtube/v3/videos') && opts.method === 'PUT') { G.updates++; const b = JSON.parse(opts.body); return J({ ...ownVideo(1, ch), id: b.id, snippet: { ...ownVideo(1, ch).snippet, ...b.snippet }, status: b.status }); }
+  if (p.endsWith('/upload/youtube/v3/videos')) { const id = 'up' + Object.keys(G.uploads).length; G.origin = opts.headers.origin || null; G.uploads[id] = { size: +opts.headers['x-upload-content-length'], got: 0, meta: JSON.parse(opts.body) }; return new Response('', { status: 200, headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=' + id } }); }
+  if (p.endsWith('/upload/youtube/v3/thumbnails/set')) { G.thumbs++; return J({ items: [{ default: { url: 'x' } }] }); }
+  return J({ error: { code: 404, message: 'fake: no route ' + p } }, 404);
+}
+function uploadSession(u, opts) {
+  const x = G.uploads[u.searchParams.get('upload_id')]; if (!x) return J({ error: { code: 404 } }, 404);
+  const m = /bytes (?:(\d+)-(\d+)|\*)\/(\d+)/.exec(opts.headers['content-range'] || '');
+  if (m && m[2] != null) x.got = +m[2] + 1;
+  if (x.got >= x.size) { x.id = x.id || ('newVid' + Object.keys(G.uploads).length + 'xxxxxx').slice(0, 11); return J({ id: x.id, snippet: x.meta.snippet, status: x.meta.status }); }
+  return new Response('', { status: 308, headers: x.got ? { range: 'bytes=0-' + (x.got - 1) } : {} });
+}
 async function fakeFetch(url, opts = {}) {
   const u = new URL(url);
+  if (u.hostname === 'oauth2.googleapis.com') {
+    const b = Object.fromEntries(new URLSearchParams(opts.body || ''));
+    if (u.pathname === '/revoke') { G.revoked.push(b.token); return J({}); }
+    if (b.grant_type === 'authorization_code') {
+      if (!b.code_verifier || !b.client_secret) return J({ error: 'invalid_request' }, 400);
+      const ch = b.code.startsWith('ch:') ? b.code.slice(3) : G.channel;
+      return J({ access_token: 'ya29.a.' + ch, refresh_token: '1//r.' + ch, expires_in: 3599, scope: G.scope, token_type: 'Bearer' });
+    }
+    if (b.grant_type === 'refresh_token') { const ch = b.refresh_token.split('.').pop(); return G.dead.has(ch) ? J({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400) : J({ access_token: 'ya29.b.' + ch, expires_in: 3599 }); }
+  }
+  if (u.hostname === 'youtubeanalytics.googleapis.com') return googleOwner(u, opts);
+  if (u.hostname === 'www.googleapis.com' && u.searchParams.get('upload_id')) return uploadSession(u, opts);
+  if (u.hostname === 'www.googleapis.com' && !u.searchParams.get('key')) return googleOwner(u, opts);
   if (u.hostname === 'www.googleapis.com') {
     ytCalls++;
     const ep = u.pathname.split('/').pop();
@@ -38,4 +77,4 @@ const fakeStripe = {
 };
 
 
-module.exports = { fakeFetch, fakeStripe, vid, counts: () => ({ ytCalls, geminiCalls }) };
+module.exports = { fakeFetch, fakeStripe, vid, G, counts: () => ({ ytCalls, geminiCalls }) };

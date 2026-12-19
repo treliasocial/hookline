@@ -8,8 +8,10 @@ const { createApp } = require('../src/api');
 const { MemoryStore } = require('../src/store');
 
 const ENV = { YOUTUBE_API_KEY: 'yt', GEMINI_API_KEY: 'gm', STRIPE_WEBHOOK_SECRET: 'whsec', APP_URL: 'https://app.test/hookline/v2/', PUBLIC_URL: '', ALLOWED_ORIGINS: 'https://app.test',
-  PRICE_CREATOR_MONTH: 'price_cm', PRICE_CREATOR_YEAR: 'price_cy', PRICE_STUDIO_MONTH: 'price_sm', PRICE_STUDIO_YEAR: 'price_sy' };
-const { fakeFetch, fakeStripe, vid, counts } = require('./fakes');
+  PRICE_CREATOR_MONTH: 'price_cm', PRICE_CREATOR_YEAR: 'price_cy', PRICE_STUDIO_MONTH: 'price_sm', PRICE_STUDIO_YEAR: 'price_sy',
+  GOOGLE_CLIENT_ID: 'gid.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'gsecret', TOKEN_KEY: 'test-key' };
+const { fakeFetch, fakeStripe, vid, counts, G } = require('./fakes');
+const YouTube = require('../src/youtube');
 
 (async () => {
   const store = new MemoryStore();
@@ -20,7 +22,7 @@ const { fakeFetch, fakeStripe, vid, counts } = require('./fakes');
   const B = 'http://127.0.0.1:' + srv.address().port;
   const call = async (method, path, { token, body, form, headers = {} } = {}) => {
     const h = { ...headers }; if (token) h.authorization = 'Bearer ' + token;
-    let b; if (form) { h['content-type'] = 'application/x-www-form-urlencoded'; b = new URLSearchParams(form).toString(); } else if (body !== undefined) { h['content-type'] = 'application/json'; b = typeof body === 'string' ? body : JSON.stringify(body); }
+    let b; if (form) { h['content-type'] = 'application/x-www-form-urlencoded'; b = new URLSearchParams(form).toString(); } else if (Buffer.isBuffer(body)) b = body; else if (body !== undefined) { h['content-type'] = 'application/json'; b = typeof body === 'string' ? body : JSON.stringify(body); }
     const r = await fetch(B + path, { method, headers: h, body: b, redirect: 'manual' });
     const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch (e) { /* not json */ }
     return { status: r.status, json, text, headers: r.headers };
@@ -135,6 +137,66 @@ const { fakeFetch, fakeStripe, vid, counts } = require('./fakes');
   const del = { type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'canceled', metadata: {}, items: { data: [{ price: { id: 'price_cm' } }] } } } };
   await call('POST', '/api/stripe/webhook', { body: JSON.stringify(del), headers: { 'stripe-signature': 'good' } });
   me = (await call('GET', '/api/me', { token: 'tokA' })).json; assert.equal(me.plan, 'free'); ok('cancellation returns to Free');
+
+  // YouTube channel linking (vidIQ-style): connect, callback, stats, upload, schedule, edit, reauth, disconnect
+  r = await call('GET', '/api/youtube/channels', { token: 'tokA' }); assert.deepEqual(r.json.channels, []); assert.equal(r.json.max, 1); assert.equal(r.json.configured, true); ok('no channels yet, Free links 1');
+  r = await call('POST', '/api/youtube/connect', { token: 'tokA', body: {} });
+  let gurl = new URL(r.json.url);
+  assert.equal(gurl.hostname, 'accounts.google.com'); assert.equal(gurl.searchParams.get('access_type'), 'offline'); assert.equal(gurl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(gurl.searchParams.get('redirect_uri'), B + '/oauth/google/callback'); assert.ok(gurl.searchParams.get('scope').includes('yt-analytics.readonly')); assert.ok(gurl.searchParams.get('prompt').includes('consent')); ok('connect builds the Google sign-in URL');
+  const st1 = gurl.searchParams.get('state');
+  r = await call('GET', '/oauth/google/callback?state=' + st1 + '&code=ch:' + G.channel);
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), ENV.APP_URL + '#channels?yt=connected&ch=' + G.channel); ok('callback links the channel and returns to the app');
+  r = await call('GET', '/oauth/google/callback?state=' + st1 + '&code=ch:' + G.channel); assert.ok(r.headers.get('location').endsWith('reason=expired')); ok('sign-in states work once');
+  r = await call('GET', '/api/youtube/channels', { token: 'tokA' });
+  assert.equal(r.json.channels.length, 1); assert.equal(r.json.channels[0].title, 'RedLion Animations'); assert.equal(r.json.channels[0].subs, 1240); assert.equal(r.json.channels[0].refresh, undefined); ok('channel list never shows tokens');
+  const stored = await store.get('users/alice/youtube/' + G.channel); assert.ok(stored.refresh.startsWith('v1.') && !stored.refresh.includes('1//r.')); assert.equal(YouTube.open(ENV, stored.refresh), '1//r.' + G.channel); ok('refresh token stored encrypted');
+  await store.set('users/alice/youtube/' + G.channel, { subs: 1, statsAt: Date.now() - 40 * 864e5 }, { merge: true });
+  assert.equal((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels[0].subs, 1240); ok('stats older than 25 days are refreshed');
+  r = await call('POST', '/api/youtube/connect', { token: 'tokA', body: {} }); assert.equal(r.status, 402); assert.equal(r.json.meter, 'channels'); ok('Free plan stops a second channel');
+  r = await call('POST', '/api/youtube/connect', { token: 'tokA', body: { reconnect: G.channel } }); assert.equal(r.status, 200); ok('reconnecting a linked channel is allowed at the limit');
+  G.scope = 'https://www.googleapis.com/auth/youtube';
+  gurl = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);
+  r = await call('GET', '/oauth/google/callback?state=' + gurl.searchParams.get('state') + '&code=ch:UCadmin00000000000000b'); assert.ok(r.headers.get('location').endsWith('reason=scopes')); assert.ok(G.revoked.includes('1//r.UCadmin00000000000000b')); ok('unticked permissions are refused and revoked');
+  G.scope = 'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/yt-analytics.readonly';
+  gurl = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);
+  r = await call('GET', '/oauth/google/callback?state=' + gurl.searchParams.get('state') + '&error=access_denied'); assert.ok(r.headers.get('location').endsWith('reason=denied')); ok('declining on Google is reported');
+  G.nochannel = true; gurl = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);
+  r = await call('GET', '/oauth/google/callback?state=' + gurl.searchParams.get('state') + '&code=ch:UCx'); assert.ok(r.headers.get('location').endsWith('reason=nochannel')); G.nochannel = false; ok('Google accounts without a channel are reported');
+
+  r = await call('GET', '/api/youtube/channels/' + G.channel, { token: 'tokA' });
+  assert.equal(r.json.cached, false); assert.equal(r.json.videos.length, 4); assert.ok(r.json.videos[0].publishAt); assert.equal(r.json.videos[0].privacy, 'private');
+  assert.equal(r.json.analytics.views, [...Array(28)].reduce((a, _, i) => a + 100 + i * 10, 0)); assert.equal(r.json.analytics.days.length, 28); assert.equal(r.json.analytics.avgViewSec, 61); ok('overview: 28-day analytics and recent plus scheduled uploads');
+  assert.equal((await call('GET', '/api/youtube/channels/' + G.channel, { token: 'tokA' })).json.cached, true); ok('overview is cached');
+  r = await call('POST', '/mcp', { token: pat, body: { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'get_channel_stats', arguments: {} } } });
+  assert.equal(r.json.result.structuredContent.channel.title, 'RedLion Animations'); assert.ok(r.json.result.structuredContent.uploads[0].scheduledFor); ok('AI tools can read channel stats');
+
+  const later = new Date(Date.now() + 2 * 864e5).toISOString();
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/uploads', { token: 'tokA', body: { title: 'Robot <b>Rematch</b>', size: 20, mime: 'video/mp4', publishAt: new Date(Date.now() - 6e4).toISOString() } });
+  assert.equal(r.status, 400); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.uploads, 0); ok('past post times are refused before charging');
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/uploads', { token: 'tokA', headers: { origin: 'https://app.test' }, body: { title: 'Robot <b>Rematch</b>', description: 'Part 4 #stickman', tags: ['stickman', '#robot fight'], size: 20, mime: 'video/mp4', publishAt: later, synthetic: true, packId: 'p1' } });
+  const up = r.json; assert.ok(up.uploadUrl.includes('upload_id=')); assert.equal(up.privacy, 'private'); assert.ok(up.publishAt); assert.equal(G.origin, 'https://app.test');
+  const gm = G.uploads[new URL(up.uploadUrl).searchParams.get('upload_id')].meta; assert.equal(gm.snippet.title, 'Robot bRematch/b'); assert.deepEqual(gm.snippet.tags, ['stickman', 'robot fight']); assert.equal(gm.status.containsSyntheticMedia, true); assert.equal(gm.status.selfDeclaredMadeForKids, false);
+  assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.uploads, 1); ok('upload opens a YouTube session with the browser origin and metadata');
+  const chunk = (from, to) => call('PUT', '/api/youtube/uploads/' + up.uploadId + '/chunk', { token: 'tokA', body: Buffer.alloc(to - from + 1, 1), headers: { 'content-type': 'application/octet-stream', 'content-range': `bytes ${from}-${to}/20` } });
+  r = await chunk(0, 9); assert.equal(r.json.done, false); assert.equal(r.json.range, 'bytes=0-9');
+  r = await chunk(10, 19); assert.equal(r.json.done, true); const newVid = r.json.videoId; ok('chunks relay through HookLine when the browser cannot reach YouTube');
+  r = await call('POST', '/api/youtube/uploads/' + up.uploadId + '/done', { token: 'tokA', body: { videoId: newVid } });
+  assert.equal(r.json.url, 'https://youtu.be/' + newVid); assert.equal(r.json.publishAt, later); ok('finished upload is checked on the channel');
+  assert.equal((await chunk(0, 9)).status, 409); ok('finished uploads close');
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/videos/' + newVid + '/thumbnail', { token: 'tokA', body: Buffer.from('jpegdata'), headers: { 'content-type': 'image/jpeg' } }); assert.equal(r.json.ok, true); assert.equal(G.thumbs, 1);
+  assert.equal((await call('POST', '/api/youtube/channels/' + G.channel + '/videos/' + newVid + '/thumbnail', { token: 'tokA', body: Buffer.from('gif'), headers: { 'content-type': 'image/gif' } })).status, 400); ok('thumbnail is set (JPG or PNG only)');
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/videos/own1vvvvvvv', { token: 'tokA', body: { title: 'Robot Uprising 1 (Director\'s Cut)', publishAt: later } });
+  assert.equal(r.json.video.title, 'Robot Uprising 1 (Director\'s Cut)'); assert.equal(r.json.video.privacy, 'private'); assert.equal(r.json.video.publishAt, later); assert.equal(G.updates, 1); ok('videos can be retitled and rescheduled');
+  await store.set('usage/alice', { [new Date().toISOString().slice(0, 7)]: { uploads: 8 } }, { merge: true });
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/uploads', { token: 'tokA', body: { title: 'One more', size: 20, mime: 'video/mp4' } }); assert.equal(r.status, 402); assert.equal(r.json.meter, 'uploads'); ok('monthly upload limit applies');
+  G.dead.add(G.channel); YouTube._access.clear();
+  r = await call('GET', '/api/youtube/channels/' + G.channel + '?fresh=1', { token: 'tokA' }); assert.equal(r.status, 409); assert.equal(r.json.error, 'reauth');
+  assert.equal((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels[0].status, 'reauth'); ok('revoked access asks to reconnect');
+  G.dead.delete(G.channel);
+  r = await call('DELETE', '/api/youtube/channels/' + G.channel, { token: 'tokA' }); assert.equal(r.json.ok, true);
+  assert.deepEqual((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels, []); assert.ok(G.revoked.includes('1//r.' + G.channel)); assert.equal(await store.get('ytcache/alice_' + G.channel), null); ok('disconnect revokes Google access and deletes the data');
+  await assert.rejects(YouTube.connect({ env: { PUBLIC_URL: B }, store }, { uid: 'x', plan: 'free' }), e => e.code === 'config'); ok('missing Google setup gives a clear error');
 
   // CORS
   r = await call('OPTIONS', '/api/me', { headers: { origin: 'https://app.test', 'access-control-request-method': 'GET' } }); assert.equal(r.headers.get('access-control-allow-origin'), 'https://app.test'); ok('CORS for the app');

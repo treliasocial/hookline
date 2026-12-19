@@ -198,7 +198,7 @@ function packHTML(p, saved) {
     ${blk2('Benchmarks to check after upload', benchHTML(p), null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'a video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
     ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'alert')}<b>${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
-    <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
+    <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `${S.mode === 'server' ? `<button class="btn pri" data-act="pack-upload" data-id="${esc(p.id)}">${ic('upload')}${p.youtube && p.youtube.videoId ? 'Upload again' : 'Upload to YouTube'}</button>` : ''}<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
   </div>`;
 }
 function renderPacks(fresh) {

@@ -35,7 +35,7 @@ function publicUser(u, usage, month) {
     uid: u.uid, email: u.email, name: u.name, role: u.role, plan: plan.id, planName: plan.name, unlimited: u.role === 'admin',
     month, limits, used: Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, used[k] || 0])),
     billing: u.billing ? { status: u.billing.status, interval: u.billing.interval, periodEnd: u.billing.periodEnd, cancelAtPeriodEnd: !!u.billing.cancelAtPeriodEnd } : null,
-    features: { profiles: plan.profiles, saved: plan.saved, exportCsv: plan.exportCsv, model: plan.model }
+    features: { profiles: plan.profiles, channels: u.role === 'admin' ? 25 : plan.channels || 1, saved: plan.saved, exportCsv: plan.exportCsv, model: plan.model }
   };
 }
 
@@ -194,4 +194,4 @@ async function thumbImage(fetch, v) {
   } catch (e) { return null; }
 }
 
-module.exports = { ApiError, sha, rand, ptDay, SCAN_TTL, QUOTA_DAILY, loadUser, publicUser, charge, refund, scanNiche, lookupVideo, gemini, geminiJSON, thumbImage, quotaUsed, HLE, HLPlans };
+module.exports = { addQuota, ApiError, sha, rand, ptDay, SCAN_TTL, QUOTA_DAILY, loadUser, publicUser, charge, refund, scanNiche, lookupVideo, gemini, geminiJSON, thumbImage, quotaUsed, HLE, HLPlans };

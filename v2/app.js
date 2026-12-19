@@ -19,7 +19,9 @@ const ICONS = {
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
   cal: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>', download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M15 7l3 3M18 4l2 2"/>', search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
-  filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'
+  filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
+  play: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9.2 5 2.8-5 2.8z"/>', upload: '<path d="M12 15V3M7 8l5-5 5 5M5 21h14"/>',
+  back: '<path d="m15 18-6-6 6-6"/>', edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 // v2 keeps its own storage (prefix hl2_) so the v1 app on the same site is untouched.
@@ -661,7 +663,7 @@ function packHTML(p, saved) {
     ${blk2('Benchmarks to check after upload', benchHTML(p), null)}
     ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'a video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
     ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'alert')}<b>${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
-    <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
+    <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `${S.mode === 'server' ? `<button class="btn pri" data-act="pack-upload" data-id="${esc(p.id)}">${ic('upload')}${p.youtube && p.youtube.videoId ? 'Upload again' : 'Upload to YouTube'}</button>` : ''}<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
   </div>`;
 }
 function renderPacks(fresh) {
@@ -1045,9 +1047,11 @@ function renderHome() {
   }
   const recent = SAVED.slice(0, 4);
   const lib = recent.length ? `<div class="panel"><div class="panel-h"><span>Recently saved</span><a href="#saved">All saved</a></div><div class="linklist">${recent.map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}</span></span>${ic('chev')}</button>`).join('')}</div></div>` : '';
+  const linkCard = S.mode === 'server' && CH.list && !CH.list.length && CH.configured ? `<div class="panel link-card"><div><b>Link your YouTube channel</b><p class="note">See your channel's numbers here and upload and schedule videos straight from a saved pack.</p></div><button class="btn pri" data-act="ch-link">${ic('play')}Link channel</button></div>` : '';
+  if (S.mode === 'server' && !CH.list) loadChannels().then(() => { if (CH.list && !CH.list.length && location.hash.replace('#', '') in { '': 1, home: 1 }) renderHome(); });
   const rq = recentQ();
   o.innerHTML = `${rq.length ? `<div class="chips">${rq.slice(0, 6).map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
-    <div class="home-grid"><div class="stack">${nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
+    <div class="home-grid"><div class="stack">${linkCard}${linkCard ? nextUp.replace(/btn sm pri|btn pri/g, 'btn sm') : nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
 }
 
 /* ---------- plans and billing ---------- */
@@ -1164,7 +1168,7 @@ async function renderAccount() {
   o.innerHTML = `<div class="acct">
     <nav class="panel phone-only linklist" aria-label="More"><a href="#connections"><span class="t"><b>AI connections</b><span>Use HookLine from Claude, ChatGPT and other tools</span></span>${ic('chev')}</a><a href="#plans"><span class="t"><b>Plans</b><span>${S.mode === 'server' ? 'You\'re on ' + esc(p.name) : 'Compare plans'}</span></span>${ic('chev')}</a></nav>
     <div class="panel"><h3>Profile</h3><dl class="kv"><dt>Email</dt><dd>${esc(u.email)}</dd><dt>Plan</dt><dd>${S.mode === 'direct' ? 'Direct mode (owner keys)' : me && me.unlimited ? 'Admin, no limits' : esc(p.name)}</dd><dt>Time zone</dt><dd>${esc(TZ)}</dd></dl>
-      <div class="row" style="margin-top:14px"><button class="btn" data-act="signout">Sign out</button></div></div>
+      <div class="row" style="margin-top:14px"><button class="btn" data-act="signout">Sign out</button><a class="btn ghost" href="privacy.html" target="_blank">Privacy</a><a class="btn ghost" href="terms.html" target="_blank">Terms</a></div></div>
     <div class="panel" id="billing"><h3>Plan and billing</h3>${S.mode === 'server' && me ? `<div class="meters" style="margin-bottom:16px">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div>
       ${b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
       <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${b && b.status ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
@@ -1191,6 +1195,301 @@ async function loadTeam() {
       <select data-uid="${esc(x.uid)}" data-field="plan" aria-label="Plan for ${esc(x.email)}">${HLP.ORDER.map(id => `<option value="${id}"${(x.plan || 'free') === id ? ' selected' : ''}>${HLP.PLANS[id].name}</option>`).join('')}</select>`}</div>`).join('') || '<p class="note">No accounts yet.</p>';
   } catch (e) { o.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
 }
+
+/* ---------- channels: link YouTube channels, see their numbers, upload and schedule ---------- */
+// Works like vidIQ's "Link your channel": Google sign-in, pick the channel, allow every box, come back.
+const CH = { list: null, max: 1, configured: true, open: null, ov: {}, err: '', busy: false };
+const UPL = { active: 0 };
+const YT_TERMS = 'https://www.youtube.com/t/terms', G_PRIVACY = 'https://policies.google.com/privacy', G_PERMS = 'https://myaccount.google.com/permissions';
+const CATS = [['1', 'Film & Animation'], ['20', 'Gaming'], ['24', 'Entertainment'], ['23', 'Comedy'], ['27', 'Education'], ['22', 'People & Blogs'], ['26', 'Howto & Style'], ['28', 'Science & Technology'], ['10', 'Music'], ['17', 'Sports']];
+const YT_ERR = {
+  denied: 'You didn\'t allow access on Google\'s screen, so nothing was linked.',
+  scopes: 'Google only passed on some of the permissions. Link again and tick every box on Google\'s screen.',
+  nochannel: 'That Google account has no YouTube channel. Link again and pick the account or channel you post from.',
+  limit: 'Your plan\'s channel limit is full. Upgrade, or unlink a channel first.',
+  expired: 'That sign-in took too long. Link the channel again.',
+  state: 'That sign-in link wasn\'t valid. Link the channel again.',
+  google: 'Google didn\'t finish the sign-in. Try linking again.'
+};
+const chById = id => (CH.list || []).find(c => c.id === id);
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
+const avatar = (c, size = 44) => c.thumb ? `<img class="ch-av" src="${esc(c.thumb)}" alt="" width="${size}" height="${size}" referrerpolicy="no-referrer">` : `<span class="ch-av ph" style="width:${size}px;height:${size}px">${esc((c.title || '?').slice(0, 1))}</span>`;
+const subsTxt = c => c.hiddenSubs || c.subs == null ? 'Subscribers hidden' : num(c.subs) + ' subscribers';
+const consentNote = () => `<p class="note fine">Linking a channel means you agree to the <a href="${YT_TERMS}" target="_blank" rel="noopener">YouTube Terms of Service</a>. <a href="${G_PRIVACY}" target="_blank" rel="noopener">Google's Privacy Policy</a> and <a href="privacy.html" target="_blank">HookLine's privacy policy</a> explain how your data is used. You can unlink a channel here at any time, or remove HookLine in your <a href="${G_PERMS}" target="_blank" rel="noopener">Google account permissions</a>.</p>`;
+
+async function loadChannels(force) {
+  if (S.mode !== 'server') return;
+  if (CH.list && !force) return;
+  try { const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = ''; }
+  catch (e) { CH.err = e.message; CH.list = CH.list || []; }
+}
+
+// Reads ?yt=connected|reconnected|error&ch=&reason= that Google's round trip leaves on #channels.
+function channelReturn(raw) {
+  const m = /[?](.*)$/.exec(raw || ''); if (!m) return;
+  const p = new URLSearchParams(m[1]); if (!p.get('yt')) return;
+  history.replaceState(null, '', location.pathname + location.search + '#channels');
+  if (p.get('yt') === 'error') { CH.err = YT_ERR[p.get('reason')] || YT_ERR.google; CH.open = null; }
+  else { CH.err = ''; CH.open = p.get('ch'); CH.list = null; delete CH.ov[p.get('ch')]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked'); }
+}
+
+async function renderChannels() {
+  const o = $('#chOut'); if (!o) return;
+  if (S.mode !== 'server') {
+    o.innerHTML = `<div class="empty"><h3>Linking channels needs the HookLine server</h3><p>Once the server is live, every HookLine account can link its own YouTube channels here, see their numbers, and upload and schedule videos from a saved pack.</p></div>`;
+    return;
+  }
+  if (!CH.list) { o.innerHTML = '<p class="status"><span class="spin"></span>Loading your channels…</p>'; await loadChannels(); }
+  if (CH.open && chById(CH.open)) return renderChannel(CH.open);
+  CH.open = null;
+  const L = CH.list, full = L.length >= CH.max;
+  const err = CH.err ? `<div class="err" role="alert">${esc(CH.err)}</div>` : '';
+  if (!CH.configured) { o.innerHTML = `${err}<div class="empty"><h3>Channel linking is almost ready</h3><p>The server is live, but its Google sign-in for YouTube isn't set up yet. Once it is, the Link a channel button appears here.</p></div>`; return; }
+  if (!L.length) {
+    o.innerHTML = `${err}<div class="link-hero panel">
+      <div class="lh-txt"><h3>Link your YouTube channel</h3>
+      <p>HookLine reads your channel's numbers and uploads and schedules your videos, straight from a saved pack.</p>
+      <ol class="lh-steps"><li>Sign in with the Google account your channel lives on.</li><li>Pick the channel on Google's list.</li><li>Tick every box and press Allow.</li></ol>
+      <button class="btn pri lg" data-act="ch-link">${ic('play')}Link a YouTube channel</button>
+      ${consentNote()}</div></div>`;
+    return;
+  }
+  o.innerHTML = `${err}<div class="panel ch-list">${L.map(c => `<div class="ch-row">
+      ${avatar(c)}<div class="ch-t"><b>${esc(c.title)}</b><span>${esc(c.handle ? c.handle + ', ' : '')}${esc(subsTxt(c))}, ${esc(num(c.videos || 0))} videos</span>
+      ${c.status === 'reauth' ? '<span class="badge off">HookLine lost access. Reconnect it</span>' : ''}</div>
+      <div class="ch-acts">${c.status === 'reauth' ? `<button class="btn sm pri" data-act="ch-link" data-re="${esc(c.id)}">Reconnect</button>` : `<button class="btn sm" data-act="ch-open" data-id="${esc(c.id)}">Open</button>`}
+      <button class="btn sm ghost danger" data-act="ch-unlink" data-id="${esc(c.id)}">Unlink</button></div></div>`).join('')}</div>
+    <div class="ch-more"><button class="btn" data-act="ch-link"${full ? ' disabled' : ''}>${ic('plus')}Link another channel</button>
+      <span class="note">${L.length} of ${CH.max} linked on your plan${full && planInfo().id !== 'studio' && !unlimited() ? '. <a href="#plans">Upgrade for more</a>' : ''}</span></div>
+    ${consentNote()}`;
+}
+
+function viewsChart(days) {
+  if (!days || !days.length) return '<p class="note">No views in the last 28 days yet.</p>';
+  const W = 560, H = 140, gap = 3, bw = (W - gap * (days.length - 1)) / days.length, m = Math.max(1, ...days.map(d => d.views));
+  const best = days.reduce((a, d, i) => d.views > days[a].views ? i : a, 0);
+  const dl = s => new Date(s + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Views per day, highest ${esc(num(days[best].views))} on ${esc(dl(days[best].d))}">
+    ${days.map((d, i) => { const h = Math.max(2, d.views / m * H); return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" class="${i === best ? 'pk' : ''}"><title>${esc(dl(d.d))}: ${esc(num(d.views))} views</title></rect>`; }).join('')}
+</svg><div class="vchart-x"><span>${esc(dl(days[0].d))}</span><span>${esc(dl(days.at(-1).d))}</span></div>
+    <p class="note" style="margin:6px 0 0">Best day: <b class="num">${esc(num(days[best].views))}</b> views on ${esc(dl(days[best].d))}</p>`;
+}
+const vState = v => {
+  if (v.publishAt && Date.parse(v.publishAt) > Date.now()) return `<span class="badge trend">Scheduled</span><span>${esc(fmtWhen(Date.parse(v.publishAt)))}</span>`;
+  if (v.upload !== 'processed' && v.upload !== 'uploaded') return `<span class="badge off">${esc(v.upload)}</span>`;
+  return `<span class="badge${v.privacy === 'public' ? ' on' : ''}">${{ public: 'Public', private: 'Private', unlisted: 'Unlisted' }[v.privacy] || esc(v.privacy)}</span>`;
+};
+
+async function renderChannel(id, fresh) {
+  const o = $('#chOut'), c = chById(id); if (!c) { CH.open = null; return renderChannels(); }
+  const head = `<div class="ch-head"><button class="btn sm ghost" data-act="ch-back">${ic('back')}All channels</button></div>
+    <div class="ch-top">${avatar(c, 56)}<div class="ch-t"><h3>${esc(c.title)}</h3><span>${esc(c.handle ? c.handle + ', ' : '')}${esc(subsTxt(c))}</span></div>
+    <div class="ch-acts"><a class="btn sm" href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${ic('ext')}YouTube</a><button class="btn sm" data-act="ch-refresh" data-id="${esc(c.id)}">${ic('refresh')}Refresh</button><button class="btn sm pri" data-act="ch-upload" data-id="${esc(c.id)}">${ic('upload')}Upload video</button></div></div>`;
+  let ov = CH.ov[id];
+  if (!ov || fresh) {
+    o.innerHTML = head + '<p class="status"><span class="spin"></span>Reading the channel from YouTube…</p>';
+    try { ov = CH.ov[id] = await api('/api/youtube/channels/' + encodeURIComponent(id) + (fresh ? '?fresh=1' : '')); }
+    catch (e) {
+      if (e.code === 'reauth') { c.status = 'reauth'; o.innerHTML = head + `<div class="err" role="alert">${esc(e.message)}</div><button class="btn pri" data-act="ch-link" data-re="${esc(id)}">Reconnect ${esc(c.title)}</button>`; return; }
+      o.innerHTML = head + `<div class="err" role="alert">${esc(e.message)}</div>`; return;
+    }
+    Object.assign(c, ov.channel);
+  }
+  const a = ov.analytics, now = Date.now();
+  const vids = [...ov.videos].sort((x, y) => { const sx = x.publishAt && Date.parse(x.publishAt) > now, sy = y.publishAt && Date.parse(y.publishAt) > now; return sx !== sy ? (sx ? -1 : 1) : sx ? Date.parse(x.publishAt) - Date.parse(y.publishAt) : 0; });
+  const net = a ? a.subsGained - a.subsLost : 0;
+  const kpis = a ? `<div class="kpis">
+      <div class="kpi"><b>${esc(num(a.views))}</b><span>views, last 28 days</span></div>
+      <div class="kpi"><b>${esc(num(Math.round(a.minutes / 60)))}</b><span>watch hours, 28 days</span></div>
+      <div class="kpi"><b>${net > 0 ? '+' : ''}${esc(num(net))}</b><span>subscribers, 28 days</span></div>
+      <div class="kpi"><b>${Math.floor(a.avgViewSec / 60)}:${String(a.avgViewSec % 60).padStart(2, '0')}</b><span>average view</span></div></div>`
+    : `<p class="note">YouTube Analytics didn't answer for this channel, so only the public numbers show.</p>`;
+  o.innerHTML = head + kpis + `<div class="ch-grid">
+    <div class="panel"><div class="panel-h"><span>Views per day</span><span class="num">last 28 days</span></div>${a ? viewsChart(a.days) : '<p class="note">No analytics yet.</p>'}</div>
+    <div class="panel"><div class="panel-h"><span>Recent and scheduled uploads</span><span class="num">${ov.cached ? 'updated ' + since((now - ov.at) / 36e5) : 'just updated'}</span></div>
+      ${vids.length ? `<div class="ch-vids">${vids.map(v => `<div class="lrow">
+        <div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="d">${clock(v.dur)}</span></div>
+        <div><b>${esc(v.title)}</b><div class="meta">${vState(v)}<span>${v.isShort ? 'Short' : 'Long'}</span>${v.privacy === 'public' ? `<span class="num">${esc(num(v.views))} views</span><span>${esc(posted(v.publishedAt))}</span>` : ''}</div></div>
+        <div class="acts"><button class="btn sm" data-act="vid-edit" data-ch="${esc(id)}" data-id="${esc(v.id)}" aria-label="Edit ${esc(v.title)}">${ic('edit')}Edit</button>${v.privacy === 'public' ? `<button class="btn sm ghost" data-act="analyze" data-id="${esc(v.id)}">Analyze</button>` : ''}</div></div>`).join('')}</div>`
+      : `<p class="note">No uploads yet. Press Upload video to send your first one.</p>`}</div></div>`;
+}
+
+/* ---------- linking ---------- */
+async function linkChannel(btn, reconnect) {
+  if (btn) btn.disabled = true;
+  try { const r = await api('/api/youtube/connect', reconnect ? { reconnect } : {}); location.assign(r.url); }
+  catch (e) { if (btn) btn.disabled = false; if (e.status !== 402) { CH.err = e.message; renderChannels(); } }
+}
+async function unlinkChannel(id) {
+  const c = chById(id); if (!c) return;
+  if (!confirm(`Unlink ${c.title}? HookLine loses access to it right away and deletes what it stored about it. Videos on YouTube stay as they are.`)) return;
+  try { await api('/api/youtube/channels/' + encodeURIComponent(id), undefined, 'DELETE'); CH.list = CH.list.filter(x => x.id !== id); delete CH.ov[id]; CH.open = null; toast('Unlinked'); renderChannels(); }
+  catch (e) { toast(e.message); }
+}
+
+/* ---------- upload and schedule ---------- */
+const nextHour = () => { const d = new Date(Date.now() + 2 * 36e5); d.setMinutes(0, 0, 0); return +d; };
+function uploadSheet({ channelId, pack } = {}) {
+  const L = (CH.list || []).filter(c => c.status !== 'reauth');
+  if (!L.length) { go('channels'); toast('Link a YouTube channel first'); return; }
+  const ch = chById(channelId) || L[0];
+  const at = pack && pack.postAt && pack.postAt > Date.now() + 15 * 6e4 ? pack.postAt : nextHour();
+  const tagsOut = pack ? (pack.hashtags || []).filter(h => !String(pack.description || '').toLowerCase().includes(String(h).toLowerCase())) : [];
+  const desc = pack ? [pack.description, tagsOut.join(' ')].filter(Boolean).join('\n\n') : '';
+  openSheet(`<form class="sheet-in form" id="upForm" data-pack="${esc(pack ? pack.id : '')}">
+    <div class="sheet-hd"><h2>Upload to YouTube</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    ${L.length > 1 ? `<label>Channel<select id="upCh">${L.map(c => `<option value="${esc(c.id)}"${c.id === ch.id ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>` : `<input type="hidden" id="upCh" value="${esc(ch.id)}"><p class="up-ch">${avatar(ch, 32)}<span>${esc(ch.title)}</span></p>`}
+    <label>Video file<input type="file" id="upFile" accept="video/*" required></label>
+    <label><span class="lbl-row">Title<span class="cnt" id="upTitleN"></span></span><input id="upTitle" maxlength="100" required value="${esc(pack ? (pack.titles || [])[0] || pack.idea?.name || '' : '')}"></label>
+    <label>Description<textarea id="upDesc" rows="5">${esc(desc)}</textarea></label>
+    <label>Tags, separated by commas<input id="upTags" value="${esc(pack ? (pack.tags || []).join(', ') : '')}"></label>
+    <div class="grid2"><label>When<select id="upWhen"><option value="schedule">Schedule</option><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public now</option></select></label>
+      <label id="upAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="upAt" value="${toLocalInput(at)}"></label></div>
+    <div class="grid2"><label>Category<select id="upCat">${CATS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></label>
+      <label>Thumbnail (JPG or PNG, optional)<input type="file" id="upThumb" accept="image/jpeg,image/png"></label></div>
+    <fieldset class="aud"><legend class="lbl">Is it made for kids?</legend>
+      <label class="check"><input type="radio" name="upKids" value="0" checked>No, it's not made for kids</label>
+      <label class="check"><input type="radio" name="upKids" value="1">Yes, it's made for kids</label></fieldset>
+    <label class="check"><input type="checkbox" id="upSynth">It has realistic altered or AI-made content that viewers could mistake for real</label>
+    <div id="upProg" hidden><div class="meter"><div class="mh"><span id="upStep">Uploading</span><b id="upPct">0%</b></div><div class="track"><i id="upBar" style="width:0"></i></div></div></div>
+    <div id="upErr"></div>
+    <div class="row"><button class="btn pri lg" id="upGo">${ic('upload')}Upload</button><span class="note">${unlimited() ? '' : esc(Math.max(0, left('uploads'))) + ' uploads left this month'}</span></div>
+  </form>`);
+  const syncWhen = () => { $('#upAtWrap').hidden = $('#upWhen').value !== 'schedule'; $('#upGo').lastChild.textContent = $('#upWhen').value === 'schedule' ? 'Upload and schedule' : 'Upload'; };
+  const syncN = () => { $('#upTitleN').textContent = $('#upTitle').value.length + '/100'; };
+  $('#upWhen').addEventListener('change', syncWhen); $('#upTitle').addEventListener('input', syncN); syncWhen(); syncN();
+}
+
+function xhrPut(url, body, headers, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    if (onProgress) x.upload.onprogress = e => onProgress(e.loaded);
+    x.onload = () => { let j = null; try { j = JSON.parse(x.responseText); } catch {} resolve({ status: x.status, json: j, range: /^range:/im.test(x.getAllResponseHeaders()) ? x.getResponseHeader('range') : null }); };
+    x.onerror = () => { const e = new Error('network'); e.network = true; reject(e); };
+    x.send(body);
+  });
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Sends the file in chunks: straight to YouTube when the browser can, through HookLine when it can't.
+async function sendFile(file, up, onProgress) {
+  const total = file.size, endOf = r => r ? +String(r).split('-').pop() + 1 : 0;
+  let off = 0, relay = false, tries = 0;
+  const direct = (blob, range, prog) => xhrPut(up.uploadUrl, blob, { 'Content-Range': range }, prog).then(r => {
+    if (r.status === 200 || r.status === 201) return { done: true, videoId: r.json && r.json.id };
+    if (r.status === 308) return { done: false, range: r.range, known: r.range != null };
+    const e = new Error((r.json && r.json.error && r.json.error.message) || 'YouTube stopped the upload (' + r.status + ').'); e.status = r.status; throw e;
+  });
+  const viaHL = async (blob, range, prog) => {
+    const t = await FB.api.token();
+    const r = await xhrPut(API + '/api/youtube/uploads/' + up.uploadId + '/chunk', blob || new Blob([]), { authorization: 'Bearer ' + t, 'Content-Type': 'application/octet-stream', 'Content-Range': range }, prog);
+    if (r.status >= 400) { const e = new Error((r.json && r.json.message) || 'Upload failed (' + r.status + ').'); e.status = r.status; throw e; }
+    return { ...r.json, known: true };
+  };
+  while (true) {
+    const end = Math.min(off + up.chunk, total) - 1, range = `bytes ${off}-${end}/${total}`;
+    let r;
+    try { r = await (relay ? viaHL : direct)(file.slice(off, end + 1), range, n => onProgress(off + n)); tries = 0; }
+    catch (e) {
+      if (e.network && !relay && off === 0) { relay = true; continue; }
+      if (e.status && e.status < 500 && e.status !== 408 && e.status !== 429) throw e;
+      if (++tries > 5) throw new Error('The connection kept dropping. Check your signal and try again.');
+      await sleep(1500 * tries);
+      try { const s = await viaHL(null, `bytes */${total}`); relay = true; if (s.done) return s.videoId; off = endOf(s.range); } catch { /* try the chunk again */ }
+      continue;
+    }
+    if (r.done) return r.videoId;
+    if (!r.known) { // the browser can't read YouTube's Range header: ask through HookLine where it got to
+      const s = await viaHL(null, `bytes */${total}`); relay = true;
+      if (s.done) return s.videoId; off = endOf(s.range); continue;
+    }
+    off = endOf(r.range);
+  }
+}
+async function apiRaw(path, blob, type) {
+  const t = await FB.api.token();
+  const r = await fetch(API + path, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': type }, body: blob });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.message || 'HookLine error ' + r.status); e.code = j.error; throw e; }
+  return j;
+}
+async function runUpload(form) {
+  const file = $('#upFile').files[0], thumb = $('#upThumb').files[0], err = $('#upErr');
+  err.innerHTML = '';
+  const fail = m => { err.innerHTML = `<div class="err" role="alert">${esc(m)}</div>`; };
+  if (!file) return fail('Pick the video file to upload.');
+  if (thumb && thumb.size > 2 * 1024 * 1024) return fail('The thumbnail must be under 2 MB.');
+  const when = $('#upWhen').value, chId = $('#upCh').value, packId = form.dataset.pack;
+  const body = { title: $('#upTitle').value, description: $('#upDesc').value, tags: $('#upTags').value.split(',').map(s => s.trim()).filter(Boolean),
+    categoryId: $('#upCat').value, madeForKids: form.querySelector('[name=upKids]:checked').value === '1', synthetic: $('#upSynth').checked,
+    size: file.size, mime: file.type || 'video/mp4', packId };
+  if (when === 'schedule') { const t = +new Date($('#upAt').value); if (!t) return fail('Pick a post time.'); body.publishAt = new Date(t).toISOString(); } else body.privacy = when;
+  const go = $('#upGo'); go.disabled = true; $$('#upForm input, #upForm select, #upForm textarea').forEach(x => x.disabled = true);
+  $('#upProg').hidden = false; UPL.active++;
+  const bar = $('#upBar'), pct = $('#upPct'), step = $('#upStep');
+  const show = n => { const p = Math.min(100, n / file.size * 100); bar.style.width = p.toFixed(1) + '%'; pct.textContent = Math.floor(p) + '%'; step.textContent = `Uploading ${mb(n)} of ${mb(file.size)}`; };
+  try {
+    step.textContent = 'Opening the upload on YouTube';
+    const up = await api('/api/youtube/channels/' + encodeURIComponent(chId) + '/uploads', body);
+    const videoId = await sendFile(file, up, show);
+    step.textContent = 'Checking it on YouTube'; pct.textContent = '100%';
+    const done = await api('/api/youtube/uploads/' + up.uploadId + '/done', { videoId });
+    let thumbNote = '';
+    if (thumb) { step.textContent = 'Setting the thumbnail'; try { await apiRaw(`/api/youtube/channels/${encodeURIComponent(chId)}/videos/${videoId}/thumbnail`, thumb, thumb.type); } catch (e) { thumbNote = e.message; } }
+    if (packId) await updatePack(packId, { status: done.publishAt ? 'scheduled' : 'posted', postAt: done.publishAt ? Date.parse(done.publishAt) : Date.now(), youtube: { videoId, channelId: chId, publishAt: done.publishAt || null } });
+    delete CH.ov[chId]; refreshMe();
+    const c = chById(chId);
+    $('#sheetBody').innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>${done.publishAt ? 'Scheduled' : 'Uploaded'}</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+      <p>${done.publishAt ? `“${esc(body.title)}” goes live on ${esc(c ? c.title : 'your channel')} ${esc(fmtWhen(Date.parse(done.publishAt)))}.` : `“${esc(body.title)}” is on ${esc(c ? c.title : 'your channel')} as ${esc(done.privacy)}.`} YouTube may take a few minutes to finish processing it.</p>
+      ${thumbNote ? `<div class="err">${esc(thumbNote)}</div>` : ''}
+      <div class="row"><a class="btn pri" href="${esc(done.studioUrl)}" target="_blank" rel="noopener">${ic('ext')}Open in YouTube Studio</a><button class="btn" data-act="sheet-close">Done</button></div></div>`;
+    toast(done.publishAt ? 'Scheduled on YouTube' : 'Uploaded to YouTube');
+    if (location.hash.startsWith('#channels')) renderChannels();
+    if (packId && location.hash.startsWith('#studio')) renderPacks();
+  } catch (e) {
+    fail(e.message); go.disabled = false; $$('#upForm input, #upForm select, #upForm textarea').forEach(x => x.disabled = false); $('#upProg').hidden = true;
+  } finally { UPL.active--; }
+}
+window.addEventListener('beforeunload', e => { if (UPL.active) { e.preventDefault(); e.returnValue = ''; } });
+
+function editSheet(chId, vid) {
+  const v = (CH.ov[chId] && CH.ov[chId].videos || []).find(x => x.id === vid); if (!v) return;
+  const sched = v.publishAt && Date.parse(v.publishAt) > Date.now();
+  openSheet(`<form class="sheet-in form" id="vidForm" data-ch="${esc(chId)}" data-id="${esc(vid)}">
+    <div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <label>Title<input id="vdTitle" maxlength="100" value="${esc(v.title)}"></label>
+    <div class="grid2"><label>When<select id="vdWhen"><option value="schedule"${sched ? ' selected' : ''}>Schedule</option><option value="private"${!sched && v.privacy === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${v.privacy === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${v.privacy === 'public' ? ' selected' : ''}>Public</option></select></label>
+      <label id="vdAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="vdAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label></div>
+    <div id="vdErr"></div>
+    <div class="row"><button class="btn pri" id="vdGo">Save changes</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(vid)}/edit" target="_blank" rel="noopener">More in YouTube Studio</a></div></form>`);
+  const sync = () => { $('#vdAtWrap').hidden = $('#vdWhen').value !== 'schedule'; };
+  $('#vdWhen').addEventListener('change', sync); sync();
+}
+async function saveVideo(form) {
+  const w = $('#vdWhen').value, b = { title: $('#vdTitle').value };
+  if (w === 'schedule') { const t = +new Date($('#vdAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
+  $('#vdGo').disabled = true;
+  try { await api(`/api/youtube/channels/${encodeURIComponent(form.dataset.ch)}/videos/${encodeURIComponent(form.dataset.id)}`, b); closeSheet(); toast('Saved on YouTube'); delete CH.ov[form.dataset.ch]; renderChannel(form.dataset.ch); }
+  catch (e) { $('#vdErr').innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; $('#vdGo').disabled = false; }
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act, d = t.dataset;
+  if (a === 'ch-link') linkChannel(t, d.re);
+  else if (a === 'ch-open') { CH.open = d.id; renderChannels(); window.scrollTo(0, 0); }
+  else if (a === 'ch-back') { CH.open = null; renderChannels(); }
+  else if (a === 'ch-refresh') renderChannel(d.id, true);
+  else if (a === 'ch-unlink') unlinkChannel(d.id);
+  else if (a === 'ch-upload') uploadSheet({ channelId: d.id });
+  else if (a === 'vid-edit') editSheet(d.ch, d.id);
+  else if (a === 'pack-upload') { const p = (ST.packs || []).find(x => x.id === d.id) || SAVED.find(x => x.id === d.id); loadChannels().then(() => uploadSheet({ pack: p })); }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'upForm') { e.preventDefault(); runUpload(e.target); }
+  else if (e.target.id === 'vidForm') { e.preventDefault(); saveVideo(e.target); }
+});
 
 /* ---------- sign in ---------- */
 const authMsg = e => {
@@ -1284,7 +1583,7 @@ function startFB() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = { home: 'Home', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
+const VIEWS = { home: 'Home', channels: 'Channels', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
 function route() {
   if ($('#app').hidden) return;
   const raw = location.hash.slice(1);
@@ -1296,6 +1595,7 @@ function route() {
   $$('.nav a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.title = VIEWS[v] + ' · HookLine';
   if (v === 'home') renderHome();
+  else if (v === 'channels') { channelReturn(raw); renderChannels(); }
   else if (v === 'niche') renderNiche();
   else if (v === 'studio') { if (!$('#studioOut').innerHTML) renderPacks(); syncCost(); }
   else if (v === 'analyzer') renderAnalyzer();

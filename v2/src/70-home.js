@@ -27,7 +27,9 @@ function renderHome() {
   }
   const recent = SAVED.slice(0, 4);
   const lib = recent.length ? `<div class="panel"><div class="panel-h"><span>Recently saved</span><a href="#saved">All saved</a></div><div class="linklist">${recent.map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${p.fmt === 'long' ? 'Longform' : 'Short'} for ${esc(p.niche)}</span></span>${ic('chev')}</button>`).join('')}</div></div>` : '';
+  const linkCard = S.mode === 'server' && CH.list && !CH.list.length && CH.configured ? `<div class="panel link-card"><div><b>Link your YouTube channel</b><p class="note">See your channel's numbers here and upload and schedule videos straight from a saved pack.</p></div><button class="btn pri" data-act="ch-link">${ic('play')}Link channel</button></div>` : '';
+  if (S.mode === 'server' && !CH.list) loadChannels().then(() => { if (CH.list && !CH.list.length && location.hash.replace('#', '') in { '': 1, home: 1 }) renderHome(); });
   const rq = recentQ();
   o.innerHTML = `${rq.length ? `<div class="chips">${rq.slice(0, 6).map(q => `<button class="chip" data-act="q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
-    <div class="home-grid"><div class="stack">${nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
+    <div class="home-grid"><div class="stack">${linkCard}${linkCard ? nextUp.replace(/btn sm pri|btn pri/g, 'btn sm') : nextUp}${last}</div><div class="stack">${usage}${lib}</div></div>`;
 }

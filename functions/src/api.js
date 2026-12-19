@@ -7,6 +7,7 @@ const AI = require('./ai');
 const OAuth = require('./oauth');
 const MCP = require('./mcp');
 const Billing = require('./billing');
+const YouTube = require('./youtube');
 const { ApiError, HLPlans } = core;
 
 const VERSION = '2.0.0';
@@ -22,7 +23,9 @@ function createApp(deps) {
   // Cloud Functions parses bodies and keeps req.rawBody; parse here only when running elsewhere (tests).
   const keepRaw = (req, res, buf) => { req.rawBody = buf; };
   const jsonP = express.json({ limit: '1mb', verify: keepRaw }), formP = express.urlencoded({ extended: false, verify: keepRaw });
-  app.use((req, res, next) => req.rawBody !== undefined ? next() : jsonP(req, res, e => e ? next(e) : formP(req, res, next)));
+  const rawP = express.raw({ type: ['application/octet-stream', 'image/*', 'video/*'], limit: '12mb', verify: keepRaw });
+  app.use((req, res, next) => req.rawBody !== undefined ? next() : rawP(req, res, e => e ? next(e) : jsonP(req, res, e2 => e2 ? next(e2) : formP(req, res, next))));
+  const rawOf = req => Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
   // CORS: the app's origins for /api; anyone for the public OAuth, metadata and MCP endpoints.
   app.use((req, res, next) => {
@@ -30,8 +33,8 @@ function createApp(deps) {
     if (origin && (open || allowed.has(origin))) {
       res.set('Access-Control-Allow-Origin', open ? '*' : origin);
       res.set('Vary', 'Origin');
-      res.set('Access-Control-Allow-Headers', 'authorization, content-type, mcp-protocol-version, mcp-session-id, last-event-id');
-      res.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.set('Access-Control-Allow-Headers', 'authorization, content-type, content-range, mcp-protocol-version, mcp-session-id, last-event-id');
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.set('Access-Control-Expose-Headers', 'www-authenticate, mcp-session-id');
       res.set('Access-Control-Max-Age', '600');
     }
@@ -65,7 +68,7 @@ function createApp(deps) {
   });
 
   /* ---------- web app API ---------- */
-  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, payments: !!deps.stripe, youtube: !!env.YOUTUBE_API_KEY, ai: !!env.GEMINI_API_KEY }));
+  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, payments: !!deps.stripe, youtube: !!env.YOUTUBE_API_KEY, channels: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_KEY), ai: !!env.GEMINI_API_KEY }));
   app.get('/api/plans', (req, res) => res.json({ plans: HLPlans.ORDER.map(id => HLPlans.PLANS[id]), meters: HLPlans.METERS }));
   app.get('/api/me', authed(), wrap(async (req, res) => {
     const x = d(req), month = HLPlans.monthKey(new Date(x.now));
@@ -99,11 +102,25 @@ function createApp(deps) {
   app.get('/api/oauth/request/:id', authed({ appOnly: true }), wrap(async (req, res) => res.json(await OAuth.requestInfo(d(req), req.params.id))));
   app.post('/api/oauth/approve', authed({ appOnly: true }), wrap(async (req, res) => res.json(await OAuth.approve(d(req), req.user, req.body || {}))));
 
+  const send = (res, r) => r.location ? res.redirect(r.status || 302, r.location) : r.html ? res.status(r.status).type('html').send(r.html) : res.status(r.status).json(r.json);
+
+  /* ---------- YouTube channels (linked per HookLine account) ---------- */
+  const appOrigin = req => allowed.has(req.headers.origin) ? req.headers.origin : [...allowed][0];
+  app.get('/api/youtube/channels', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.list(d(req), req.user))));
+  app.post('/api/youtube/connect', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.connect(d(req), req.user, req.body || {}))));
+  app.get('/oauth/google/callback', wrap(async (req, res) => send(res, await YouTube.callback(d(req), req.query || {}))));
+  app.get('/api/youtube/channels/:id', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.overview(d(req), req.user, req.params.id, { fresh: req.query.fresh === '1' }))));
+  app.delete('/api/youtube/channels/:id', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.disconnect(d(req), req.user, req.params.id))));
+  app.post('/api/youtube/channels/:id/uploads', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.startUpload(d(req), req.user, req.params.id, req.body || {}, appOrigin(req)))));
+  app.put('/api/youtube/uploads/:id/chunk', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.relayChunk(d(req), req.user, req.params.id, rawOf(req), req.headers['content-range']))));
+  app.post('/api/youtube/uploads/:id/done', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.finishUpload(d(req), req.user, req.params.id, req.body || {}))));
+  app.post('/api/youtube/channels/:id/videos/:vid/thumbnail', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.setThumbnail(d(req), req.user, req.params.id, req.params.vid, rawOf(req), String(req.headers['content-type'] || '').split(';')[0]))));
+  app.post('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.updateVideo(d(req), req.user, req.params.id, req.params.vid, req.body || {}))));
+
   /* ---------- OAuth (public) ---------- */
   const meta = req => OAuth.metadata(d(req).env);
   app.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/*rest', '/.well-known/openid-configuration'], (req, res) => res.json(meta(req).server));
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/*rest'], (req, res) => res.json(meta(req).resource));
-  const send = (res, r) => r.location ? res.redirect(r.status || 302, r.location) : r.html ? res.status(r.status).type('html').send(r.html) : res.status(r.status).json(r.json);
   app.post('/oauth/register', wrap(async (req, res) => send(res, await OAuth.register(d(req), req.body || {}))));
   app.get('/oauth/authorize', wrap(async (req, res) => send(res, await OAuth.authorize(d(req), req.query || {}))));
   app.post('/oauth/token', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); send(res, await OAuth.token(d(req), req.body || {}, req.headers)); }));

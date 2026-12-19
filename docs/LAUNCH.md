@@ -61,7 +61,7 @@ The webhook is the only thing that can change a paying user's plan. As admin you
 
 ## 3. Before you open sign-ups
 
-- **YouTube quota.** A Google Cloud project gets 10,000 YouTube units a day. A fresh niche scan costs about 300, so that's roughly 30 new scans a day across all users. Scans are cached and shared for 6 hours, and the server stops new scans before the quota runs out, but you'll want more. Apply for a quota extension in Google Cloud Console (YouTube Data API → Quotas). Google reviews your app against the YouTube API Services terms, which also ask for a privacy policy and terms of service on your site.
+- **YouTube quota.** YouTube now splits a project's allowance: 100 `search.list` calls a day, 100 uploads a day, and 10,000 units a day for everything else. A fresh niche scan makes 3 search calls, so that's about 33 new scans a day across all users. Scans are cached and shared for 6 hours, and the server stops new scans before the quota runs out. When you need more, send the YouTube API Services Audit and Quota Extension form (Google Cloud Console → YouTube Data API → Quotas). Google checks the app against the YouTube API Services terms, using the privacy policy and terms pages in `v2/`.
 - **Email verification** is required for email and password accounts, which stops throwaway accounts from farming the Free plan.
 - **Taxes.** Stripe Tax can collect sales tax for you; turn it on in Stripe if you need it.
 
@@ -73,7 +73,7 @@ The connector address is shown on the **AI connections** page: `https://api-xxxx
 - **Claude Code:** `claude mcp add --transport http hookline https://api-xxxxxxxx-uc.a.run.app/mcp`, then `/mcp` to sign in.
 - **Anything else:** create a personal token on the AI connections page and send `Authorization: Bearer hlp_…`.
 
-Tools: `scan_niche`, `get_breakouts`, `get_best_post_times`, `analyze_video`, `breakdown_video`, `niche_brief`, `generate_content_pack`, `list_saved_packs`, `get_saved_pack`, `update_pack`, `get_usage`. They use the same monthly limits as the app; when a limit is reached, the tool answers with an upgrade link.
+Tools: `scan_niche`, `get_breakouts`, `get_best_post_times`, `analyze_video`, `breakdown_video`, `niche_brief`, `generate_content_pack`, `list_saved_packs`, `get_saved_pack`, `update_pack`, `list_channels`, `get_channel_stats`, `get_usage`. They use the same monthly limits as the app; when a limit is reached, the tool answers with an upgrade link.
 
 Sign-in uses OAuth 2.1 with dynamic client registration and PKCE. Tokens are stored as SHA-256 hashes, access tokens last an hour, refresh tokens rotate, and removing an app on the AI connections page cuts it off at once.
 
@@ -81,17 +81,55 @@ Sign-in uses OAuth 2.1 with dynamic client registration and PKCE. Tokens are sto
 
 When you're happy, v2 can replace v1 at `https://treliasocial.github.io/hookline/`. The hookline-autopost and hookline-weekly skills read the v1 app today, so update them in the same step.
 
+## 6. Let users connect their YouTube channels
+
+This works like vidIQ's "Link your channel": a HookLine user presses **Link a YouTube channel** on the Channels page, signs in with Google, picks the channel on Google's list, ticks every box and presses Allow. HookLine then shows the channel's last 28 days, its recent and scheduled uploads, and can upload, schedule, retitle and set thumbnails. Free links 1 channel, Creator 2, Studio 5.
+
+Your own autopost keeps using its separate Google app; nothing changes there.
+
+**In Google Cloud Console, project hookiine:**
+
+1. **APIs & Services → Library:** enable **YouTube Data API v3** and **YouTube Analytics API**.
+2. **Google Auth Platform → Branding:** app name *HookLine*, your support email, home page `https://treliasocial.github.io/hookline/v2/`, privacy policy `…/v2/privacy.html`, terms `…/v2/terms.html`. Fill in the two [bracketed] items on both pages first. Google checks you own the domain those pages are on. A custom domain for HookLine (keep it separate from your BVG domain), pointed at GitHub Pages and verified in Google Search Console, is the dependable route.
+3. **Audience:** External. Start in **Testing** and add yourself and testers as test users (100 at most). In Testing, Google ends each connection after 7 days, so HookLine will ask testers to reconnect weekly.
+4. **Data access:** add `https://www.googleapis.com/auth/youtube` and `https://www.googleapis.com/auth/yt-analytics.readonly`. Both are *sensitive* scopes.
+5. **Clients → Create client → Web application** ("HookLine server"). Authorized redirect URI: your function's address plus `/oauth/google/callback`, for example `https://api-xxxxxxxx-uc.a.run.app/oauth/google/callback`. Copy the client ID and secret.
+
+**On the server:**
+
+6. In `functions/.env`, set `PUBLIC_URL=https://api-xxxxxxxx-uc.a.run.app` (exactly the address in the redirect URI) and `GOOGLE_CLIENT_ID=` the client ID.
+7. Set the two secrets:
+
+   ```bash
+   firebase functions:secrets:set GOOGLE_CLIENT_SECRET   # the client secret from step 5
+   firebase functions:secrets:set TOKEN_KEY              # a long random string, e.g. from: openssl rand -base64 32
+   ```
+
+   `TOKEN_KEY` encrypts every user's Google key. Don't change it later, or everyone has to relink their channels.
+8. `firebase deploy --only functions`. The Channels page now shows **Link a YouTube channel**.
+
+**Going public:**
+
+9. **Publish the app** (Audience → Publish app) when testing is done. Until Google verifies it, people see a "Google hasn't verified this app" warning and only 100 people can link, but connections stop expiring weekly.
+10. **Verification Center → submit for verification.** For each scope, say what it does in HookLine: `youtube` uploads and schedules videos, sets thumbnails, and edits titles and post times; `yt-analytics.readonly` shows views, watch time and subscribers for the last 28 days on the Channels page. Add an unlisted YouTube demo video showing the Google sign-in screen (with the client ID visible in the address bar) and each of those features in HookLine. Google's review usually takes days to a few weeks.
+11. **Quota.** Uploads come from the project's own bucket: 100 a day across all users by default (`UPLOADS_DAILY` in `.env` tells HookLine the number). Thumbnails and edits cost 50 units each from the 10,000-unit bucket. When you're close, send the Audit and Quota Extension form from section 3 and raise `UPLOADS_DAILY` to match.
+
+People must be the channel's **Owner** to link it (YouTube doesn't let Managers or Editors connect a channel to outside apps). If someone links the wrong channel, they unlink it and link again, picking the other one on Google's list.
+
+How it's built: Google OAuth with PKCE and offline access, every permission required (partial grants are refused and revoked), refresh tokens encrypted with AES-256-GCM and kept server-only (Firestore rules block the app from reading them), access tokens refreshed on demand, and a "Reconnect" prompt when Google withdraws access. Videos go from the browser straight to YouTube in 8 MB resumable chunks, or through HookLine if the browser can't reach YouTube's upload address. Unlinking revokes the Google access and deletes what HookLine stored.
+
 ## Plans
 
 | | Free | Creator | Studio |
 | --- | --- | --- | --- |
 | Price | $0 | $19/mo or $190/yr | $49/mo or $490/yr |
+| Linked YouTube channels | 1 | 2 | 5 |
+| Uploads and schedules a month | 8 | 60 | 250 |
 | Niche scans a month | 5 | 60 | 200 |
 | AI content packs | 10 | 300 | 1,200 |
 | Video analyses | 20 | 500 | 2,000 |
 | AI briefs and breakdowns | 5 | 150 | 600 |
 | Saved packs | 25 | Unlimited | Unlimited |
-| Channel profiles | 1 | 2 | 5 |
 | Gemini model | Flash-Lite | Flash | Flash |
 | CSV export | | Yes | Yes |
 | AI connections | Yes | Yes | Yes |
@@ -101,4 +139,4 @@ Change limits or prices in `v2/shared/plans.js` (the server copies it on deploy)
 ## Developing
 
 - App: edit `v2/src/*.js`, then `sh v2/build.sh` to rebuild `v2/app.js`. Tokens and rules for the look are in `v2/DESIGN.md`.
-- Server: `cd functions && npm test`. `node test/devserver.js 8790` runs a local API with fake YouTube, Gemini and Stripe.
+- Server: `cd functions && npm test`. `node test/devserver.js 8790` runs a local API with fake YouTube, Gemini, Stripe and Google sign-in.

@@ -36,8 +36,9 @@ White text only sits on the accent gradient or the dark navy surfaces.
 - Primary button: accent gradient with a soft blue glow. Secondary: white glass.
 
 ## Layout
-- Desktop: 232px sidebar (Home, Niche, Studio, Analyzer, Saved, then an Account group: AI connections, Plans, Account). HookLine uses its own words only: never "Workspace", "Portal" or other terms from the Becon Vanguard Group sites. Plan usage lives in the sidebar on desktop and in the top bar only on phones. Video results are one list with hairline dividers, actions on the right on desktop and a full-width button row on phones plus a column with the top bar (search pill "Scan a niche or paste a YouTube link", glass capsule with usage and the peach avatar) and the frosted panel.
+- Desktop: 232px sidebar (Home, Channels, Niche, Studio, Analyzer, Saved, then an Account group: AI connections, Plans, Account). HookLine uses its own words only: never "Workspace", "Portal" or other terms from the Becon Vanguard Group sites. Plan usage lives in the sidebar on desktop and in the top bar only on phones. Video results are one list with hairline dividers, actions on the right on desktop and a full-width button row on phones plus a column with the top bar (search pill "Scan a niche or paste a YouTube link", glass capsule with usage and the peach avatar) and the frosted panel.
 - Phones (860px and under): the sidebar becomes a drawer behind the menu button, the search pill drops to its own row, the panel scrolls with the page, grids go to 2 columns or 1.
+- Channels works like vidIQ's channel linking: an empty state with the three Google steps and one Link button, then one row per linked channel (avatar, name, handle, subscribers, Open, Unlink). A channel opens to 4 stat tiles (28 days), a views-per-day bar chart (neutral blue bars, the best day in the accent) and the recent and scheduled uploads list. The YouTube terms, Google privacy and revoke links sit under every Link button.
 - Saved is a simple list: one row per pack (cover, name, format, niche, saved date, post time) with Open, Copy and Delete, newest first, plus search and a format filter. No board.
 
 ## Motion

@@ -5,6 +5,7 @@
 'use strict';
 const { ApiError, scanNiche, lookupVideo, rand, loadUser, publicUser, HLE, HLPlans } = require('./core');
 const AI = require('./ai');
+const YouTube = require('./youtube');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const STATUSES = ['idea', 'scripted', 'made', 'scheduled', 'posted'];
@@ -73,6 +74,12 @@ const TOOLS = [
     description: 'Move a saved pack through the planner: change its status (idea, scripted, made, scheduled = uploaded and scheduled on YouTube, posted), set or clear its planned post time, or add a note.',
     inputSchema: S({ id: { type: 'string' }, status: { type: 'string', enum: STATUSES }, post_at: { type: ['string', 'null'], description: 'ISO 8601 date and time, or null to clear.' }, note: { type: 'string', maxLength: 500 } }, ['id']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: 'list_channels', title: 'Linked YouTube channels',
+    description: 'The YouTube channels linked to this HookLine account, with subscribers, views and video counts.',
+    inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: 'get_channel_stats', title: 'Channel stats and uploads',
+    description: 'For one linked channel: the last 28 days (views, watch time, subscribers gained and lost, average view length, views per day) and the 20 most recent uploads, including scheduled ones with their post time.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, refresh: { type: 'boolean', description: 'Skip the 3-hour cache.' } }), annotations: RO },
   { name: 'get_usage', title: 'Plan and usage',
     description: 'The HookLine plan, this month\'s limits and how much is left.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } }
@@ -173,6 +180,16 @@ const HANDLERS = {
     if (a.note) patch.notes = [...(p.notes || []), { at: deps.now || Date.now(), text: a.note }].slice(-20);
     await deps.store.set(path, patch, { merge: true });
     return packSummary({ ...p, ...patch });
+  },
+  async list_channels(deps, user) {
+    const r = await YouTube.list(deps, user);
+    return { channels: r.channels, limit: r.max, link_more: r.channels.length < r.max ? `Link channels at ${deps.env.APP_URL}#channels` : undefined };
+  },
+  async get_channel_stats(deps, user, a) {
+    let id = a.channel_id;
+    if (!id) { const r = await YouTube.list(deps, user); if (!r.channels.length) throw new ApiError(404, 'notfound', `No YouTube channel is linked yet. Link one at ${deps.env.APP_URL}#channels`); id = r.channels[0].id; }
+    const o = await YouTube.overview(deps, user, id, { fresh: !!a.refresh });
+    return { channel: o.channel, last28Days: o.analytics, uploads: o.videos.map(v => ({ id: v.id, title: v.title, privacy: v.privacy, scheduledFor: v.publishAt, publishedAt: v.privacy === 'public' ? v.publishedAt : null, views: v.views, likes: v.likes, comments: v.comments, short: v.isShort, url: 'https://youtu.be/' + v.id })) };
   },
   async get_usage(deps, user) {
     const usage = await deps.store.get('usage/' + user.uid), month = HLPlans.monthKey(new Date(deps.now || Date.now()));
