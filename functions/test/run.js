@@ -227,7 +227,7 @@ const YouTube = require('../src/youtube');
   r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
-  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit']); ok('server lists its features');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2']); ok('server lists its features');
   // Channel analyzer: plain-rule findings, AI-written fixes, one-press apply.
   { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0 }; await store.set('usage/alice', u); }
   const ins0 = (await call('GET', '/api/me', { token: 'tokA' })).json.used.insights;
@@ -241,11 +241,23 @@ const YouTube = require('../src/youtube');
   assert.ok(au.fixes.find(f => f.kind === 'pladd' && f.playlistId === 'PLseries')); assert.ok(fx('plpub_PLshorts'));
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, ins0 + 1);
   r = await call('GET', '/api/youtube/channels/' + G.channel + '/audit', { token: 'tokA' }); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, ins0 + 1); ok('the check uses one brief and is cached');
+  assert.ok(au.passed.some(p => p.id === 'language') && au.passed.some(p => p.id === 'handle') && au.passed.some(p => p.id === 'kids')); ok('every check is reported, passed ones too');
+  const vc = fx('vcat'); assert.ok(fid('vcats') && vc && vc.value === '1' && vc.videos.length >= 4 && vc.videos.every(v => v.id !== 'own1vvvvvvv')); assert.ok(au.aiReady.vdesc === false || au.aiReady.vdesc === true);
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'description' } }); assert.equal(r.status, 200, r.text);
   assert.ok(G.chPut.brandingSettings.channel.description.startsWith('I make stickman')); assert.equal(G.chPut.brandingSettings.channel.keywords, 'stickman'); assert.equal(G.chPut.brandingSettings.channel.defaultLanguage, 'en');
   assert.ok(r.json.audit.fixes.find(f => f.id === 'description').done); ok('apply: channel description updated, other settings kept');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: pn.id } }); assert.equal(r.status, 200, r.text);
   const nl = G.lists.find(l => l.title === 'Stickman Robot Fights'); assert.ok(nl && nl.privacy === 'public'); assert.ok(G.pl.has(nl.id + '|own3vvvvvvv') && G.pl.has(nl.id + '|own7vvvvvvv')); ok('apply: playlist created and videos added');
+  // Category fix: only ticked videos move; everything else on each video stays.
+  let up0 = G.updates; r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'vcat', value: '1', videos: vc.videos.slice(0, 2).map(v => v.id) } });
+  assert.equal(r.status, 200, r.text); assert.equal(G.updates - up0, 2); ok('apply: chosen videos moved to the main category');
+  // Fix with AI: tags from the niche research, previewed, then applied.
+  { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0 }; await store.set('usage/alice', u); }
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/ai', { token: 'tokA', body: { kind: 'vtags' } }); assert.equal(r.status, 200, r.text);
+  const vt = r.json.fixes.find(f => f.id === 'vtags_ai'); assert.ok(vt && vt.items.length >= 3 && vt.items[0].tags.includes('stickman animation')); ok('Fix with AI writes tags for the flagged videos');
+  up0 = G.updates; r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'vtags_ai', videos: [vt.items[0].id], items: { [vt.items[0].id]: 'my tag, another tag, third, fourth, fifth' } } });
+  assert.equal(r.status, 200, r.text); assert.equal(G.updates - up0, 1); assert.ok(r.json.audit.fixes.find(f => f.id === 'vtags_ai').done); ok('apply: tags saved to YouTube, with the creator\'s edits');
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/ai', { token: 'tokA', body: { kind: 'vdesc' } }); assert.equal(r.status, 200, r.text); assert.ok(r.json.fixes.find(f => f.id === 'vdesc_ai').items[0].value.includes('#stickman')); ok('Fix with AI writes descriptions');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'plpub_PLshorts' } }); assert.equal(G.lists.find(l => l.id === 'PLshorts').privacy, 'public');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'country', value: 'usa' } }); assert.equal(r.status, 400);
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'country', value: 'us' } }); assert.equal(r.status, 200, r.text); assert.equal(G.chPut.brandingSettings.channel.country, 'US');

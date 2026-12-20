@@ -339,7 +339,7 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 .prompter p{margin:0;font-size:clamp(22px,2.6vw,32px);line-height:1.5;font-weight:500;color:var(--ink);letter-spacing:-.005em}
 .prompter span{display:block;font-size:12px;font-weight:700;color:var(--faint);letter-spacing:0;margin-bottom:4px}
 /* Channel setup check */
-.ch-audit{margin-top:14px}
+.ch-audit{margin:14px 0}
 .au-intro{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
 .au-intro > div{flex:1 1 360px}
 .au-intro b{font-size:14px}
@@ -369,7 +369,7 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 .au-fix{padding:12px 14px;border-radius:14px;background:var(--well);border:1px solid var(--line);display:grid;gap:10px}
 .au-fix.done{gap:4px;padding:10px 14px}
 @media (max-width:1099px){.au-r{margin-top:10px}}
-@media (min-width:1100px){.au-f{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr);gap:24px;align-items:start}.au-f.solo{grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr)}}
+@media (min-width:1100px){.au-f{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr);gap:24px;align-items:start}.au-f.solo{grid-template-columns:minmax(0,1fr)}}
 .au-fx-h{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .au-fx-h b{font-size:13px}
 .au-lbl{font-weight:600}
@@ -380,6 +380,20 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 .au-vid b{display:block;font-size:13px}
 .au-done{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--good)}
 .au-vids{margin-top:0}
+.au-or{margin:2px 0 0}
+.au-pick{display:grid;gap:6px;max-height:260px;overflow:auto}
+.au-pick .check{font-size:12.5px;font-weight:500}
+.au-items{display:grid;gap:12px;max-height:520px;overflow:auto;padding-right:4px}
+.au-item{display:grid;gap:6px;padding-top:12px;border-top:1px solid var(--line)}
+.au-item:first-child{border-top:0;padding-top:0}
+.au-item .check b{font-size:13px}
+.au-item input:not([type=checkbox]),.au-item textarea{font-size:14px}
+.au-pass{margin-top:10px;padding:12px 14px;border-radius:14px;background:var(--good-bg)}
+.au-pass-h{display:block;font-size:12px;font-weight:700;color:var(--good);margin-bottom:6px}
+.au-pass ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
+.au-pass li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--ink-2)}
+.au-pass li .i{flex:none;width:15px;height:15px;margin-top:1px;color:var(--good)}
+.au-pass li b{font-weight:700;color:var(--ink)}
 .linklist img.bo-th{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;flex:none;background:var(--chip)}
 .next-up{background:linear-gradient(180deg,#262d58,#1b2149);border-color:rgba(255,255,255,.1);color:#eef1ff;box-shadow:0 18px 40px rgba(10,15,50,.35)}
 .next-up .panel-h > span:first-child{color:#eef1ff}
@@ -733,8 +747,9 @@ dialog.sheet.wide .sheet-foot .err{margin:0}
 .ch-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
 .ch-top .ch-av{width:56px;height:56px}
 .ch-top + .kpis{margin-bottom:14px}
-.ch-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:start}
-@media (max-width:1100px){.ch-grid{grid-template-columns:1fr}}
+.ch-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+/* The chart runs full width and short, with the uploads list under it, so no column is left half empty. */
+.ch-grid .vchart{height:150px}
 .vchart{width:100%;height:auto;display:block}
 .vchart rect{fill:#b4c3f2}
 .vchart rect.pk{fill:var(--acc)}

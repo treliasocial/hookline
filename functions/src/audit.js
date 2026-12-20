@@ -6,8 +6,9 @@
    content of the fixes. Every write is a YouTube API call the creator asked for, counted against the daily
    quota, and capped so one fix can't use more than about a tenth of the day's units. */
 'use strict';
-const { ApiError, geminiJSON, charge, refund, addQuota, quotaUsed, unitsDaily, HLPlans } = require('./core');
+const { ApiError, geminiJSON, charge, refund, addQuota, quotaUsed, unitsDaily, scanNiche, HLE, HLPlans } = require('./core');
 const YT_ = () => require('./youtube')._x;
+const CATS = () => require('./youtube').CATEGORY_IDS;
 
 const AUDIT_TTL = 6 * 36e5, MAX_ADD = 20, PL_SCAN = 25, SEV_W = { high: 12, medium: 6, low: 2 };
 const akey = (uid, ch) => `chaudits/${uid}_${String(ch).replace(/[^\w-]/g, '')}`;
@@ -49,39 +50,58 @@ async function gather(deps, user, ch) {
 // Plain-rule checks. Each finding has a stable id so the app can match it to its fix.
 function check({ item, playlists, videos }, profile) {
   const b = (item.brandingSettings || {}).channel || {}, sn = item.snippet || {}, st = item.status || {}, img = (item.brandingSettings || {}).image || {};
-  const pub = videos.filter(v => v.privacy === 'public'), F = [];
+  const pub = videos.filter(v => v.privacy === 'public'), F = [], P = [];
   const add = (id, area, sev, title, detail, fix) => F.push({ id, area, sev, title, detail, fix: fix || null });
+  const pass = (id, area, title, detail) => P.push({ id, area, title, detail });
   const desc = b.description || sn.description || '';
   if (desc.length < 150) add('description', 'settings', 'high', desc ? 'Channel description is very short' : 'No channel description',
     'YouTube and search engines read the description to understand what the channel is about. Aim for 2-4 short paragraphs with the words people search for.', 'description');
+  else pass('description', 'settings', 'Channel description', `${desc.length.toLocaleString('en-US')} characters`);
   const kws = kwList(b.keywords);
   if (kws.length < 5) add('keywords', 'settings', 'medium', kws.length ? 'Only a few channel keywords' : 'No channel keywords', 'Channel keywords help YouTube connect the channel to related searches and videos.', 'keywords');
-  if (!(b.country || sn.country)) add('country', 'settings', 'low', 'Country isn\'t set', 'Setting the country helps YouTube show the channel to the right audience.', 'country');
-  if (!(b.defaultLanguage || sn.defaultLanguage)) add('language', 'settings', 'low', 'Channel language isn\'t set', 'The channel\'s language helps YouTube recommend it to viewers who speak it.', 'language');
+  else pass('keywords', 'settings', 'Channel keywords', `${kws.length} keywords`);
+  const country = b.country || sn.country, lang = b.defaultLanguage || sn.defaultLanguage;
+  if (!country) add('country', 'settings', 'low', 'Country isn\'t set', 'Setting the country helps YouTube show the channel to the right audience.', 'country');
+  else pass('country', 'settings', 'Country', country);
+  if (!lang) add('language', 'settings', 'low', 'Channel language isn\'t set', 'The channel\'s language helps YouTube recommend it to viewers who speak it.', 'language');
+  else pass('language', 'settings', 'Channel language', lang);
   if (!b.unsubscribedTrailer && pub.length) add('trailer', 'settings', 'medium', 'No channel trailer for new visitors', 'A short, strong video plays for people who aren\'t subscribed yet. Your best-performing video is usually the right pick.', 'trailer');
+  else if (b.unsubscribedTrailer) pass('trailer', 'settings', 'Trailer for new visitors', 'Set');
   if (!img.bannerExternalUrl) add('banner', 'settings', 'medium', 'No channel banner', 'A banner tells new visitors what the channel is and when you post. Upload one in YouTube Studio (2560×1440, key content in the middle 1546×423).', 'studio');
+  else pass('banner', 'settings', 'Channel banner', 'Uploaded');
   if (!sn.customUrl) add('handle', 'settings', 'low', 'No handle yet', 'A handle (@name) makes the channel easier to find and mention. Choose one in YouTube Studio.', 'studio');
+  else pass('handle', 'settings', 'Handle', sn.customUrl);
   if (st.madeForKids) add('kids', 'settings', 'medium', 'The channel is set as made for kids', 'Made-for-kids channels lose comments, notifications and personalised recommendations. If the channel isn\'t aimed at children, change this in YouTube Studio.', 'studio');
+  else pass('kids', 'settings', 'Audience', 'Not made for kids, so comments and notifications work');
   // Playlists
   const inList = new Set(playlists.flatMap(p => p.videos)), orphans = pub.filter(v => !inList.has(v.id));
   const realLists = playlists.filter(p => p.count > 0);
   if (!realLists.length && pub.length >= 4) add('playlists', 'playlists', 'high', 'No playlists', 'Playlists keep viewers watching one video after another and give each topic its own page. Group your videos by topic or series.', 'playlists');
   else {
+    if (realLists.length) pass('playlists', 'playlists', 'Playlists', `${realLists.length} playlist${realLists.length === 1 ? '' : 's'} with videos`);
     if (orphans.length >= 3 && orphans.length / Math.max(1, pub.length) >= 0.3) add('orphans', 'playlists', 'high', `${orphans.length} of your last ${pub.length} public videos aren't in any playlist`, 'Videos in a playlist get a "next video" that keeps the viewer on your channel. Put each one in the playlist that matches its topic.', 'playlists');
+    else if (pub.length) pass('orphans', 'playlists', 'Videos in playlists', `${pub.length - orphans.length} of your last ${pub.length} public videos are in a playlist`);
     const gaps = (profile && profile.pillars || []).filter(pl => pl.n >= 3 && !playlists.some(p => { const w = new Set(words(p.title + ' ' + p.description)); return pl.terms.some(t => w.has(t)); }));
     if (gaps.length) add('pillars', 'playlists', 'medium', `No playlist for ${gaps.map(g => '“' + g.name + '”').join(', ')}`, 'This is one of the channel\'s main topics but it has no playlist of its own.', 'playlists');
+    else if (profile && profile.pillars && profile.pillars.length > 1) pass('pillars', 'playlists', 'Main topics', 'Each main topic has a playlist');
   }
   const noDesc = realLists.filter(p => p.description.trim().length < 40);
   if (noDesc.length) add('pldesc', 'playlists', 'medium', `${noDesc.length} playlist${noDesc.length > 1 ? 's have' : ' has'} no description`, 'Playlist descriptions show in search and tell viewers why to binge it. Two lines with the topic\'s keywords is enough.', 'pldesc');
+  else if (realLists.length) pass('pldesc', 'playlists', 'Playlist descriptions', 'Every playlist has one');
   const privLists = realLists.filter(p => p.privacy !== 'public');
   if (privLists.length) add('plprivate', 'playlists', 'low', `${privLists.length} playlist${privLists.length > 1 ? 's are' : ' is'} hidden`, `${privLists.map(p => '“' + p.title + '”').join(', ')} ${privLists.length > 1 ? 'are' : 'is'} private or unlisted, so viewers can't find ${privLists.length > 1 ? 'them' : 'it'}.`, 'plpublic');
+  else if (realLists.length) pass('plprivate', 'playlists', 'Playlist visibility', 'All public');
   // Uploads
   const thinDesc = pub.filter(v => v.description.trim().length < 80), fewTags = pub.filter(v => (v.tags || []).length < 5);
-  if (thinDesc.length >= 2) add('vdesc', 'videos', thinDesc.length / Math.max(1, pub.length) > 0.4 ? 'high' : 'medium', `${thinDesc.length} videos have almost no description`, 'A few lines with the main keyword, a link to the next video and 3 hashtags help each video get found. Open one to fix it with AI suggestions.', 'videos');
-  if (fewTags.length >= 3) add('vtags', 'videos', 'low', `${fewTags.length} videos have fewer than 5 tags`, 'Tags matter less than titles, but they help with misspellings and related searches.', 'videos');
+  if (thinDesc.length >= 2) add('vdesc', 'videos', thinDesc.length / Math.max(1, pub.length) > 0.4 ? 'high' : 'medium', `${thinDesc.length} videos have almost no description`, 'A few lines with the main keyword, a link to the next video and 3 hashtags help each video get found.', 'vdesc');
+  else if (pub.length) pass('vdesc', 'videos', 'Video descriptions', thinDesc.length ? '1 video is thin, the rest are filled in' : 'Every recent video has one');
+  if (fewTags.length >= 3) add('vtags', 'videos', 'low', `${fewTags.length} videos have fewer than 5 tags`, 'Tags matter less than titles, but they help with misspellings and related searches.', 'vtags');
+  else if (pub.length) pass('vtags', 'videos', 'Video tags', 'Recent videos have 5 or more tags');
   const cats = new Map(); pub.forEach(v => cats.set(v.categoryId, (cats.get(v.categoryId) || 0) + 1));
-  if (cats.size >= 3) add('vcats', 'videos', 'low', `Videos are spread over ${cats.size} categories`, 'One channel, one topic: a consistent category helps YouTube understand who the videos are for.', 'videos');
-  return { findings: F, orphans, thinDesc, fewTags, kws, desc };
+  const main = [...cats.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (cats.size >= 3) add('vcats', 'videos', 'low', `Videos are spread over ${cats.size} categories`, 'One channel, one topic: a consistent category helps YouTube understand who the videos are for.', 'vcat');
+  else if (main) pass('vcats', 'videos', 'Video category', `${cats.size === 1 ? 'All' : 'Most'} in ${CATS()[main[0]] || 'one category'}`);
+  return { findings: F, passed: P, orphans, thinDesc, fewTags, kws, desc, mainCat: main ? String(main[0]) : '' };
 }
 
 const AUDIT_SCHEMA = { type: 'OBJECT', required: ['summary', 'description', 'keywords', 'playlists', 'playlistDescriptions', 'trailer'], properties: {
@@ -149,6 +169,10 @@ function fixesFor(data, res, ai) {
   });
   ai.playlistDescriptions.forEach(p => { const pl = plById.get(p.id); if (pl) X.push({ id: 'pldesc_' + p.id, kind: 'pldesc', label: `Description for “${pl.title}”`, playlistId: p.id, title: pl.title, privacy: pl.privacy, value: p.description, before: pl.description, units: 50 }); });
   playlists.filter(p => p.count > 0 && p.privacy !== 'public').forEach(p => X.push({ id: 'plpub_' + p.id, kind: 'plpublic', label: `Make “${p.title}” public`, playlistId: p.id, title: p.title, description: p.description, units: 50 }));
+  if (has('vcats') && res.mainCat) {
+    const off = videos.filter(v => v.privacy === 'public' && String(v.categoryId) !== res.mainCat).slice(0, MAX_ADD);
+    if (off.length) X.push({ id: 'vcat', kind: 'vcat', label: `Move ${off.length} video${off.length === 1 ? '' : 's'} to one category`, value: res.mainCat, options: Object.entries(CATS()).map(([id, name]) => [id, name]), videos: off.map(v => ({ id: v.id, title: v.title, from: CATS()[v.categoryId] || '' })), units: 1 + 50 * off.length });
+  }
   return X;
 }
 
@@ -165,14 +189,65 @@ async function audit(deps, user, chId, { fresh } = {}) {
     const order = { high: 0, medium: 1, low: 2 };
     const findings = res.findings.sort((a, b) => order[a.sev] - order[b.sev]);
     const score = Math.max(10, 100 - findings.reduce((s, f) => s + SEV_W[f.sev], 0));
-    const doc = { at: now, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', score, summary: ai.summary, findings, fixes, applied: {},
+    const target = v => ({ id: v.id, title: v.title, thumb: v.thumb, isShort: v.isShort, tags: (v.tags || []).slice(0, 30), description: v.description.slice(0, 1500) });
+    const doc = { at: now, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', niche: (profile && profile.niche) || '', passed: res.passed,
+      targets: { vtags: res.fewTags.slice(0, MAX_ADD).map(target), vdesc: res.thinDesc.slice(0, MAX_ADD).map(target) }, score, summary: ai.summary, findings, fixes, applied: {},
       videos: { thinDesc: res.thinDesc.slice(0, 6).map(v => ({ id: v.id, title: v.title, thumb: v.thumb })), fewTags: res.fewTags.length },
       counts: { playlists: data.playlists.length, videos: data.videos.length, orphans: res.orphans.length } };
     await deps.store.set(k, doc);
     return view(doc);
   } catch (e) { if (fresh || !cur) await refund(deps.store, user, 'insights', 1, now); throw e; }
 }
-const view = d => ({ ...d, fixes: d.fixes.map(f => ({ ...f, done: !!(d.applied || {})[f.id] })) });
+const view = d => { const { targets, ...rest } = d; return { ...rest, passed: d.passed || [], aiReady: { vtags: !!(targets && targets.vtags && targets.vtags.length), vdesc: !!(targets && targets.vdesc && targets.vdesc.length) }, fixes: d.fixes.map(f => ({ ...f, done: !!(d.applied || {})[f.id] })) }; };
+
+/* ---------- Fix with AI: tags or descriptions for the videos the check flagged ---------- */
+const VTAGS_SCHEMA = { type: 'OBJECT', required: ['videos'], properties: { videos: { type: 'ARRAY', items: { type: 'OBJECT', required: ['id', 'tags'], properties: { id: { type: 'STRING' }, tags: { type: 'ARRAY', items: { type: 'STRING' } } } } } } };
+const VDESC_SCHEMA = { type: 'OBJECT', required: ['videos'], properties: { videos: { type: 'ARRAY', items: { type: 'OBJECT', required: ['id', 'description'], properties: { id: { type: 'STRING' }, description: { type: 'STRING' } } } } } };
+const tagsOk = list => { const out = [], seen = new Set(); for (const t of list) { const x = clean(t, 60).replace(/[,"<>]/g, '').toLowerCase(); if (!x || seen.has(x)) continue; if ([...out, x].join(',').length > 480) break; seen.add(x); out.push(x); } return out; };
+async function nicheFor(deps, doc) {
+  if (doc.niche) return doc.niche;
+  const v = (doc.targets.vtags[0] || doc.targets.vdesc[0]); if (!v) return '';
+  try { const r = await geminiJSON(deps, { prompt: HLE.nichePrompt({ title: v.title, tags: v.tags, desc: v.description }), schema: HLE.NICHE_SCHEMA, temp: 0.2, tier: 'lite' }); return clean(String(r.value.niche || '').toLowerCase(), 40); } catch (e) { return ''; }
+}
+async function aiFix(deps, user, chId, kind) {
+  if (kind !== 'vtags' && kind !== 'vdesc') throw new ApiError(400, 'input', 'Pick tags or descriptions.');
+  const { getCh } = YT_(), ch = await getCh(deps.store, user.uid, chId), now = deps.now || Date.now(), k = akey(user.uid, ch.id);
+  const doc = await deps.store.get(k);
+  if (!doc || !doc.targets) throw new ApiError(404, 'notfound', 'Run the channel check again first.');
+  const vids = doc.targets[kind];
+  if (!vids.length) throw new ApiError(400, 'input', 'No videos need this.');
+  await charge(deps.store, user, 'insights', 1, { now });
+  try {
+    const niche = await nicheFor(deps, doc);
+    let research = null;
+    if (niche) { try { const { scan } = await scanNiche(deps, user, { q: niche, days: 30, free: true }); const r = HLE.research(HLE.scanContext(scan, 'short', { niche })); research = { niche, hotKeywords: r.hotKeywords, winningTitlePatterns: r.winningTitlePatterns, breakouts: r.breakouts.slice(0, 5).map(b => b.title) }; } catch (e) { research = { niche }; } }
+    const list = vids.map(v => ({ id: v.id, title: v.title, format: v.isShort ? 'short' : 'long', currentTags: v.tags, description: v.description.slice(0, kind === 'vtags' ? 400 : 1500) }));
+    const Y = new Date(now).getUTCFullYear();
+    const prompt = kind === 'vtags'
+      ? `You are a YouTube SEO specialist. For each video below, choose 12-18 tags that match what THIS video is about and what people in its niche actually search for, using the live niche research (hot keywords, breakout titles). Lowercase, no hashtags, no other creators' names, mix broad niche terms, specific topic phrases and a couple of "${Y}" variants. Keep any current tags that still fit. Under 450 characters per video.
+
+Channel: "${doc.channel.title}". Niche research from live YouTube data: ${JSON.stringify(research)}
+Videos: ${JSON.stringify(list)}
+Return one entry per video id.`
+      : `You are a YouTube SEO copywriter. Each video below has almost no description. Write one for each that fits THIS video: ${'Shorts: 2-3 short lines with the main keyword phrase, then 3 hashtags. Longform: a one-line hook, 2-3 short paragraphs with natural keyword phrases, a line inviting viewers to the next video or to subscribe, then 3 hashtags'}. Keep any existing text, links or timestamps from the current description at the top, unchanged. Plain text, no emoji spam, no made-up facts, no other creators' names. Under 1,200 characters each.
+
+Channel: "${doc.channel.title}". Niche research from live YouTube data: ${JSON.stringify(research)}
+Videos: ${JSON.stringify(list)}
+Return one entry per video id.`;
+    const r = await geminiJSON(deps, { prompt, schema: kind === 'vtags' ? VTAGS_SCHEMA : VDESC_SCHEMA, temp: 0.5, tier: user.role === 'admin' ? 'flash' : HLPlans.planOf(user.plan).model });
+    const byId = new Map(vids.map(v => [v.id, v]));
+    const items = (r.value.videos || []).filter(x => byId.has(x.id)).map(x => {
+      const v = byId.get(x.id);
+      return kind === 'vtags' ? { id: v.id, title: v.title, thumb: v.thumb, before: v.tags, tags: tagsOk([...(x.tags || [])]) } : { id: v.id, title: v.title, thumb: v.thumb, before: v.description, value: clean(x.description, 4800) };
+    }).filter(x => kind === 'vtags' ? x.tags.length >= 5 : x.value.length > 40);
+    if (!items.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
+    const fix = { id: kind === 'vtags' ? 'vtags_ai' : 'vdesc_ai', kind, label: kind === 'vtags' ? `New tags for ${items.length} video${items.length === 1 ? '' : 's'}` : `Descriptions for ${items.length} video${items.length === 1 ? '' : 's'}`, items, units: 1 + 50 * items.length, niche };
+    doc.fixes = [...doc.fixes.filter(f => f.id !== fix.id), fix];
+    if (doc.applied) delete doc.applied[fix.id];
+    await deps.store.set(k, doc);
+    return view(doc);
+  } catch (e) { await refund(deps.store, user, 'insights', 1, now); throw e; }
+}
 
 async function apply(deps, user, chId, fixId, edits = {}) {
   const { getCh, callJSON, qs, YT } = YT_(), ch = await getCh(deps.store, user.uid, chId), now = deps.now || Date.now(), k = akey(user.uid, ch.id);
@@ -208,6 +283,26 @@ async function apply(deps, user, chId, fixId, edits = {}) {
     const p = (pj.items || [])[0]; if (!p) throw new ApiError(404, 'notfound', 'That playlist is gone.');
     const snippet = { title: p.snippet.title, description: f.kind === 'pldesc' ? clean(edits.value != null ? edits.value : f.value, 1000) : (p.snippet.description || ''), defaultLanguage: p.snippet.defaultLanguage };
     await send('playlists', { part: 'snippet,status' }, 'PUT', { id: f.playlistId, snippet, status: { privacyStatus: f.kind === 'plpublic' ? 'public' : (p.status || {}).privacyStatus || 'public' } }); units += 50;
+  } else if (f.kind === 'vcat' || f.kind === 'vtags' || f.kind === 'vdesc') {
+    // Only the videos the creator left ticked, with any edits they typed; each video keeps everything else.
+    const pick = Array.isArray(edits.videos) ? new Set(edits.videos.map(String)) : null;
+    const rows = (f.kind === 'vcat' ? f.videos : f.items).filter(x => !pick || pick.has(x.id)).slice(0, MAX_ADD);
+    if (!rows.length) throw new ApiError(400, 'input', 'Tick at least one video.');
+    const cat = f.kind === 'vcat' ? String(edits.value || f.value) : '';
+    if (f.kind === 'vcat' && !CATS()[cat]) throw new ApiError(400, 'input', 'Pick a category.');
+    const vj = await callJSON(deps, user.uid, ch, qs(YT + 'videos', { part: 'snippet', id: rows.map(x => x.id).join(','), maxResults: 50 })); units += 1;
+    const cur = new Map((vj.items || []).map(v => [v.id, v.snippet || {}]));
+    const per = edits.items && typeof edits.items === 'object' ? edits.items : {};
+    let done = 0;
+    for (const x of rows) {
+      const sn = cur.get(x.id); if (!sn) continue;
+      const next = { title: sn.title, description: sn.description || '', tags: sn.tags || [], categoryId: sn.categoryId, defaultLanguage: sn.defaultLanguage, defaultAudioLanguage: sn.defaultAudioLanguage };
+      if (f.kind === 'vcat') next.categoryId = cat;
+      if (f.kind === 'vtags') next.tags = tagsOk(per[x.id] != null ? String(per[x.id]).split(',') : x.tags);
+      if (f.kind === 'vdesc') next.description = clean(per[x.id] != null ? per[x.id] : x.value, 4800);
+      await send('videos', { part: 'snippet' }, 'PUT', { id: x.id, snippet: next }); units += 50; done++;
+    }
+    if (!done) throw new ApiError(404, 'notfound', 'YouTube didn\'t return those videos.');
   } else throw new ApiError(400, 'input', 'That fix is done in YouTube Studio.');
   await addQuota(deps.store, units, now);
   doc.applied = { ...(doc.applied || {}), [fixId]: now };
@@ -216,4 +311,4 @@ async function apply(deps, user, chId, fixId, edits = {}) {
   return { ok: true, audit: view(doc) };
 }
 
-module.exports = { audit, apply, check, kwString, kwList };
+module.exports = { audit, apply, aiFix, check, kwString, kwList };

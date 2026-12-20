@@ -72,7 +72,7 @@ function viewsChart(days) {
   const W = 560, H = 140, gap = 3, bw = (W - gap * (days.length - 1)) / days.length, m = Math.max(1, ...days.map(d => d.views));
   const best = days.reduce((a, d, i) => d.views > days[a].views ? i : a, 0);
   const dl = s => new Date(s + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
-  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Views per day, highest ${esc(num(days[best].views))} on ${esc(dl(days[best].d))}">
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Views per day, highest ${esc(num(days[best].views))} on ${esc(dl(days[best].d))}">
     ${days.map((d, i) => { const h = Math.max(2, d.views / m * H); return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" class="${i === best ? 'pk' : ''}"><title>${esc(dl(d.d))}: ${esc(num(d.views))} views</title></rect>`; }).join('')}
 </svg><div class="vchart-x"><span>${esc(dl(days[0].d))}</span><span>${esc(dl(days.at(-1).d))}</span></div>
     <p class="note" style="margin:6px 0 0">Best day: <b class="num">${esc(num(days[best].views))}</b> views on ${esc(dl(days[best].d))}</p>`;
