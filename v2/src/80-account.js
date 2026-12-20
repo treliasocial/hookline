@@ -61,6 +61,8 @@ async function renderConnections() {
   let c;
   try { c = await api('/api/connections'); } catch (e) { o.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   const url = c.mcpUrl;
+  // The live server's own tool list, so this page always matches what AI tools see. Our wording where we have it.
+  const help = new Map(TOOL_HELP), tools = Array.isArray(c.tools) && c.tools.length ? c.tools.map(t => [t.name, help.get(t.name) || t.title || '']) : TOOL_HELP;
   o.innerHTML = `<div class="conn-grid"><div class="stack">
     <div class="panel"><div class="panel-h"><span>Connector address</span></div>
       <div class="urlbox"><code>${esc(url)}</code><button class="btn sm" data-act="copy" data-c="${clip(url)}">${ic('copy')}Copy</button></div>
@@ -78,7 +80,7 @@ async function renderConnections() {
   }
 }</pre></details>
       </div></div>
-    <div class="panel"><div class="panel-h"><span>What AI tools can do</span><span class="num dim">${TOOL_HELP.length} tools</span></div><div class="tool-list">${TOOL_HELP.map(([n, d]) => `<div><code>${n}</code><span>${esc(d)}</span></div>`).join('')}</div></div>
+    <div class="panel"><div class="panel-h"><span>What AI tools can do</span><span class="num dim">${tools.length} tools</span></div><div class="tool-list">${tools.map(([n, d]) => `<div><code>${n}</code><span>${esc(d)}</span></div>`).join('')}</div></div>
   </div><div class="stack">
     <div class="panel"><div class="panel-h"><span>Connected apps</span></div>${c.apps.length ? c.apps.map(a => `<div class="item"><div><b>${esc(a.name)}</b><span>Connected ${esc(new Date(a.createdAt).toLocaleDateString())}${a.lastUsed ? ', last used ' + esc(since((Date.now() - a.lastUsed) / 36e5)) : ''}</span></div><button class="btn sm danger" data-act="rm-app" data-id="${esc(a.id)}">Remove</button></div>`).join('') : '<p class="note" style="margin:0">No apps yet. Add the connector address to your AI tool to see it here.</p>'}</div>
     <div class="panel"><div class="panel-h"><span>Personal tokens</span></div><p class="note" style="margin-top:-6px">For tools that take a header instead of a sign-in. A token works like your password: keep it private.</p>

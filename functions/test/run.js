@@ -260,6 +260,7 @@ const YouTube = require('../src/youtube');
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
   assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
+  { const cn = (await call('GET', '/api/connections', { token: 'tokA' })).json; assert.equal(cn.tools.length, require('../src/mcp').TOOLS.length); assert.ok(cn.tools.some(t => t.name === 'upload_video')); ok('AI connections lists every tool the server has'); }
   // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
   { const rev0 = G.revoked.length;
     let gu = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);

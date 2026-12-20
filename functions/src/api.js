@@ -107,7 +107,7 @@ function createApp(deps) {
   app.post('/api/billing/sample-cancel', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.sampleCancel(d(req), req.user))));
   app.post('/api/stripe/webhook', wrap(async (req, res) => res.json(await Billing.webhook(d(req), req.rawBody, req.headers['stripe-signature']))));
 
-  app.get('/api/connections', authed({ appOnly: true }), wrap(async (req, res) => res.json({ ...(await OAuth.listConnections(d(req), req.user)), mcpUrl: pub(req) + '/mcp' })));
+  app.get('/api/connections', authed({ appOnly: true }), wrap(async (req, res) => res.json({ ...(await OAuth.listConnections(d(req), req.user)), mcpUrl: pub(req) + '/mcp', tools: MCP.TOOLS.map(t => ({ name: t.name, title: t.title || '' })) })));
   app.delete('/api/connections/apps/:id', authed({ appOnly: true }), wrap(async (req, res) => { await OAuth.removeApp(d(req), req.user, req.params.id); res.json({ ok: true }); }));
   app.post('/api/connections/tokens', authed({ appOnly: true }), wrap(async (req, res) => res.json(await OAuth.createToken(d(req), req.user, (req.body || {}).name))));
   app.delete('/api/connections/tokens/:id', authed({ appOnly: true }), wrap(async (req, res) => { await OAuth.deleteToken(d(req), req.user, req.params.id); res.json({ ok: true }); }));
