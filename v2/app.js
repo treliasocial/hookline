@@ -1473,7 +1473,11 @@ async function editSheet(chId, vid) {
   ED.ch = chId; ED.vid = vid; ED.d = null; ED.ai = null;
   openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p class="status"><span class="spin"></span>Loading the video from YouTube…</p></div>`);
   try { ED.d = await api(`/api/youtube/channels/${encodeURIComponent(chId)}/videos/${encodeURIComponent(vid)}`); }
-  catch (e) { $('#sheetBody').innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><div class="err">${esc(e.message)}</div></div>`; return; }
+  catch (e) {
+    // An older server without the details route: still allow the title and post time.
+    const ov = CH.ov[chId] && CH.ov[chId].videos.find(x => x.id === vid);
+    if (e.status === 404 && /^Not found\.?$/.test(e.message) && ov) { ED.d = { video: { ...ov, description: '' }, playlists: [], legacy: true }; if (ED.ch === chId && ED.vid === vid) editForm(); return; }
+    $('#sheetBody').innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><div class="err">${esc(e.message)}</div></div>`; return; }
   if (ED.ch !== chId || ED.vid !== vid) return;
   editForm();
 }
@@ -1483,24 +1487,25 @@ function editForm() {
   $('#sheetBody').innerHTML = `<form class="sheet-in form ed" id="vidForm">
     <div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
     <div class="ed-top"><img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer"><div><b>${esc(v.title)}</b><span class="note">${live ? esc(num(v.views)) + ' views, posted ' + esc(posted(v.publishedAt)) : sched ? 'Scheduled for ' + esc(fmtWhen(Date.parse(v.publishAt))) : v.privacy === 'unlisted' ? 'Unlisted' : 'Private'}</span></div></div>
-    <div class="ai-box" id="edAi">${aiBoxHTML()}</div>
+    ${ED.d.legacy ? '<div class="test-note">' + ic('info') + '<p>The HookLine server needs its latest update before you can edit the description, tags, category and playlists or get AI suggestions here. You can still change the title and post time.</p></div>' : `<div class="ai-box" id="edAi">${aiBoxHTML()}</div>`}
     <label><span class="lbl-row">Title<span class="cnt" id="edTitleN"></span></span><input id="edTitle" maxlength="100" value="${esc(v.title)}"></label>
-    <label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="7">${esc(v.description)}</textarea></label>
-    <label><span class="lbl-row">Tags, separated by commas<span class="cnt" id="edTagsN"></span></span><input id="edTags" value="${esc((v.tags || []).join(', '))}"></label>
-    <div class="grid2"><label>Category<select id="edCat">${ALL_CATS.map(([id, l]) => `<option value="${id}"${id === String(v.categoryId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    ${ED.d.legacy ? '' : `<label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="7">${esc(v.description)}</textarea></label>
+    <label><span class="lbl-row">Tags, separated by commas<span class="cnt" id="edTagsN"></span></span><input id="edTags" value="${esc((v.tags || []).join(', '))}"></label>`}
+    <div class="grid2"${ED.d.legacy ? ' data-legacy' : ''}><label${ED.d.legacy ? ' hidden' : ''}>Category<select id="edCat">${ALL_CATS.map(([id, l]) => `<option value="${id}"${id === String(v.categoryId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label>Visibility<select id="edWhen">${live ? '' : `<option value="schedule"${when === 'schedule' ? ' selected' : ''}>Schedule</option>`}<option value="private"${when === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${when === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${when === 'public' ? ' selected' : ''}>Public${live ? '' : ' now'}</option></select></label></div>
     <label id="edAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="edAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label>
-    ${pls.length ? `<fieldset class="pl-pick"><legend class="lbl">Playlists</legend>${pls.map(l => `<label class="check"><input type="checkbox" name="edPl" value="${esc(l.id)}"${l.has ? ' checked' : ''}>${esc(l.title)} <span class="note">${esc(num(l.count))} videos</span></label>`).join('')}</fieldset>` : '<p class="note">This channel has no playlists yet. Make one in YouTube Studio and it shows here.</p>'}
-    <label>New thumbnail (JPG or PNG under 2 MB, optional)<input type="file" id="edThumb" accept="image/jpeg,image/png"></label>
+    ${ED.d.legacy ? '' : pls.length ? `<fieldset class="pl-pick"><legend class="lbl">Playlists</legend>${pls.map(l => `<label class="check"><input type="checkbox" name="edPl" value="${esc(l.id)}"${l.has ? ' checked' : ''}>${esc(l.title)} <span class="note">${esc(num(l.count))} videos</span></label>`).join('')}</fieldset>` : '<p class="note">This channel has no playlists yet. Make one in YouTube Studio and it shows here.</p>'}
+    ${ED.d.legacy ? '' : '<label>New thumbnail (JPG or PNG under 2 MB, optional)<input type="file" id="edThumb" accept="image/jpeg,image/png"></label>'}
     <div id="vdErr"></div>
     <div class="row"><button class="btn pri" id="vdGo">Save to YouTube</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(ED.vid)}/edit" target="_blank" rel="noopener">${ic('ext')}YouTube Studio</a></div></form>`;
   const sync = () => {
     $('#edAtWrap').hidden = $('#edWhen').value !== 'schedule';
     $('#edTitleN').textContent = $('#edTitle').value.length + '/100';
+    if (ED.d.legacy) return;
     const b = bytes($('#edDesc').value); $('#edDescN').textContent = num(b) + '/5,000'; $('#edDescN').classList.toggle('over', b > 5000);
     const tl = $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean).join(',').length; $('#edTagsN').textContent = tl + '/500'; $('#edTagsN').classList.toggle('over', tl > 500);
   };
-  ['edWhen', 'edTitle', 'edDesc', 'edTags'].forEach(id => $('#' + id).addEventListener('input', sync)); $('#edWhen').addEventListener('change', sync); sync();
+  ['edWhen', 'edTitle', 'edDesc', 'edTags'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('input', sync); }); $('#edWhen').addEventListener('change', sync); sync();
 }
 function aiBoxHTML() {
   const a = ED.ai;
@@ -1532,11 +1537,11 @@ function useSuggestion(k, i) {
 }
 async function saveVideo(form) {
   const w = $('#edWhen').value, err = $('#vdErr');
-  const b = { title: $('#edTitle').value, description: $('#edDesc').value, tags: $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean), categoryId: $('#edCat').value };
-  if ($$('[name=edPl]').length) b.playlists = $$('[name=edPl]:checked').map(x => x.value);
+  const legacy = ED.d.legacy, b = legacy ? { title: $('#edTitle').value } : { title: $('#edTitle').value, description: $('#edDesc').value, tags: $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean), categoryId: $('#edCat').value };
+  if (!legacy && $$('[name=edPl]').length) b.playlists = $$('[name=edPl]:checked').map(x => x.value);
   if (w === 'schedule') { const t = +new Date($('#edAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
-  if (bytes(b.description) > 5000) { err.innerHTML = '<div class="err">The description is over YouTube\'s 5,000 limit.</div>'; return; }
-  const thumb = $('#edThumb').files[0];
+  if (!legacy && bytes(b.description) > 5000) { err.innerHTML = '<div class="err">The description is over YouTube\'s 5,000 limit.</div>'; return; }
+  const thumb = $('#edThumb') && $('#edThumb').files[0];
   if (thumb && thumb.size > 2 * 1024 * 1024) { err.innerHTML = '<div class="err">The thumbnail must be under 2 MB.</div>'; return; }
   const go = $('#vdGo'); go.disabled = true; go.textContent = 'Saving…'; err.innerHTML = '';
   try {
