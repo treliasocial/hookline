@@ -6,6 +6,7 @@
 const { ApiError, scanNiche, lookupVideo, rand, loadUser, publicUser, HLE, HLPlans } = require('./core');
 const AI = require('./ai');
 const YouTube = require('./youtube');
+const Learn = require('./learn');
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const STATUSES = ['idea', 'scripted', 'made', 'scheduled', 'posted'];
@@ -80,6 +81,9 @@ const TOOLS = [
   { name: 'get_channel_stats', title: 'Channel stats and uploads',
     description: 'For one linked channel: the last 28 days (views, watch time, subscribers gained and lost, average view length, views per day) and the 20 most recent uploads, including scheduled ones with their post time.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, refresh: { type: 'boolean', description: 'Skip the 3-hour cache.' } }), annotations: RO },
+  { name: 'get_channel_insights', title: 'What HookLine learned about a channel, and today\'s ideas',
+    description: 'For a linked channel: its niche and content focus, content pillars with how each performs, what drives views on this channel (learned from its own videos), best posting windows, Shorts vs longform, upload rhythm, breakout videos, and today\'s 3 video ideas with the evidence behind each.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' } }), annotations: RO },
   { name: 'suggest_video_metadata', title: 'AI title, description and tag suggestions',
     description: 'For a video on a linked channel: scans what is trending and breaking out in its niche right now and returns 3 better titles (with the research reason for each), a description, tags, hashtags, a category and packaging tips. Uses one AI brief; the niche scan is free if that niche was already scanned today. Changes nothing on YouTube.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels.' }, video_id: { type: 'string', description: 'The 11-character YouTube video id (get_channel_stats lists recent ones).' }, niche: { type: 'string', description: 'Optional. Leave out and HookLine works it out from the video.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: true, openWorldHint: true } },
@@ -198,6 +202,12 @@ const HANDLERS = {
     if (!id) { const r = await YouTube.list(deps, user); if (!r.channels.length) throw new ApiError(404, 'notfound', `No YouTube channel is linked yet. Link one at ${deps.env.APP_URL}#channels`); id = r.channels[0].id; }
     const o = await YouTube.overview(deps, user, id, { fresh: !!a.refresh });
     return { channel: o.channel, last28Days: o.analytics, uploads: o.videos.map(v => ({ id: v.id, title: v.title, privacy: v.privacy, scheduledFor: v.publishAt, publishedAt: v.privacy === 'public' ? v.publishedAt : null, views: v.views, likes: v.likes, comments: v.comments, short: v.isShort, url: 'https://youtu.be/' + v.id })) };
+  },
+  async get_channel_insights(deps, user, a) {
+    let id = a.channel_id;
+    if (!id) { const r = await YouTube.list(deps, user); if (!r.channels.length) throw new ApiError(404, 'notfound', `No YouTube channel is linked yet. Link one at ${deps.env.APP_URL}#channels`); id = r.channels[0].id; }
+    const { profile, daily } = await Learn.insights(deps, user, id);
+    return { ...profile, history: undefined, today: { focus: daily.focus, ideas: daily.ideas } };
   },
   async suggest_video_metadata(deps, user, a) { return YouTube.optimize(deps, user, a.channel_id, a.video_id, { niche: a.niche }); },
   async update_video_details(deps, user, a) {

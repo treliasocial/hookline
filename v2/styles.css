@@ -273,10 +273,50 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 /* ---------- home ---------- */
 .home-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;margin-top:16px}
 @media (max-width:1000px){.home-grid{grid-template-columns:1fr}}
+/* Home with a linked channel */
+.hc-strip{display:flex;align-items:center;gap:12px;margin-top:4px}
+.hc-strip .t{flex:1;min-width:0}
+.hc-strip .t b{display:block;font-size:15px;font-weight:700}
+.hc-strip .t span{font-size:12px;color:var(--faint)}
+.hc-pick select{width:auto;min-width:200px;max-width:280px}
+.today .hi-focus{font-size:19px;line-height:1.45;font-weight:600;color:#fff;margin:2px 0 14px;letter-spacing:-.01em;max-width:58ch}
+.hi-ideas{list-style:none;margin:0;padding:0;display:grid}
+.hi-idea{padding:14px 0;border-top:1px solid rgba(255,255,255,.1);display:grid;gap:6px}
+.hi-tag{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11.5px;color:var(--on-dark-2)}
+.hi-tag .hi-fmt{padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-weight:700}
+.hi-idea h4{font-size:16.5px;line-height:1.3;color:#fff;letter-spacing:-.01em;margin:0}
+.hi-idea .hi-hook{margin:0;font-size:13px;color:#e3e8ff}
+.hi-idea .hi-why{margin:0;font-size:12.5px;line-height:1.5;color:var(--on-dark-2)}
+.hi-idea .row{margin-top:6px}
+.today .fine-dark{margin:4px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,.1);color:var(--on-dark-2);font-size:12px}
+.stat-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+.stat-row.s3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stat-row > div{padding:0 14px;border-left:1px solid var(--line)}
+.stat-row > div:first-child{padding-left:0;border-left:0}
+.stat-row b{display:block;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.stat-row span{display:block;margin-top:3px;font-size:11.5px;color:var(--faint)}
+@media (max-width:560px){.stat-row{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}.stat-row > div:nth-child(3){padding-left:0;border-left:0}}
+.learned .lr-sec{padding:14px 0;border-top:1px solid var(--line)}
+.learned .lr-sec:first-of-type{border-top:0;padding-top:0}
+.learned h5{font-size:12px;font-weight:700;color:var(--ink-2);margin:0 0 6px}
+.lr-niche{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:0}
+.pill-row{display:grid;grid-template-columns:minmax(0,1fr) 84px 86px;gap:12px;align-items:center;font-size:12.5px;padding:5px 0}
+.pill-row .pr-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.pill-row .pr-bar{height:6px;border-radius:3px;background:var(--chip);overflow:hidden}
+.pill-row .pr-bar i{display:block;height:100%;border-radius:3px;background:#b4c3f2}
+.pill-row .pr-m,.lr-kv .v{font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink-2);text-align:right;white-space:nowrap}
+.lr-kv{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:12.5px;padding:5px 0}
+.lr-kv .note{font-size:11.5px}
+.lr-kv .v{white-space:normal;max-width:62%}
+.pill-row .pr-m.up,.lr-kv .v.up{color:var(--good)}
+.pill-row .pr-m.down,.lr-kv .v.down{color:var(--bad)}
+.lr-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.lr-foot .note{margin:0}
+.linklist img.bo-th{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;flex:none;background:var(--chip)}
 .next-up{background:linear-gradient(180deg,#262d58,#1b2149);border-color:rgba(255,255,255,.1);color:#eef1ff;box-shadow:0 18px 40px rgba(10,15,50,.35)}
 .next-up .panel-h > span:first-child{color:#eef1ff}
 .next-up .panel-h a{color:#b9c7ff}
-.next-up h4{font-size:24px;letter-spacing:-.02em;margin:10px 0 4px;color:#fff}
+.next-up > h4{font-size:24px;letter-spacing:-.02em;margin:10px 0 4px;color:#fff}
 .next-up .note{color:rgba(222,230,255,.8)}
 .next-up .btn:not(.pri){background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.16);color:#fff;box-shadow:none}
 .next-up .linklist a,.next-up .linklist button{border-top-color:rgba(255,255,255,.09)}

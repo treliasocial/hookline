@@ -8,9 +8,12 @@ const OAuth = require('./oauth');
 const MCP = require('./mcp');
 const Billing = require('./billing');
 const YouTube = require('./youtube');
+const Learn = require('./learn');
 const { ApiError, HLPlans } = core;
 
 const VERSION = '2.0.0';
+// What this server can do. The app only shows a feature once the live server lists it, so the app can ship before a deploy.
+const FEATURES = ['insights'];
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function createApp(deps) {
@@ -68,14 +71,14 @@ function createApp(deps) {
   });
 
   /* ---------- web app API ---------- */
-  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), youtube: !!env.YOUTUBE_API_KEY, channels: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_KEY), ai: !!env.GEMINI_API_KEY }));
+  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, features: FEATURES, payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), youtube: !!env.YOUTUBE_API_KEY, channels: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_KEY), ai: !!env.GEMINI_API_KEY }));
   app.get('/api/plans', (req, res) => res.json({ plans: HLPlans.ORDER.map(id => HLPlans.PLANS[id]), meters: HLPlans.METERS }));
   app.get('/api/me', authed(), wrap(async (req, res) => {
     const x = d(req);
     const usage = await deps.store.get('usage/' + req.user.uid);
     const me = core.publicUser(req.user, usage, x.now);
     if (req.user.role === 'admin') { const q = await core.quotaDay(deps.store, x.now); me.quotaToday = { used: q.units, limit: core.unitsDaily(env), search: q.search, searchLimit: core.searchDaily(env) }; }
-    me.server = { payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), version: VERSION };
+    me.server = { payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), version: VERSION, features: FEATURES };
     res.json(me);
   }));
   app.post('/api/scan', authed(), wrap(async (req, res) => {
@@ -119,6 +122,8 @@ function createApp(deps) {
   app.put('/api/youtube/uploads/:id/chunk', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.relayChunk(d(req), req.user, req.params.id, rawOf(req), req.headers['content-range']))));
   app.post('/api/youtube/uploads/:id/done', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.finishUpload(d(req), req.user, req.params.id, req.body || {}))));
   app.post('/api/youtube/channels/:id/videos/:vid/thumbnail', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.setThumbnail(d(req), req.user, req.params.id, req.params.vid, rawOf(req), String(req.headers['content-type'] || '').split(';')[0]))));
+  app.get('/api/youtube/channels/:id/insights', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Learn.insights(d(req), req.user, req.params.id, { refresh: req.query.refresh === '1' }))));
+  app.post('/api/youtube/channels/:id/ideas', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Learn.insights(d(req), req.user, req.params.id, { more: true }))));
   app.get('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.videoDetail(d(req), req.user, req.params.id, req.params.vid))));
   app.post('/api/youtube/channels/:id/videos/:vid/optimize', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.optimize(d(req), req.user, req.params.id, req.params.vid, req.body || {}))));
   app.post('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.updateVideo(d(req), req.user, req.params.id, req.params.vid, req.body || {}))));

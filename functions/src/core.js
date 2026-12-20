@@ -114,7 +114,7 @@ async function quotaUsed(store, now = Date.now()) { return (await quotaDay(store
 // Scan with the shared 6-hour cache. Returns { scan, cached }.
 // The first scan of a niche each day uses one of the person's scans; other time ranges, regions and
 // refreshes of that niche are free. A refresh within 15 minutes of the last fetch shows that fetch.
-async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en', force = false }) {
+async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en', force = false, free = false }) {
   const { store, env, fetch, now = Date.now() } = deps;
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!q) throw new ApiError(400, 'input', 'Type a niche to scan.');
@@ -124,12 +124,12 @@ async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en',
   const hit = await store.get(path);
   const age = hit ? now - hit.at : Infinity;
   const useCache = hit && (force ? age < 15 * 6e4 : age < SCAN_TTL);
-  await charge(store, user, 'scans', 1, { niche: q, now });
+  if (!free) await charge(store, user, 'scans', 1, { niche: q, now });
   if (useCache) return { scan: hit.scan, cached: true };
   const qd = await quotaDay(store, now);
   if (qd.search + SEARCH_PER_SCAN > searchDaily(env) || qd.units > unitsDaily(env) - QUOTA_RESERVE) {
     if (hit) return { scan: hit.scan, cached: true, stale: true };
-    await refund(store, user, 'scans', 1, now, q);
+    if (!free) await refund(store, user, 'scans', 1, now, q);
     throw new ApiError(503, 'quota', 'HookLine has used today\'s YouTube data. It resets at midnight Pacific time, or open a niche someone already scanned today.');
   }
   const counter = { units: 0, search: 0 };
@@ -138,7 +138,7 @@ async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en',
     await store.set(path, { key, at: scan.at, scan });
     return { scan, cached: false };
   } catch (e) {
-    await refund(store, user, 'scans', 1, now, q);
+    if (!free) await refund(store, user, 'scans', 1, now, q);
     if (e.code === 'empty') throw new ApiError(404, 'empty', e.message);
     throw e;
   } finally { await addQuota(store, counter.units, now, counter.search); }

@@ -122,6 +122,7 @@ async function generate() {
   if (!niche && ST.seed) { niche = deriveNiche(ST.seed); $('#stNiche').value = niche; }
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
+  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle; ST.angle = ST.ideaTitle = null; // set by a Home idea
   $$('[data-act=regen]').forEach(b => b.disabled = true);
   try {
     out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;
@@ -134,13 +135,14 @@ async function generate() {
     if (aiReady() && $('#stAi').checked) {
       out.innerHTML = `<p class="status"><span class="spin"></span>${esc(aiName())} is writing your pack…</p>`;
       const past = ctxs.flatMap(c => LS.get('names:' + c.niche.toLowerCase() + '|' + c.fmt, [])).slice(0, 15);
-      try { ai = await aiPacks(ctxs, past); mode = 'ai'; }
+      try { ai = await aiPacks(ctxs, past, angle); mode = 'ai'; }
       catch (e) { if (e.status === 402) { out.innerHTML = ''; return; } warn += (warn ? ' ' : '') + `${aiName()} couldn't write this one (${e.message}), so the template engine was used.`; }
     }
     const at = Date.now(), prevView = ST.view, prevLen = ST.packs.length;
     ST.packs = ctxs.map(c => {
       const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
-      const base = g && g.titles.length && g.idea.name ? g : formula(c);
+      let base = g && g.titles.length && g.idea.name ? g : formula(c);
+      if (ideaTitle) base = { ...base, titles: [ideaTitle, ...base.titles.filter(t => t !== ideaTitle)].slice(0, 5) };
       return buildPack(c, base, { mode: base === g ? mode : 'formula', at, slot: bookSlot(c), warn, id: at + '-' + c.fmt });
     });
     ST.view = Math.min(prevLen === fmts.length ? prevView : 0, fmts.length - 1); LS.set('packs', ST.packs);

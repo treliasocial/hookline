@@ -184,6 +184,8 @@ async function disconnect(deps, user, id) {
   ACCESS.delete(user.uid + '|' + ch.id);
   await deps.store.del(chPath(user.uid, ch.id));
   await deps.store.del(`ytcache/${user.uid}_${ch.id}`);
+  await deps.store.del(`chprofiles/${user.uid}_${ch.id}`);
+  await deps.store.del(`chdaily/${user.uid}_${ch.id}`);
   return { ok: true };
 }
 
@@ -442,4 +444,4 @@ Return:
   } catch (e) { await refund(deps.store, user, 'insights', 1, deps.now); throw e; }
 }
 
-module.exports = { SCOPES, CATEGORY_IDS, connect, callback, list, disconnect, overview, startUpload, relayChunk, finishUpload, setThumbnail, updateVideo, videoDetail, optimize, channelsMax, seal, open, _access: ACCESS };
+module.exports = { _x: { callJSON, getCh, qs, vidOut, snap, chPath, YT, YTA, day }, SCOPES, CATEGORY_IDS, connect, callback, list, disconnect, overview, startUpload, relayChunk, finishUpload, setThumbnail, updateVideo, videoDetail, optimize, channelsMax, seal, open, _access: ACCESS };
