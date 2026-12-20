@@ -354,6 +354,27 @@ async function setThumbnail(deps, user, id, videoId, buf, type) {
   await deps.store.del(`ytcache/${user.uid}_${ch.id}`);
   return { ok: true };
 }
+// For AI tools (MCP), which can't post an image through the app: opens a YouTube resumable thumbnail
+// session and hands back its link, so the tool sends the image straight to YouTube.
+async function startThumbnail(deps, user, id, videoId, b) {
+  const ch = await getCh(deps.store, user.uid, id);
+  if (!/^[\w-]{11}$/.test(String(videoId || ''))) throw new ApiError(400, 'input', 'Bad video id.');
+  const size = Math.floor(+b.size || 0), mime = String(b.mime || 'image/jpeg');
+  if (!size) throw new ApiError(400, 'input', 'Give the thumbnail\'s size in bytes.');
+  if (size > MAX_THUMB) throw new ApiError(400, 'input', 'Thumbnails must be under 2 MB.');
+  if (!/^image\/(jpeg|png)$/.test(mime)) throw new ApiError(400, 'input', 'Thumbnails must be JPG or PNG.');
+  const r = await call(deps, user.uid, ch, qs(UP + 'thumbnails/set', { videoId, uploadType: 'resumable' }), { method: 'POST', headers: { 'x-upload-content-length': String(size), 'x-upload-content-type': mime } });
+  if (!r.ok) {
+    let j = {}; try { j = await r.json(); } catch (e) { /* empty */ }
+    if (r.status === 403) throw new ApiError(403, 'thumbnail', 'YouTube didn\'t take the thumbnail. Custom thumbnails need a verified channel (youtube.com/verify).');
+    throw ytError(r.status, j, ch);
+  }
+  const session = r.headers.get('location');
+  if (!session) throw new ApiError(502, 'youtube', 'YouTube didn\'t open the thumbnail upload. Try again.');
+  await addQuota(deps.store, 50, deps.now);
+  await deps.store.del(`ytcache/${user.uid}_${ch.id}`);
+  return { uploadUrl: session, videoId, maxBytes: MAX_THUMB };
+}
 
 // Full details of one video for the edit sheet: metadata, which of the channel's playlists hold it.
 const PL_MAX = 25;
@@ -467,4 +488,4 @@ Return:
   } catch (e) { await refund(deps.store, user, 'insights', 1, deps.now); throw e; }
 }
 
-module.exports = { _x: { callJSON, call, getCh, qs, vidOut, snap, chPath, YT, YTA, day }, SCOPES, CATEGORY_IDS, connect, callback, list, disconnect, overview, startUpload, relayChunk, finishUpload, setThumbnail, updateVideo, videoDetail, optimize, channelsMax, seal, open, _access: ACCESS };
+module.exports = { _x: { callJSON, call, getCh, qs, vidOut, snap, chPath, YT, YTA, day }, SCOPES, CATEGORY_IDS, connect, callback, list, disconnect, overview, startUpload, getUpload, relayChunk, finishUpload, setThumbnail, startThumbnail, updateVideo, videoDetail, optimize, channelsMax, seal, open, _access: ACCESS };
