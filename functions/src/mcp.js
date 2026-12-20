@@ -92,10 +92,32 @@ const TOOLS = [
     description: 'For a video on a linked channel: scans what is trending and breaking out in its niche right now and returns 3 better titles (with the research reason for each), a description, tags, hashtags, a category and packaging tips. Uses one AI brief; the niche scan is free if that niche was already scanned today. Changes nothing on YouTube.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels.' }, video_id: { type: 'string', description: 'The 11-character YouTube video id (get_channel_stats lists recent ones).' }, niche: { type: 'string', description: 'Optional. Leave out and HookLine works it out from the video.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: true, openWorldHint: true } },
   { name: 'update_video_details', title: 'Edit a video on YouTube',
-    description: 'Changes a video on a linked channel: title, description, tags, category, playlists, or its post time. Only the fields you send change. Ask the user before calling this; it edits the live video.',
+    description: 'Changes a video on a linked channel: title, description, tags, category, playlists, visibility, or its post time. Only the fields you send change, and a scheduled time stays unless you send publish_at. Send publish_at null to take the scheduled time off (the video stays private); to publish now, send privacy "public" with publish_at null. Ask the user before calling this; it edits the live video.',
     inputSchema: S({ channel_id: { type: 'string' }, video_id: { type: 'string' }, title: { type: 'string', description: 'Up to 100 characters.' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
       category_id: { type: 'string', description: 'YouTube category id, e.g. "1" Film & Animation, "20" Gaming, "24" Entertainment.' }, playlists: { type: 'array', items: { type: 'string' }, description: 'Playlist ids the video should be in (replaces the current set).' },
-      publish_at: { type: 'string', description: 'ISO time to schedule a private video.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
+      privacy: { type: 'string', enum: ['private', 'unlisted', 'public'], description: 'Visibility. A video with a scheduled time stays private until then.' },
+      publish_at: { type: ['string', 'null'], description: 'ISO time to schedule a private video (at least 10 minutes ahead), or null to remove the scheduled time.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
+  { name: 'upload_video', title: 'Upload a video to YouTube',
+    description: 'Uploads a finished video to a linked channel through HookLine\'s uploader, with its title, description, tags, category and post time. This call opens the upload and returns upload_url: send the file bytes there yourself with HTTP PUT (see how_to_send), then call finish_video_upload. The video goes up private unless you set privacy or publish_at; with publish_at it goes public at that time, so confirm the time with the user. Uses one YouTube upload from the plan. Needs a client that can send a file over HTTPS, such as a code sandbox with curl.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' },
+      file_size: { type: 'integer', minimum: 1, description: 'The video file\'s size in bytes.' }, mime_type: { type: 'string', description: 'The file\'s type. Default video/mp4.' },
+      title: { type: 'string', maxLength: 100 }, description: { type: 'string', description: 'Up to 5,000 bytes. No < or >.' }, tags: { type: 'array', items: { type: 'string' }, description: 'Up to 500 characters in total.' },
+      category_id: { type: 'string', description: 'YouTube category id. Default "1" Film & Animation.' },
+      privacy: { type: 'string', enum: ['private', 'unlisted', 'public'], description: 'Default private.' },
+      publish_at: { type: 'string', description: 'ISO time to go public, at least 10 minutes ahead and within a year. The video stays private until then.' },
+      made_for_kids: { type: 'boolean', description: 'Default false.' },
+      synthetic_media: { type: 'boolean', description: 'True for realistic altered or AI-made footage that viewers could take for a real event (YouTube\'s altered-content label). False for obvious animation.' },
+      pack_id: { type: 'string', description: 'The saved pack this video was made from. finish_video_upload moves it to scheduled or posted.' } }, ['file_size', 'title']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+  { name: 'finish_video_upload', title: 'Finish a YouTube upload',
+    description: 'Finishes an upload started with upload_video: checks that the video landed on the channel, returns its links, visibility and post time, and moves its saved pack (if any) to scheduled or posted. Leave out video_id and HookLine asks YouTube how much of the file it has; if it isn\'t all there yet, you get the bytes received and the upload_url again so you can resume.',
+    inputSchema: S({ upload_id: { type: 'string', description: 'From upload_video.' }, video_id: { type: 'string', description: 'Optional: the id in YouTube\'s answer to the last PUT.' } }, ['upload_id']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+  { name: 'set_video_thumbnail', title: 'Set a video\'s thumbnail',
+    description: 'Sets a custom thumbnail (JPG or PNG under 2 MB) on a video of a linked channel, replacing the current one. Returns upload_url: send the image bytes there yourself with HTTP PUT (see how_to_send) and YouTube applies it. Custom thumbnails need a verified channel. For Shorts, the Shorts feed may still show the frame picked in the YouTube app.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, video_id: { type: 'string' },
+      file_size: { type: 'integer', minimum: 1, maximum: 2097152, description: 'The image file\'s size in bytes.' }, mime_type: { type: 'string', enum: ['image/jpeg', 'image/png'], description: 'Default image/jpeg.' } }, ['video_id', 'file_size']),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
   { name: 'get_usage', title: 'Plan and usage',
     description: 'The HookLine plan, this month\'s limits and how much is left.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } }
@@ -107,6 +129,13 @@ function packSummary(p) {
 function packFull(p) {
   const { seed, ...rest } = p;
   return { ...rest, postAt: p.postAt ? new Date(p.postAt).toISOString() : null, savedAt: new Date(p.at).toISOString(), source: seed ? { title: seed.title, channel: seed.ch, url: 'https://www.youtube.com/watch?v=' + seed.id } : null };
+}
+
+async function channelOf(deps, user, id) {
+  if (id) return id;
+  const r = await YouTube.list(deps, user);
+  if (!r.channels.length) throw new ApiError(404, 'notfound', `No YouTube channel is linked yet. Link one at ${deps.env.APP_URL}#channels`);
+  return r.channels[0].id;
 }
 
 async function getScan(deps, user, a) {
@@ -221,9 +250,54 @@ const HANDLERS = {
   },
   async suggest_video_metadata(deps, user, a) { return YouTube.optimize(deps, user, a.channel_id, a.video_id, { niche: a.niche }); },
   async update_video_details(deps, user, a) {
-    const b = {}; for (const [k, f] of [['title', 'title'], ['description', 'description'], ['tags', 'tags'], ['category_id', 'categoryId'], ['playlists', 'playlists'], ['publish_at', 'publishAt']]) if (a[k] != null) b[f] = a[k];
+    const b = {}; for (const [k, f] of [['title', 'title'], ['description', 'description'], ['tags', 'tags'], ['category_id', 'categoryId'], ['playlists', 'playlists'], ['privacy', 'privacy'], ['publish_at', 'publishAt']]) if (a[k] != null) b[f] = a[k];
+    if (a.publish_at === null) b.publishAt = null; // takes the scheduled time off
     const r = await YouTube.updateVideo(deps, user, a.channel_id, a.video_id, b);
     return { ok: true, video: { id: r.video.id, title: r.video.title, privacy: r.video.privacy, scheduledFor: r.video.publishAt, categoryId: r.video.categoryId, tags: r.video.tags, url: 'https://youtu.be/' + r.video.id } };
+  },
+  // Uploads: HookLine opens a YouTube resumable session (one upload from the plan) and the AI tool sends the
+  // bytes straight to YouTube, the same way the app's uploader does from the browser.
+  async upload_video(deps, user, a) {
+    const id = await channelOf(deps, user, a.channel_id);
+    const r = await YouTube.startUpload(deps, user, id, { title: a.title, description: a.description, tags: a.tags, categoryId: a.category_id, privacy: a.privacy, publishAt: a.publish_at,
+      madeForKids: a.made_for_kids, synthetic: a.synthetic_media, size: a.file_size, mime: a.mime_type || 'video/mp4', packId: a.pack_id }, null);
+    return { upload_id: r.uploadId, upload_url: r.uploadUrl, channel_id: id, privacy: r.privacy, publishAt: r.publishAt, totalBytes: Math.floor(+a.file_size), chunkSize: r.chunk,
+      how_to_send: [
+        `PUT the whole file to upload_url in one request: curl -X PUT -H "Content-Type: ${a.mime_type || 'video/mp4'}" -T VIDEO_FILE "UPLOAD_URL". Or send parts of chunkSize bytes with Content-Range: bytes START-END/${Math.floor(+a.file_size)}; YouTube answers 308 until the last part.`,
+        'The last answer is JSON with the new video\'s id. Then call finish_video_upload with upload_id (and video_id).',
+        'If the connection drops, call finish_video_upload without video_id to see how many bytes YouTube has, and resume from there. The upload link stays open for about a week.'] };
+  },
+  async finish_video_upload(deps, user, a) {
+    const u = await YouTube.getUpload(deps.store, user.uid, a.upload_id);
+    let videoId = a.video_id || u.videoId;
+    if (!videoId) {
+      const s = await YouTube.relayChunk(deps, user, a.upload_id, null, `bytes */${u.size}`);
+      if (!s.done) {
+        const m = /bytes=0-(\d+)/.exec(s.range || ''), got = m ? +m[1] + 1 : 0;
+        return { done: false, upload_id: a.upload_id, upload_url: u.session, bytesReceived: got, totalBytes: u.size,
+          next: got ? `PUT the rest (bytes ${got} to ${u.size - 1}) to upload_url with Content-Range: bytes ${got}-${u.size - 1}/${u.size}, then call finish_video_upload again.` : 'YouTube has none of the file yet. PUT it to upload_url, then call finish_video_upload again.' };
+      }
+      videoId = s.videoId;
+    }
+    const r = await YouTube.finishUpload(deps, user, a.upload_id, { videoId });
+    let pack = null;
+    if (u.packId) {
+      const path = `userdata/${user.uid}/packs/${String(u.packId).replace(/\//g, '')}`, p = await deps.store.get(path);
+      if (p) {
+        const status = r.publishAt ? 'scheduled' : r.privacy === 'public' ? 'posted' : 'made';
+        const patch = { status, postAt: r.publishAt ? Date.parse(r.publishAt) : status === 'posted' ? (deps.now || Date.now()) : (p.postAt || null), youtube: { videoId, channelId: r.channelId, publishAt: r.publishAt || null } };
+        await deps.store.set(path, patch, { merge: true });
+        pack = packSummary({ ...p, ...patch });
+      }
+    }
+    return { done: true, videoId: r.videoId, channel_id: r.channelId, url: r.url, studioUrl: r.studioUrl, privacy: r.privacy, publishAt: r.publishAt || null, pack };
+  },
+  async set_video_thumbnail(deps, user, a) {
+    const id = await channelOf(deps, user, a.channel_id), mime = a.mime_type || 'image/jpeg';
+    const r = await YouTube.startThumbnail(deps, user, id, a.video_id, { size: a.file_size, mime });
+    return { video_id: r.videoId, upload_url: r.uploadUrl, maxBytes: r.maxBytes,
+      how_to_send: [`PUT the image to upload_url: curl -X PUT -H "Content-Type: ${mime}" -T IMAGE_FILE "UPLOAD_URL". A 200 answer listing the thumbnail sizes means it is set.`,
+        'A 403 answer means the channel needs verification for custom thumbnails (youtube.com/verify).'] };
   },
   async get_usage(deps, user) {
     const usage = await deps.store.get('usage/' + user.uid);
@@ -243,7 +317,7 @@ async function handleOne(deps, ident, msg) {
       const want = msg.params && msg.params.protocolVersion;
       return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'hookline', title: 'HookLine', version: '2.0.0', websiteUrl: deps.env.APP_URL },
-        instructions: 'HookLine is a YouTube research desk. Start with scan_niche or get_breakouts for live niche data, use get_best_post_times for when to post, and generate_content_pack to write a ready-to-post pack (saved to the creator\'s HookLine library and planner). Calls draw on the creator\'s monthly HookLine plan; get_usage shows what is left.' });
+        instructions: 'HookLine is a YouTube research desk. Start with scan_niche or get_breakouts for live niche data, use get_best_post_times for when to post, and generate_content_pack to write a ready-to-post pack (saved to the creator\'s HookLine library and planner). To post a finished video, call upload_video, PUT the file to the upload_url it returns, then finish_video_upload; set_video_thumbnail sets its cover and update_video_details edits or reschedules it. Calls draw on the creator\'s monthly HookLine plan; get_usage shows what is left.' });
     }
     case 'notifications/initialized': case 'notifications/cancelled': return null;
     case 'ping': return ok({});
