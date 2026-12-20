@@ -9,9 +9,19 @@ const studioURL = id => `https://studio.youtube.com/channel/${encodeURIComponent
 
 async function runAudit(id, fresh) {
   AU.busy[id] = true; AU.err[id] = null; paintAudit(id);
-  try { AU.data[id] = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit${fresh ? '?fresh=1' : ''}`); refreshMe().then(renderUsage); }
+  try {
+    const d = AU.data[id] = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit${fresh ? '?fresh=1' : ''}`); refreshMe().then(renderUsage);
+    if (fresh || Date.now() - d.at < 6e4) { const open = d.findings.length - (d.pending || []).length; toast(`Check finished: ${open > 0 ? open + ' thing' + (open === 1 ? '' : 's') + ' to look at' : 'nothing left to fix'}`); }
+  }
   catch (e) { if (e.status !== 402) AU.err[id] = e; }
   AU.busy[id] = false; paintAudit(id);
+}
+const SCANNING = '<p class="status au-scan"><span class="spin"></span>Reading your channel settings, every playlist and your latest 50 videos from YouTube…</p>';
+// Opening a channel shows its last check for free (if there is one); Check again runs a new one.
+async function loadLastAudit(id) {
+  if (!hasFeat('audit3') || AU.data[id] || AU.busy[id] || AU.tried?.[id]) return;
+  (AU.tried = AU.tried || {})[id] = 1;
+  try { const d = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit?cached=1`); if (!d.none && !AU.data[id]) { AU.data[id] = d; paintAudit(id); } } catch (e) { /* show the intro */ }
 }
 function paintAudit(id) { const box = $('#chAudit'); if (box && CH.open === id) box.innerHTML = auditHTML(id); }
 
@@ -20,7 +30,7 @@ function auditHTML(id) {
   const cost = unlimited() ? '' : ` Uses 1 AI brief (${Math.max(0, left('insights'))} left).`;
   if (!d) return `<div class="panel au-intro"><div><b>Channel setup check</b><p class="note">HookLine checks your channel description, keywords, trailer, playlists and uploads for gaps, writes the fixes, and makes each change on YouTube when you press Apply.${cost}</p>
       ${err ? `<div class="err">${esc(err.message)}</div>` : ''}</div>
-      ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn pri" data-act="au-run" data-id="${esc(id)}">${ic('studio')}Check my channel</button>`}</div>`;
+      ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn pri" data-act="au-run" data-id="${esc(id)}" data-fresh="1">${ic('studio')}Check my channel</button>`}</div>${busy ? SCANNING : ''}`;
   const open = d.fixes.filter(f => !f.done && f.kind !== 'studio'), ready = open.filter(f => f.input !== 'country');
   const fixHTML = f => fixCard(id, f);
   const used = new Set();
@@ -51,10 +61,10 @@ function auditHTML(id) {
   const score = liveScore >= 85 ? 'good' : liveScore >= 60 ? 'ok' : 'low', left2 = d.findings.length - fixed.length;
   return `<div class="panel au">
     <div class="au-top"><div class="au-score ${score}" role="img" aria-label="Setup score ${liveScore} out of 100"><b>${liveScore}</b><span>of 100</span></div>
-      <div class="au-sum"><b>Channel setup</b><p>${esc(d.summary)}</p><span class="note">${(d.passed || []).length ? `${(d.passed || []).length} checks passed, ` : ''}${left2 ? `${left2} thing${left2 === 1 ? '' : 's'} to look at` : 'all done'}${fixed.length ? `, ${fixed.length} applied` : ''}. Checked ${esc(since((Date.now() - d.at) / 36e5))}.</span></div>
+      <div class="au-sum"><b>Channel setup</b><p>${esc(d.summary)}</p><span class="note">${d.scanned ? `Read ${d.scanned.videos} videos and ${d.scanned.playlists} playlist${d.scanned.playlists === 1 ? '' : 's'}. ` : ''}${(d.passed || []).length ? `${(d.passed || []).length} checks passed, ` : ''}${left2 ? `${left2} thing${left2 === 1 ? '' : 's'} to look at` : 'all done'}${fixed.length ? `, ${fixed.length} applied` : ''}. Checked ${esc(since((Date.now() - d.at) / 36e5))}.</span></div>
       <div class="au-acts">${ready.length > 1 ? `<button class="btn pri" data-act="au-all" data-id="${esc(id)}"${AU.applying[id] ? ' disabled' : ''}>${AU.applying[id] === 'all' ? '<span class="spin"></span>Applying…' : `Apply all ${ready.length} fixes`}</button>` : ''}
         ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn ghost" data-act="au-run" data-id="${esc(id)}" data-fresh="1" title="${esc(cost.trim())}">${ic('refresh')}Check again</button>`}</div></div>
-    ${err ? `<div class="err">${esc(err.message)}</div>` : ''}
+    ${busy ? SCANNING : ''}${err ? `<div class="err">${esc(err.message)}</div>` : ''}
     ${d.findings.length ? '' : '<p class="note" style="margin:14px 0 0">Nothing to fix. Here\'s everything HookLine checked.</p>'}${groups}</div>`;
 }
 
@@ -63,7 +73,7 @@ function fixCard(id, f) {
   const busy = AU.applying[id] === f.id;
   const btn = (label) => f.done ? `<span class="au-done">${ic('check')}Applied on YouTube</span>` : `<button class="btn sm pri" data-act="au-apply" data-id="${k}"${AU.applying[id] ? ' disabled' : ''}>${busy ? '<span class="spin"></span>Applying…' : label}</button>`;
   let body = '';
-  if (f.done) return `<div class="au-fix done"><div class="au-fx-h"><b>${esc(f.label)}</b></div><span class="au-done">${ic('check')}Applied on YouTube</span></div>`;
+  if (f.done) { const wait = ((AU.data[id] || {}).pending || []).includes(f.id); return `<div class="au-fix done"><div class="au-fx-h"><b>${esc(f.label)}</b></div><span class="au-done">${ic('check')}Applied on YouTube</span>${wait ? '<span class="note">YouTube can take a few minutes to show this change. Check again later to confirm it.</span>' : ''}</div>`; }
   if (f.field === 'description' || f.field === 'keywords') body = `<label class="au-lbl">${f.field === 'description' ? '<span class="sr">New description</span>' : '<span class="note">Phrases go in quotes</span>'}<textarea data-au="${esc(f.id)}" rows="${f.field === 'description' ? 6 : 2}"${f.done ? ' disabled' : ''}>${esc(f.value)}</textarea></label>`;
   else if (f.field === 'defaultLanguage') body = `<label class="au-lbl"><span class="sr">Language</span><select data-au="${esc(f.id)}"${f.done ? ' disabled' : ''}>${(f.options || []).map(l => `<option value="${esc(l)}"${l === f.value ? ' selected' : ''}>${esc(LANG_NAMES[l] || l)}</option>`).join('')}</select></label>`;
   else if (f.field === 'country') body = `<label class="au-lbl"><span class="sr">Country</span><select data-au="${esc(f.id)}"${f.done ? ' disabled' : ''}><option value="">Choose your country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('')}</select></label>`;

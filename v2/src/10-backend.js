@@ -12,7 +12,7 @@ async function api(path, body, method) {
   const t = FB.api ? await FB.api.token() : null;
   let r;
   try {
-    r = await fetch(API + path, { method: method || (body !== undefined ? 'POST' : 'GET'), headers: { authorization: 'Bearer ' + t, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    r = await fetch(API + path, { cache: 'no-store', method: method || (body !== undefined ? 'POST' : 'GET'), headers: { authorization: 'Bearer ' + t, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch { throw new Error('Couldn\'t reach HookLine. Check your connection and try again.'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {

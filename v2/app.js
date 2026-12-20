@@ -77,7 +77,7 @@ async function api(path, body, method) {
   const t = FB.api ? await FB.api.token() : null;
   let r;
   try {
-    r = await fetch(API + path, { method: method || (body !== undefined ? 'POST' : 'GET'), headers: { authorization: 'Bearer ' + t, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    r = await fetch(API + path, { cache: 'no-store', method: method || (body !== undefined ? 'POST' : 'GET'), headers: { authorization: 'Bearer ' + t, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch { throw new Error('Couldn\'t reach HookLine. Check your connection and try again.'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -1248,6 +1248,7 @@ async function loadInsights(id, { refresh, more } = {}) {
       : await api(`/api/youtube/channels/${encodeURIComponent(id)}/insights${refresh ? '?refresh=1' : ''}`);
     HI.err[id] = null; LS.set('hi:' + id, HI.data[id]);
     if (more) { refreshMe().then(renderUsage); toast('Three new ideas'); }
+    if (refresh) { const p = HI.data[id].profile; toast(`Relearned from ${p.studied || p.n} videos`); }
   } catch (e) {
     if (e.status === 404 && /^Not found\.?$/.test(e.message)) HI.legacy = true;
     else if (!(more && e.status === 402)) HI.err[id] = e;
@@ -1301,17 +1302,17 @@ function learnedHTML(ch, d, busy) {
   const pills = p.pillars.length > 1 ? `<div class="lr-sec"><h5>Content pillars</h5>${p.pillars.map(x => `<div class="pill-row"><span class="pr-nm">${esc(x.name)}</span><span class="pr-bar" role="img" aria-label="${x.share}% of uploads"><i style="width:${Math.max(4, x.share)}%"></i></span><span class="pr-m${x.mult >= 1.2 ? ' up' : x.mult <= 0.8 ? ' down' : ''}">${esc(xUsual(x.mult))}</span></div>`).join('')}
     <p class="note" style="margin:6px 0 0">Bar: share of your uploads. Right: typical views against your usual for the same format.</p></div>` : '';
   const drv = `<div class="lr-sec"><h5>What gets views on this channel</h5>${p.drivers.length ? p.drivers.map(x => `<div class="lr-kv"><span>${esc(x.label)} <span class="note">(${x.on} videos)</span></span><span class="v ${x.effect > 0 ? 'up' : 'down'}">${x.effect > 0 ? '+' : '−'}${Math.abs(x.effect)}% views</span></div>`).join('')
-    : `<p class="note" style="margin:0">${p.n < 8 ? `HookLine needs at least 8 public videos to tell what drives views. It has ${p.n}.` : 'No signal stands out yet: your videos do about the same with or without each one. This fills in as you post.'}</p>`}</div>`;
+    : `<p class="note" style="margin:0">${p.n < 8 ? `HookLine needs at least 8 public videos older than 2 days to tell what drives views. It has ${p.n} so far.` : 'No signal stands out yet: your videos do about the same with or without each one. This fills in as you post.'}</p>`}</div>`;
   const wins = p.best.filter(b => b.mult >= 1.1);
   const best = wins.length ? `<div class="lr-sec"><h5>Your best posting times</h5>${wins.map(b => `<div class="lr-kv"><span>${esc(slotTxt(b))}</span><span class="v${b.mult >= 1.2 ? ' up' : ''}">${esc(xUsual(b.mult))}</span></div>`).join('')}<p class="note" style="margin:6px 0 0">From your own videos, in your time zone (${esc(TZ)}).</p></div>` : '';
   const f = p.formats, fl = (k, l) => f[k].n ? `<div class="lr-kv"><span>${l} <span class="note">(${f[k].n} videos)</span></span><span class="v">${esc(num(f[k].medViews))} typical views${f[k].retention ? `, ${f[k].retention}% viewed` : ''}</span></div>` : '';
   const fm = f.short.n || f.long.n ? `<div class="lr-sec"><h5>Shorts and longform</h5>${fl('short', 'Shorts')}${fl('long', 'Longform')}</div>` : '';
   const c = p.cadence, rh = [c.perWeek ? `About ${c.perWeek >= 1 ? Math.round(c.perWeek) : c.perWeek} upload${c.perWeek >= 1.5 ? 's' : ''} a week` : '', c.daysSinceLast != null ? `last one ${c.daysSinceLast < 1 ? 'today' : Math.round(c.daysSinceLast) + ' day' + (Math.round(c.daysSinceLast) === 1 ? '' : 's') + ' ago'}` : '', c.nextScheduled ? `next scheduled ${fmtWhen(c.nextScheduled)}` : 'nothing scheduled on YouTube'].filter(Boolean).join(', ');
-  return `<div class="panel learned"><div class="panel-h"><span>What HookLine learned</span><span class="num">From ${p.n} videos</span></div>
+  return `<div class="panel learned"><div class="panel-h"><span>What HookLine learned</span><span class="num">From ${p.studied || p.n} videos</span></div>
     <div class="lr-sec"><p class="lr-niche">${esc(p.niche || 'Niche not clear yet')}</p>${p.focus ? `<p class="note" style="margin:4px 0 0">${esc(p.focus)}</p>` : ''}${p.niche ? `<button class="btn sm" style="margin-top:10px" data-act="q" data-q="${esc(p.niche)}">${ic('scan')}Scan this niche</button>` : ''}</div>
     ${pills}${drv}${best}${fm}
     <div class="lr-sec"><h5>Upload rhythm</h5><p style="margin:0;font-size:13px">${esc(rh.charAt(0).toUpperCase() + rh.slice(1))}.</p></div>
-    <div class="lr-foot"><span class="note">${p.confidence === 'high' ? 'Plenty of videos to learn from.' : p.confidence === 'medium' ? 'Good start. It gets sharper with every upload.' : 'Early read: only a few videos so far.'} Updated ${esc(ago)}.</span>${busy === 'refresh' ? '<button class="btn sm" disabled><span class="spin"></span>Relearning…</button>' : '<button class="btn sm ghost" data-act="hi-refresh">Relearn</button>'}</div></div>`;
+    <div class="lr-foot"><span class="note">${p.confidence === 'high' ? 'Plenty of videos to learn from.' : p.confidence === 'medium' ? 'Good start. It gets sharper with every upload.' : 'Early read: only a few videos so far.'} Updated ${esc(ago)}.</span>${busy === 'refresh' ? '<button class="btn sm" disabled><span class="spin"></span>Relearning…</button>' : `<button class="btn sm ghost" data-act="hi-refresh" title="Re-reads the channel's latest 50 videos and its analytics">${ic('refresh')}Relearn</button>`}</div></div>`;
 }
 
 function breakoutsHTML(ch, d) {
@@ -1335,7 +1336,7 @@ function renderHomeChannel(o, chs) {
   const today = (S.me && S.me.day ? S.me.day : HLP.dayKey(new Date(), TZ)).replace(/^d/, '');
   if (!busy && !err && (!d || d.daily?.day !== today || Date.now() - (d.profile?.at || 0) > 20 * 36e5) && !HI.fetched?.[ch.id]) { (HI.fetched = HI.fetched || {})[ch.id] = 1; loadInsights(ch.id); }
   if (!CH.ov[ch.id]) loadOv(ch.id);
-  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.n} videos` : ''}</span></div>
+  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div>
     ${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="hiCh">${chs.map(c => `<option value="${esc(c.id)}"${c.id === ch.id ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>` : ''}</div>`;
   const usage = S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'Usage (admin, no limits)' : esc(planInfo().name) + ' plan usage'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>` : '';
   o.innerHTML = `${strip}<div class="home-grid"><div class="stack">${todayHTML(ch, d, busy, err)}${pulseHTML(ch)}${breakoutsHTML(ch, d)}</div>
@@ -1575,7 +1576,11 @@ function channelReturn(raw) {
   const p = new URLSearchParams(m[1]); if (!p.get('yt')) return;
   history.replaceState(null, '', location.pathname + location.search + '#channels');
   if (p.get('yt') === 'error') { CH.err = YT_ERR[p.get('reason')] || YT_ERR.google; CH.open = null; }
-  else { CH.err = ''; CH.open = p.get('ch'); CH.list = null; delete CH.ov[p.get('ch')]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked'); }
+  else {
+    const id = p.get('ch'); CH.err = ''; CH.open = id; CH.list = null; delete CH.ov[id]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked');
+    // Start learning the channel right away, and make it the one Home shows.
+    if (id) { HI.ch = id; LS.set('homeCh', id); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
+  }
 }
 
 async function renderChannels() {
@@ -1649,6 +1654,7 @@ async function renderChannel(id, fresh) {
       <div class="kpi"><b>${net > 0 ? '+' : ''}${esc(num(net))}</b><span>subscribers, 28 days</span></div>
       <div class="kpi"><b>${Math.floor(a.avgViewSec / 60)}:${String(a.avgViewSec % 60).padStart(2, '0')}</b><span>average view</span></div></div>`
     : `<p class="note">YouTube Analytics didn't answer for this channel, so only the public numbers show.</p>`;
+  if (hasFeat('audit')) loadLastAudit(id);
   o.innerHTML = head + kpis + (hasFeat('audit') ? `<div id="chAudit" class="ch-audit">${auditHTML(id)}</div>` : '') + `<div class="ch-grid">
     <div class="panel"><div class="panel-h"><span>Views per day</span><span class="num">last 28 days</span></div>${a ? viewsChart(a.days) : '<p class="note">No analytics yet.</p>'}</div>
     <div class="panel"><div class="panel-h"><span>Recent and scheduled uploads</span><span class="num">${ov.cached ? 'updated ' + since((now - ov.at) / 36e5) : 'just updated'}</span></div>
@@ -1964,9 +1970,19 @@ const studioURL = id => `https://studio.youtube.com/channel/${encodeURIComponent
 
 async function runAudit(id, fresh) {
   AU.busy[id] = true; AU.err[id] = null; paintAudit(id);
-  try { AU.data[id] = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit${fresh ? '?fresh=1' : ''}`); refreshMe().then(renderUsage); }
+  try {
+    const d = AU.data[id] = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit${fresh ? '?fresh=1' : ''}`); refreshMe().then(renderUsage);
+    if (fresh || Date.now() - d.at < 6e4) { const open = d.findings.length - (d.pending || []).length; toast(`Check finished: ${open > 0 ? open + ' thing' + (open === 1 ? '' : 's') + ' to look at' : 'nothing left to fix'}`); }
+  }
   catch (e) { if (e.status !== 402) AU.err[id] = e; }
   AU.busy[id] = false; paintAudit(id);
+}
+const SCANNING = '<p class="status au-scan"><span class="spin"></span>Reading your channel settings, every playlist and your latest 50 videos from YouTube…</p>';
+// Opening a channel shows its last check for free (if there is one); Check again runs a new one.
+async function loadLastAudit(id) {
+  if (!hasFeat('audit3') || AU.data[id] || AU.busy[id] || AU.tried?.[id]) return;
+  (AU.tried = AU.tried || {})[id] = 1;
+  try { const d = await api(`/api/youtube/channels/${encodeURIComponent(id)}/audit?cached=1`); if (!d.none && !AU.data[id]) { AU.data[id] = d; paintAudit(id); } } catch (e) { /* show the intro */ }
 }
 function paintAudit(id) { const box = $('#chAudit'); if (box && CH.open === id) box.innerHTML = auditHTML(id); }
 
@@ -1975,7 +1991,7 @@ function auditHTML(id) {
   const cost = unlimited() ? '' : ` Uses 1 AI brief (${Math.max(0, left('insights'))} left).`;
   if (!d) return `<div class="panel au-intro"><div><b>Channel setup check</b><p class="note">HookLine checks your channel description, keywords, trailer, playlists and uploads for gaps, writes the fixes, and makes each change on YouTube when you press Apply.${cost}</p>
       ${err ? `<div class="err">${esc(err.message)}</div>` : ''}</div>
-      ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn pri" data-act="au-run" data-id="${esc(id)}">${ic('studio')}Check my channel</button>`}</div>`;
+      ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn pri" data-act="au-run" data-id="${esc(id)}" data-fresh="1">${ic('studio')}Check my channel</button>`}</div>${busy ? SCANNING : ''}`;
   const open = d.fixes.filter(f => !f.done && f.kind !== 'studio'), ready = open.filter(f => f.input !== 'country');
   const fixHTML = f => fixCard(id, f);
   const used = new Set();
@@ -2006,10 +2022,10 @@ function auditHTML(id) {
   const score = liveScore >= 85 ? 'good' : liveScore >= 60 ? 'ok' : 'low', left2 = d.findings.length - fixed.length;
   return `<div class="panel au">
     <div class="au-top"><div class="au-score ${score}" role="img" aria-label="Setup score ${liveScore} out of 100"><b>${liveScore}</b><span>of 100</span></div>
-      <div class="au-sum"><b>Channel setup</b><p>${esc(d.summary)}</p><span class="note">${(d.passed || []).length ? `${(d.passed || []).length} checks passed, ` : ''}${left2 ? `${left2} thing${left2 === 1 ? '' : 's'} to look at` : 'all done'}${fixed.length ? `, ${fixed.length} applied` : ''}. Checked ${esc(since((Date.now() - d.at) / 36e5))}.</span></div>
+      <div class="au-sum"><b>Channel setup</b><p>${esc(d.summary)}</p><span class="note">${d.scanned ? `Read ${d.scanned.videos} videos and ${d.scanned.playlists} playlist${d.scanned.playlists === 1 ? '' : 's'}. ` : ''}${(d.passed || []).length ? `${(d.passed || []).length} checks passed, ` : ''}${left2 ? `${left2} thing${left2 === 1 ? '' : 's'} to look at` : 'all done'}${fixed.length ? `, ${fixed.length} applied` : ''}. Checked ${esc(since((Date.now() - d.at) / 36e5))}.</span></div>
       <div class="au-acts">${ready.length > 1 ? `<button class="btn pri" data-act="au-all" data-id="${esc(id)}"${AU.applying[id] ? ' disabled' : ''}>${AU.applying[id] === 'all' ? '<span class="spin"></span>Applying…' : `Apply all ${ready.length} fixes`}</button>` : ''}
         ${busy ? '<button class="btn" disabled><span class="spin"></span>Checking…</button>' : `<button class="btn ghost" data-act="au-run" data-id="${esc(id)}" data-fresh="1" title="${esc(cost.trim())}">${ic('refresh')}Check again</button>`}</div></div>
-    ${err ? `<div class="err">${esc(err.message)}</div>` : ''}
+    ${busy ? SCANNING : ''}${err ? `<div class="err">${esc(err.message)}</div>` : ''}
     ${d.findings.length ? '' : '<p class="note" style="margin:14px 0 0">Nothing to fix. Here\'s everything HookLine checked.</p>'}${groups}</div>`;
 }
 
@@ -2018,7 +2034,7 @@ function fixCard(id, f) {
   const busy = AU.applying[id] === f.id;
   const btn = (label) => f.done ? `<span class="au-done">${ic('check')}Applied on YouTube</span>` : `<button class="btn sm pri" data-act="au-apply" data-id="${k}"${AU.applying[id] ? ' disabled' : ''}>${busy ? '<span class="spin"></span>Applying…' : label}</button>`;
   let body = '';
-  if (f.done) return `<div class="au-fix done"><div class="au-fx-h"><b>${esc(f.label)}</b></div><span class="au-done">${ic('check')}Applied on YouTube</span></div>`;
+  if (f.done) { const wait = ((AU.data[id] || {}).pending || []).includes(f.id); return `<div class="au-fix done"><div class="au-fx-h"><b>${esc(f.label)}</b></div><span class="au-done">${ic('check')}Applied on YouTube</span>${wait ? '<span class="note">YouTube can take a few minutes to show this change. Check again later to confirm it.</span>' : ''}</div>`; }
   if (f.field === 'description' || f.field === 'keywords') body = `<label class="au-lbl">${f.field === 'description' ? '<span class="sr">New description</span>' : '<span class="note">Phrases go in quotes</span>'}<textarea data-au="${esc(f.id)}" rows="${f.field === 'description' ? 6 : 2}"${f.done ? ' disabled' : ''}>${esc(f.value)}</textarea></label>`;
   else if (f.field === 'defaultLanguage') body = `<label class="au-lbl"><span class="sr">Language</span><select data-au="${esc(f.id)}"${f.done ? ' disabled' : ''}>${(f.options || []).map(l => `<option value="${esc(l)}"${l === f.value ? ' selected' : ''}>${esc(LANG_NAMES[l] || l)}</option>`).join('')}</select></label>`;
   else if (f.field === 'country') body = `<label class="au-lbl"><span class="sr">Country</span><select data-au="${esc(f.id)}"${f.done ? ' disabled' : ''}><option value="">Choose your country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('')}</select></label>`;

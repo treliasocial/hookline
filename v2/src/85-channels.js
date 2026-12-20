@@ -37,7 +37,11 @@ function channelReturn(raw) {
   const p = new URLSearchParams(m[1]); if (!p.get('yt')) return;
   history.replaceState(null, '', location.pathname + location.search + '#channels');
   if (p.get('yt') === 'error') { CH.err = YT_ERR[p.get('reason')] || YT_ERR.google; CH.open = null; }
-  else { CH.err = ''; CH.open = p.get('ch'); CH.list = null; delete CH.ov[p.get('ch')]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked'); }
+  else {
+    const id = p.get('ch'); CH.err = ''; CH.open = id; CH.list = null; delete CH.ov[id]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked');
+    // Start learning the channel right away, and make it the one Home shows.
+    if (id) { HI.ch = id; LS.set('homeCh', id); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
+  }
 }
 
 async function renderChannels() {
@@ -111,6 +115,7 @@ async function renderChannel(id, fresh) {
       <div class="kpi"><b>${net > 0 ? '+' : ''}${esc(num(net))}</b><span>subscribers, 28 days</span></div>
       <div class="kpi"><b>${Math.floor(a.avgViewSec / 60)}:${String(a.avgViewSec % 60).padStart(2, '0')}</b><span>average view</span></div></div>`
     : `<p class="note">YouTube Analytics didn't answer for this channel, so only the public numbers show.</p>`;
+  if (hasFeat('audit')) loadLastAudit(id);
   o.innerHTML = head + kpis + (hasFeat('audit') ? `<div id="chAudit" class="ch-audit">${auditHTML(id)}</div>` : '') + `<div class="ch-grid">
     <div class="panel"><div class="panel-h"><span>Views per day</span><span class="num">last 28 days</span></div>${a ? viewsChart(a.days) : '<p class="note">No analytics yet.</p>'}</div>
     <div class="panel"><div class="panel-h"><span>Recent and scheduled uploads</span><span class="num">${ov.cached ? 'updated ' + since((now - ov.at) / 36e5) : 'just updated'}</span></div>

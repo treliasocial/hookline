@@ -176,9 +176,10 @@ function fixesFor(data, res, ai) {
   return X;
 }
 
-async function audit(deps, user, chId, { fresh } = {}) {
+async function audit(deps, user, chId, { fresh, cachedOnly } = {}) {
   const { getCh } = YT_(), ch = await getCh(deps.store, user.uid, chId), now = deps.now || Date.now(), k = akey(user.uid, ch.id);
   const cur = await deps.store.get(k);
+  if (cachedOnly) return cur ? view(cur) : { none: true };
   if (cur && !fresh && now - cur.at < AUDIT_TTL) return view(cur);
   if (fresh || !cur) await charge(deps.store, user, 'insights', 1, { now });
   try {
@@ -186,12 +187,16 @@ async function audit(deps, user, chId, { fresh } = {}) {
     const res = check(data, profile);
     const ai = res.findings.length ? await write(deps, user, data, res, profile) : { summary: 'Everything HookLine checks is set up well.', description: '', keywords: '', language: '', playlists: [], playlistDescriptions: [], trailer: '' };
     const fixes = fixesFor(data, res, ai);
+    // YouTube can take a few minutes to show a change made through its API. A fix applied in the last
+    // 30 minutes that still looks open stays marked as applied instead of being offered again.
+    const recent = {}; if (cur && cur.applied) for (const [id, t] of Object.entries(cur.applied)) if (now - t < 30 * 6e4) recent[id] = t;
     const order = { high: 0, medium: 1, low: 2 };
     const findings = res.findings.sort((a, b) => order[a.sev] - order[b.sev]);
     const score = Math.max(10, 100 - findings.reduce((s, f) => s + SEV_W[f.sev], 0));
     const target = v => ({ id: v.id, title: v.title, thumb: v.thumb, isShort: v.isShort, tags: (v.tags || []).slice(0, 30), description: v.description.slice(0, 1500) });
-    const doc = { at: now, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', niche: (profile && profile.niche) || '', passed: res.passed,
-      targets: { vtags: res.fewTags.slice(0, MAX_ADD).map(target), vdesc: res.thinDesc.slice(0, MAX_ADD).map(target) }, score, summary: ai.summary, findings, fixes, applied: {},
+    const pending = Object.keys(recent).filter(id => fixes.some(f => f.id === id || (id === 'vtags_ai' && f.id === 'vtags_ai') || (id === 'vdesc_ai' && f.id === 'vdesc_ai')));
+    const doc = { at: now, scanned: { videos: data.videos.length, playlists: data.playlists.length }, pending, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', niche: (profile && profile.niche) || '', passed: res.passed,
+      targets: { vtags: res.fewTags.slice(0, MAX_ADD).map(target), vdesc: res.thinDesc.slice(0, MAX_ADD).map(target) }, score, summary: ai.summary, findings, fixes, applied: Object.fromEntries(pending.map(id => [id, recent[id]])),
       videos: { thinDesc: res.thinDesc.slice(0, 6).map(v => ({ id: v.id, title: v.title, thumb: v.thumb })), fewTags: res.fewTags.length },
       counts: { playlists: data.playlists.length, videos: data.videos.length, orphans: res.orphans.length } };
     await deps.store.set(k, doc);

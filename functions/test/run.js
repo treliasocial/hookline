@@ -213,6 +213,10 @@ const YouTube = require('../src/youtube');
   assert.equal(r.json.daily.ideas.length, 3); assert.ok(r.json.daily.focus); ok('today\'s 3 ideas come with a focus');
   const insB = (await call('GET', '/api/me', { token: 'tokA' })).json.used;
   const gemB = counts().geminiCalls; r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.equal(counts().geminiCalls, gemB); ok('profile and ideas are cached for the day');
+  { const at0 = r.json.profile.at; await new Promise(res => setTimeout(res, 5));
+    const prev = await store.get('chprofiles/alice_' + G.channel); await store.set('chprofiles/alice_' + G.channel, { ...prev, at: prev.at - 3 * 6e4 });
+    r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights?refresh=1', { token: 'tokA' }); assert.ok(r.json.profile.at > at0 - 3 * 6e4 && r.json.profile.at !== prev.at - 3 * 6e4); assert.equal(r.json.profile.studied, 24);
+    ok('Relearn re-reads the channel, and topics use every public and scheduled video'); }
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/ideas', { token: 'tokA', body: {} }); assert.equal(r.json.daily.ideas.length, 3);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, insB.insights + 1); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.scans, insB.scans); ok('new ideas use one brief and no scans');
   // Studio: trend ideas, the creator's own idea checked, and a script.
@@ -227,7 +231,7 @@ const YouTube = require('../src/youtube');
   r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
-  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2']); ok('server lists its features');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
   // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
   { const rev0 = G.revoked.length;
     let gu = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);
@@ -247,6 +251,7 @@ const YouTube = require('../src/youtube');
   // Channel analyzer: plain-rule findings, AI-written fixes, one-press apply.
   { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0 }; await store.set('usage/alice', u); }
   const ins0 = (await call('GET', '/api/me', { token: 'tokA' })).json.used.insights;
+  r = await call('GET', '/api/youtube/channels/' + G.channel + '/audit?cached=1', { token: 'tokA' }); assert.equal(r.json.none, true);
   r = await call('GET', '/api/youtube/channels/' + G.channel + '/audit', { token: 'tokA' }); assert.equal(r.status, 200, r.text);
   const au = r.json, fid = id => au.findings.find(f => f.id === id), fx = id => au.fixes.find(f => f.id === id);
   assert.ok(fid('description') && fid('keywords') && fid('trailer') && fid('banner') && fid('orphans') && fid('pldesc') && fid('plprivate'), au.findings.map(f => f.id).join(','));
@@ -256,7 +261,7 @@ const YouTube = require('../src/youtube');
   const pn = au.fixes.find(f => f.kind === 'plnew'); assert.deepEqual(pn.videos.map(v => v.id), ['own3vvvvvvv', 'own5vvvvvvv', 'own7vvvvvvv']); ok('fixes are written, invented video ids are dropped');
   assert.ok(au.fixes.find(f => f.kind === 'pladd' && f.playlistId === 'PLseries')); assert.ok(fx('plpub_PLshorts'));
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, ins0 + 1);
-  r = await call('GET', '/api/youtube/channels/' + G.channel + '/audit', { token: 'tokA' }); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, ins0 + 1); ok('the check uses one brief and is cached');
+  r = await call('GET', '/api/youtube/channels/' + G.channel + '/audit', { token: 'tokA' }); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, ins0 + 1); assert.equal((await call('GET', '/api/youtube/channels/' + G.channel + '/audit?cached=1', { token: 'tokA' })).json.at, au.at); ok('the check uses one brief and is cached; the last result loads for free');
   assert.ok(au.passed.some(p => p.id === 'language') && au.passed.some(p => p.id === 'handle') && au.passed.some(p => p.id === 'kids')); ok('every check is reported, passed ones too');
   const vc = fx('vcat'); assert.ok(fid('vcats') && vc && vc.value === '1' && vc.videos.length >= 4 && vc.videos.every(v => v.id !== 'own1vvvvvvv')); assert.ok(au.aiReady.vdesc === false || au.aiReady.vdesc === true);
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'description' } }); assert.equal(r.status, 200, r.text);

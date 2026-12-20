@@ -15,7 +15,7 @@
 const { ApiError, scanNiche, geminiJSON, charge, refund, HLE, HLPlans } = require('./core');
 const YT_ = () => require('./youtube')._x;
 
-const PROFILE_TTL = 20 * 36e5, MANUAL_GAP = 36e5;
+const PROFILE_TTL = 20 * 36e5, MANUAL_GAP = 2 * 6e4; // Relearn re-reads the channel unless it did so in the last 2 minutes
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const r1 = x => Math.round(x * 10) / 10;
 const pkey = (uid, ch) => `chprofiles/${uid}_${String(ch).replace(/[^\w-]/g, '')}`;
@@ -112,16 +112,21 @@ function drivers(rows, names, lambda = 2) {
 async function learn(deps, user, ch) {
   const now = deps.now || Date.now(), tz = user.tz || 'UTC';
   const { info, videos, stats } = await gather(deps, user, ch);
+  // Topics are learned from every video the channel has made public or scheduled, so new and small channels
+  // get a niche and pillars right away. Performance (views, what drives them, best times) only uses public
+  // videos older than 2 days, so brand-new uploads don't skew it.
+  const topics = videos.filter(v => v.privacy === 'public' || v.privacy === 'unlisted' || (v.publishAt && Date.parse(v.publishAt) > now - 864e5));
+  const topicSet = topics.length ? topics : videos;
   const live = videos.filter(v => v.privacy === 'public' && v.publishedAt && now - Date.parse(v.publishedAt) > 2 * 864e5);
   const medBy = { short: median(live.filter(v => v.isShort).map(v => v.views)) || 1, long: median(live.filter(v => !v.isShort).map(v => v.views)) || 1 };
   const mult = v => v.views / (v.isShort ? medBy.short : medBy.long);
-  const P = pillars(live);
+  const P = pillars(topicSet), clusterOf = new Map(topicSet.map((v, k) => [v.id, P.assign[k]]));
   // Name the clusters (and the niche) with Gemini; fall back to their top words.
   let names = P.clusters.map(c => c.terms.slice(0, 2).join(' ') || 'Main topic'), niche = P.clusters[0] && P.clusters[0].terms.slice(0, 2).join(' '), focus = '';
-  if (live.length) {
+  if (topicSet.length) {
     try {
       const prompt = `A YouTube channel called "${info.title}" was clustered by the words in its video titles and tags. Name each cluster as a content pillar (2-4 plain words a viewer would recognise), name the channel's niche as a YouTube search phrase (2-4 lowercase words), and describe its content focus in one short sentence.
-Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.terms, exampleTitles: live.filter((_, k) => P.assign[k] === i).sort((a, b) => b.views - a.views).slice(0, 5).map(v => v.title) })))}`;
+Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.terms, exampleTitles: topicSet.filter((_, k) => P.assign[k] === i).sort((a, b) => b.views - a.views).slice(0, 5).map(v => v.title) })))}`;
       const r = await geminiJSON(deps, { prompt, temp: 0.2, tier: 'lite', schema: { type: 'OBJECT', required: ['niche', 'focus', 'pillars'], properties: { niche: { type: 'STRING' }, focus: { type: 'STRING' }, pillars: { type: 'ARRAY', items: { type: 'STRING' } } } } });
       names = P.clusters.map((c, i) => String((r.value.pillars || [])[i] || names[i]).replace(/[<>]/g, '').slice(0, 40));
       niche = String(r.value.niche || niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -129,8 +134,8 @@ Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.t
     } catch (e) { /* keep the word-based names */ }
   }
   const pills = P.clusters.map((c, i) => {
-    const vs = live.filter((_, k) => P.assign[k] === i), ret = vs.map(v => stats[v.id] && stats[v.id].retention).filter(Boolean);
-    return { name: names[i], terms: c.terms, n: vs.length, share: live.length ? Math.round(vs.length / live.length * 100) : 0, mult: r1(median(vs.map(mult))), retention: ret.length ? Math.round(median(ret)) : null, top: vs.sort((a, b) => mult(b) - mult(a)).slice(0, 2).map(v => v.title) };
+    const all = topicSet.filter((_, k) => P.assign[k] === i), vs = live.filter(v => clusterOf.get(v.id) === i), ret = vs.map(v => stats[v.id] && stats[v.id].retention).filter(Boolean);
+    return { name: names[i], terms: c.terms, n: all.length, share: topicSet.length ? Math.round(all.length / topicSet.length * 100) : 0, mult: vs.length ? r1(median(vs.map(mult))) : 1, retention: ret.length ? Math.round(median(ret)) : null, top: vs.sort((a, b) => mult(b) - mult(a)).slice(0, 2).map(v => v.title) };
   }).filter(p => p.n).sort((a, b) => b.n - a.n);
   // Regression features (1/0 flags plus age as a control).
   const F = [
@@ -144,7 +149,7 @@ Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.t
     { key: 'tags', label: '10 or more tags', f: v => (v.tags || []).length >= 10 ? 1 : 0 },
     { key: 'weekend', label: 'Posting on the weekend', f: v => localParts(Date.parse(v.publishedAt), tz).d >= 5 ? 1 : 0 },
     { key: 'evening', label: 'Posting 5 to 10 PM', f: v => { const h = localParts(Date.parse(v.publishedAt), tz).h; return h >= 17 && h < 22 ? 1 : 0; } },
-    ...pills.slice(0, 4).map((p, i) => ({ key: 'pillar' + i, label: `${p.name} videos`, f: v => P.assign[live.indexOf(v)] === P.clusters.findIndex(c => c.terms === p.terms) ? 1 : 0 })),
+    ...pills.slice(0, 4).map((p, i) => ({ key: 'pillar' + i, label: `${p.name} videos`, f: v => clusterOf.get(v.id) === P.clusters.findIndex(c => c.terms === p.terms) ? 1 : 0 })),
     { key: 'age', label: 'Age', control: true, f: v => Math.log1p((now - Date.parse(v.publishedAt)) / 864e5) }
   ];
   const model = drivers(live.map(v => ({ x: F.map(f => f.f(v)), y: Math.log1p(v.views) })), F);
@@ -160,7 +165,7 @@ Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.t
   const today = HLPlans.dayKey(new Date(now), tz).slice(1);
   const history = [...((old && old.history) || []).filter(h => h.d !== today), { d: today, subs: info.subs, views: info.views, videos: info.videos }].slice(-28);
   const profile = {
-    at: now, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length,
+    at: now, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length, studied: topicSet.length,
     niche: niche || '', focus, pillars: pills,
     drivers: model.effects, fit: model.r2, confidence: live.length >= 30 ? 'high' : live.length >= 12 ? 'medium' : 'low',
     best, formats: { short: fmt(true), long: fmt(false) },
@@ -220,10 +225,13 @@ No copyrighted characters, no other creators' names.`;
 }
 // Profile + today's ideas. The first set each day is included with every plan; "New ideas" uses one AI brief.
 async function insights(deps, user, chId, { refresh, more } = {}) {
+  const before = refresh ? await deps.store.get(pkey(user.uid, String(chId).replace(/[^\w-]/g, ''))) : null;
   const { profile, ch } = await profileFor(deps, user, chId, { refresh });
   const now = deps.now || Date.now(), today = HLPlans.dayKey(new Date(now), user.tz).slice(1), k = dkey(user.uid, ch.id);
   let daily = await deps.store.get(k);
-  if (!daily || daily.day !== today || more) {
+  // After a relearn that changed what the channel is about, today's ideas are rewritten to match (no charge).
+  const shifted = refresh && before && profile.at !== before.at && (profile.niche !== before.niche || profile.pillars.map(p => p.name).join('|') !== before.pillars.map(p => p.name).join('|'));
+  if (!daily || daily.day !== today || more || shifted || (daily.ideas || []).length === 0) {
     if (more) await charge(deps.store, user, 'insights', 1, { now });
     try { daily = { day: today, at: now, ...(await writeIdeas(deps, user, profile)) }; await deps.store.set(k, daily); }
     catch (e) { if (more) await refund(deps.store, user, 'insights', 1, now); if (!daily || more) daily = { day: today, at: now, ideas: [], focus: '', error: e.message }; }
