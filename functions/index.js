@@ -24,6 +24,7 @@ function build() {
   const env = {
     YOUTUBE_API_KEY: YOUTUBE_API_KEY.value(), GEMINI_API_KEY: GEMINI_API_KEY.value(), STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET.value(),
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '', GOOGLE_CLIENT_SECRET: GOOGLE_CLIENT_SECRET.value(), TOKEN_KEY: TOKEN_KEY.value(), UPLOADS_DAILY: process.env.UPLOADS_DAILY || '100',
+    SAMPLE_CHECKOUT: process.env.SAMPLE_CHECKOUT || '', SEARCH_DAILY: process.env.SEARCH_DAILY || '100', YT_UNITS_DAILY: process.env.YT_UNITS_DAILY || '10000',
     APP_URL: process.env.APP_URL || 'https://treliasocial.github.io/hookline/v2/',
     PUBLIC_URL: process.env.PUBLIC_URL || '',
     ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'https://treliasocial.github.io',

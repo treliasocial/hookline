@@ -12,11 +12,15 @@ const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const rand = (n = 32) => crypto.randomBytes(n).toString('base64url');
 const ptDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
 const SCAN_TTL = 6 * 36e5;
-const QUOTA_DAILY = 10000, QUOTA_RESERVE = 400; // leave room for video lookups when scans fill the day
+// YouTube gives each project separate daily buckets: 100 search.list calls, 100 uploads, and 10,000 units
+// for everything else. SEARCH_DAILY and YT_UNITS_DAILY (functions/.env) follow any increase Google grants.
+const QUOTA_DAILY = 10000, QUOTA_RESERVE = 400, SEARCH_PER_SCAN = 3;
+const searchDaily = env => +(env && env.SEARCH_DAILY) || 100, unitsDaily = env => +(env && env.YT_UNITS_DAILY) || QUOTA_DAILY;
+const nicheOf = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /* ---------- users ---------- */
 // Loads (or creates) the profile for a signed-in identity. Plans are only ever written by the server.
-async function loadUser(store, uid, ident = {}) {
+async function loadUser(store, uid, ident = {}, { sampleOn = false } = {}) {
   let u = await store.get('users/' + uid);
   if (!u) {
     u = { email: ident.email || '', name: ident.name || '', role: 'user', plan: 'free', createdAt: Date.now(), lastLogin: Date.now() };
@@ -24,46 +28,60 @@ async function loadUser(store, uid, ident = {}) {
   }
   if (u.role === 'blocked') throw new ApiError(403, 'blocked', 'This account doesn\'t have access to HookLine.');
   if (u.role === 'pending') u.role = 'user'; // v1 waiting-list accounts get the Free plan in v2
+  // Test plans from the sample checkout end after their week, or as soon as sample checkout is switched off.
+  if (u.billing && u.billing.sample && u.billing.status === 'active' && (!sampleOn || Date.now() > (u.billing.periodEnd || 0))) {
+    u.plan = 'free'; u.billing = { ...u.billing, status: 'canceled', endedAt: Date.now() };
+    await store.set('users/' + uid, { plan: 'free', billing: u.billing }, { merge: true });
+  }
   u.uid = uid;
   u.plan = HLPlans.PLANS[u.plan] ? u.plan : 'free';
   return u;
 }
-function publicUser(u, usage, month) {
-  const limits = HLPlans.limitsFor(u), used = (usage && usage[month]) || {};
-  const plan = HLPlans.planOf(u.plan);
+function publicUser(u, usage, now = Date.now()) {
+  const limits = HLPlans.limitsFor(u), plan = HLPlans.planOf(u.plan), d = new Date(now), doc = usage || {};
+  const used = Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, ((doc[HLPlans.bucketFor(k, d, u.tz)] || {})[k]) || 0]));
   return {
     uid: u.uid, email: u.email, name: u.name, role: u.role, plan: plan.id, planName: plan.name, unlimited: u.role === 'admin',
-    month, limits, used: Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, used[k] || 0])),
-    billing: u.billing ? { status: u.billing.status, interval: u.billing.interval, periodEnd: u.billing.periodEnd, cancelAtPeriodEnd: !!u.billing.cancelAtPeriodEnd } : null,
+    month: HLPlans.monthKey(d), day: HLPlans.dayKey(d, u.tz).slice(1), periods: Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, HLPlans.periodOf(k)])),
+    limits, used,
+    billing: u.billing ? { status: u.billing.status, interval: u.billing.interval, periodEnd: u.billing.periodEnd, cancelAtPeriodEnd: !!u.billing.cancelAtPeriodEnd, sample: !!u.billing.sample } : null,
     features: { profiles: plan.profiles, channels: u.role === 'admin' ? 25 : plan.channels || 1, saved: plan.saved, exportCsv: plan.exportCsv, model: plan.model }
   };
 }
 
 /* ---------- metering ---------- */
-// Charges n units of a meter, or throws 402 when the plan's monthly limit would be passed.
-// scanKey: re-opening the same niche within 6 hours is free for that user.
-async function charge(store, user, meter, n = 1, { scanKey, now = Date.now() } = {}) {
-  const month = HLPlans.monthKey(new Date(now)), limit = HLPlans.limitsFor(user)[meter];
+// Charges n units of a meter, or throws 402 when the plan's limit for the period would be passed.
+// Daily meters (scans) live in a 'dYYYY-MM-DD' bucket in the person's time zone, monthly ones in 'YYYY-MM'.
+// niche: a niche already counted today is free (another time range, region, or a refresh).
+async function charge(store, user, meter, n = 1, { niche, now = Date.now() } = {}) {
+  const d = new Date(now), b = HLPlans.bucketFor(meter, d, user.tz), limit = HLPlans.limitsFor(user)[meter];
+  const daily = HLPlans.periodOf(meter) === 'day', cut = HLPlans.dayKey(new Date(now - 2 * 864e5), user.tz);
+  const nk = niche ? sha(nicheOf(niche)).slice(0, 16) : null;
   return store.tx('usage/' + user.uid, cur => {
-    const doc = cur || {}, m = { ...(doc[month] || {}) }, recent = { ...(doc.recentScans || {}) };
-    for (const [k, t] of Object.entries(recent)) if (now - t > SCAN_TTL) delete recent[k];
-    if (scanKey && recent[sha(scanKey).slice(0, 24)]) return { data: undefined, result: { charged: 0, used: m[meter] || 0, limit } };
+    const doc = { ...(cur || {}) }, m = { ...(doc[b] || {}) };
+    const seen = nk ? ((doc.niches && doc.niches[b]) || []) : [];
+    if (nk && seen.includes(nk)) return { data: undefined, result: { charged: 0, used: m[meter] || 0, limit } };
     const used = m[meter] || 0;
     if (limit != null && used + n > limit) {
-      const plan = HLPlans.planOf(user.plan);
-      throw new ApiError(402, 'limit', `You've used all ${limit} ${HLPlans.METERS[meter].label.toLowerCase()} on the ${plan.name} plan this month.`, { meter, limit, used, plan: plan.id });
+      const plan = HLPlans.planOf(user.plan), label = HLPlans.METERS[meter].label.toLowerCase();
+      throw new ApiError(402, 'limit', daily
+        ? `You've used today's ${limit} ${meter === 'scans' ? 'new niche scans' : label} on the ${plan.name} plan. They reset at midnight, and niches you already scanned today stay free.`
+        : `You've used all ${limit} ${label} on the ${plan.name} plan this month.`, { meter, limit, used, plan: plan.id, period: daily ? 'day' : 'month' });
     }
-    m[meter] = used + n;
-    if (scanKey) recent[sha(scanKey).slice(0, 24)] = now;
-    return { data: { ...doc, [month]: m, recentScans: recent }, result: { charged: n, used: m[meter], limit } };
+    for (const k of Object.keys(doc)) if (/^d\d{4}-\d{2}-\d{2}$/.test(k) && k < cut) delete doc[k];
+    delete doc.recentScans;
+    m[meter] = used + n; doc[b] = m;
+    if (nk) doc.niches = { [b]: [...seen, nk].slice(-400) };
+    return { data: doc, result: { charged: n, used: m[meter], limit } };
   });
 }
-async function refund(store, user, meter, n = 1, now = Date.now()) {
-  const month = HLPlans.monthKey(new Date(now));
+async function refund(store, user, meter, n = 1, now = Date.now(), niche) {
+  const b = HLPlans.bucketFor(meter, new Date(now), user.tz), nk = niche ? sha(nicheOf(niche)).slice(0, 16) : null;
   await store.tx('usage/' + user.uid, cur => {
-    if (!cur || !cur[month]) return { data: undefined };
-    const m = { ...cur[month] }; m[meter] = Math.max(0, (m[meter] || 0) - n);
-    return { data: { ...cur, [month]: m } };
+    if (!cur || !cur[b]) return { data: undefined };
+    const doc = { ...cur }, m = { ...cur[b] }; m[meter] = Math.max(0, (m[meter] || 0) - n); doc[b] = m;
+    if (nk && doc.niches && doc.niches[b]) doc.niches = { [b]: doc.niches[b].filter(x => x !== nk) };
+    return { data: doc };
   });
 }
 
@@ -77,7 +95,7 @@ function ytCaller({ key, fetch, counter }) {
     let r, j = {};
     try { r = await fetch(u.toString()); } catch (e) { throw new ApiError(502, 'network', 'Couldn\'t reach YouTube. Try again in a moment.'); }
     try { j = await r.json(); } catch (e) { /* empty */ }
-    counter.units += HLE.COST[ep] || 1;
+    if (ep === 'search') counter.search = (counter.search || 0) + 1; else counter.units += HLE.COST[ep] || 1;
     if (!r.ok) {
       const reason = (j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason) || '';
       if (reason === 'quotaExceeded') throw new ApiError(503, 'quota', 'HookLine has used today\'s YouTube data. It resets at midnight Pacific time.');
@@ -86,13 +104,16 @@ function ytCaller({ key, fetch, counter }) {
     return j;
   };
 }
-async function addQuota(store, units, now = Date.now()) {
-  if (!units) return;
-  await store.tx('system/quota-' + ptDay(now), cur => ({ data: { units: ((cur && cur.units) || 0) + units, day: ptDay(now) } }));
+async function addQuota(store, units, now = Date.now(), search = 0) {
+  if (!units && !search) return;
+  await store.tx('system/quota-' + ptDay(now), cur => ({ data: { units: ((cur && cur.units) || 0) + (units || 0), search: ((cur && cur.search) || 0) + (search || 0), day: ptDay(now) } }));
 }
-async function quotaUsed(store, now = Date.now()) { const d = await store.get('system/quota-' + ptDay(now)); return (d && d.units) || 0; }
+async function quotaDay(store, now = Date.now()) { const d = await store.get('system/quota-' + ptDay(now)); return { units: (d && d.units) || 0, search: (d && d.search) || 0 }; }
+async function quotaUsed(store, now = Date.now()) { return (await quotaDay(store, now)).units; }
 
 // Scan with the shared 6-hour cache. Returns { scan, cached }.
+// The first scan of a niche each day uses one of the person's scans; other time ranges, regions and
+// refreshes of that niche are free. A refresh within 15 minutes of the last fetch shows that fetch.
 async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en', force = false }) {
   const { store, env, fetch, now = Date.now() } = deps;
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -101,24 +122,26 @@ async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en',
   region = /^[A-Z]{2}$/.test(region) ? region : 'US'; lang = /^[a-z]{2}$/.test(lang) ? lang : 'en';
   const key = HLE.scanKey(q, days, region, lang), path = 'scans/' + sha(key).slice(0, 40);
   const hit = await store.get(path);
-  const fresh = hit && now - hit.at < SCAN_TTL && !force;
-  await charge(store, user, 'scans', 1, { scanKey: force ? null : key, now });
-  if (fresh) return { scan: hit.scan, cached: true };
-  if (await quotaUsed(store, now) > QUOTA_DAILY - QUOTA_RESERVE) {
-    await refund(store, user, 'scans', 1, now);
+  const age = hit ? now - hit.at : Infinity;
+  const useCache = hit && (force ? age < 15 * 6e4 : age < SCAN_TTL);
+  await charge(store, user, 'scans', 1, { niche: q, now });
+  if (useCache) return { scan: hit.scan, cached: true };
+  const qd = await quotaDay(store, now);
+  if (qd.search + SEARCH_PER_SCAN > searchDaily(env) || qd.units > unitsDaily(env) - QUOTA_RESERVE) {
     if (hit) return { scan: hit.scan, cached: true, stale: true };
+    await refund(store, user, 'scans', 1, now, q);
     throw new ApiError(503, 'quota', 'HookLine has used today\'s YouTube data. It resets at midnight Pacific time, or open a niche someone already scanned today.');
   }
-  const counter = { units: 0 };
+  const counter = { units: 0, search: 0 };
   try {
     const scan = await HLE.fetchScan(ytCaller({ key: env.YOUTUBE_API_KEY, fetch, counter }), q, days, region, lang);
     await store.set(path, { key, at: scan.at, scan });
     return { scan, cached: false };
   } catch (e) {
-    await refund(store, user, 'scans', 1, now);
+    await refund(store, user, 'scans', 1, now, q);
     if (e.code === 'empty') throw new ApiError(404, 'empty', e.message);
     throw e;
-  } finally { await addQuota(store, counter.units, now); }
+  } finally { await addQuota(store, counter.units, now, counter.search); }
 }
 async function lookupVideo(deps, user, input, { chargeMeter = 'analyses' } = {}) {
   const { store, env, fetch, now = Date.now() } = deps;
@@ -194,4 +217,4 @@ async function thumbImage(fetch, v) {
   } catch (e) { return null; }
 }
 
-module.exports = { addQuota, ApiError, sha, rand, ptDay, SCAN_TTL, QUOTA_DAILY, loadUser, publicUser, charge, refund, scanNiche, lookupVideo, gemini, geminiJSON, thumbImage, quotaUsed, HLE, HLPlans };
+module.exports = { quotaDay, searchDaily, unitsDaily, addQuota, ApiError, sha, rand, ptDay, SCAN_TTL, QUOTA_DAILY, loadUser, publicUser, charge, refund, scanNiche, lookupVideo, gemini, geminiJSON, thumbImage, quotaUsed, HLE, HLPlans };

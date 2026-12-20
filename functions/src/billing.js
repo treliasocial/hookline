@@ -11,6 +11,48 @@ function priceMap(env) {
   }
   return m;
 }
+/* ---------- sample checkout (no Stripe yet) ---------- */
+// With SAMPLE_CHECKOUT=on and no Stripe key, Upgrade opens HookLine's own test payment page.
+// It takes Stripe's public test cards only, and the plan it switches on lasts 7 days.
+const sampleOn = deps => !deps.stripe && /^(on|true|1|yes)$/i.test(String((deps.env && deps.env.SAMPLE_CHECKOUT) || ''));
+const SAMPLE_DAYS = 7, CARDS = { '4242424242424242': 'ok', '4000000000000002': 'Your card was declined.', '4000000000009995': 'Your card has insufficient funds.' };
+function validPlan(plan, interval) { if (!['creator', 'studio'].includes(plan) || !['month', 'year'].includes(interval)) throw new ApiError(400, 'input', 'Pick Creator or Studio, monthly or yearly.'); }
+async function sampleStart(deps, user, { plan, interval }) {
+  validPlan(plan, interval);
+  const id = require('crypto').randomBytes(16).toString('base64url'), now = deps.now || Date.now();
+  await deps.store.set('sample_checkouts/' + id, { uid: user.uid, plan, interval, exp: now + 30 * 6e4, createdAt: now });
+  return { url: deps.env.APP_URL + '#checkout/' + id, sample: true };
+}
+async function sampleDoc(deps, user, id) {
+  if (!sampleOn(deps)) throw new ApiError(410, 'gone', 'Test checkout is switched off.');
+  const doc = await deps.store.get('sample_checkouts/' + String(id).replace(/[^\w-]/g, ''));
+  if (!doc || doc.uid !== user.uid || doc.exp < (deps.now || Date.now())) throw new ApiError(404, 'notfound', 'That checkout expired. Pick a plan again.');
+  return doc;
+}
+async function sampleGet(deps, user, id) {
+  const doc = await sampleDoc(deps, user, id), p = HLPlans.planOf(doc.plan);
+  return { plan: p.id, planName: p.name, interval: doc.interval, amount: p.price[doc.interval], currency: 'usd', email: user.email || '', features: p.features, days: SAMPLE_DAYS };
+}
+async function samplePay(deps, user, id, b) {
+  const doc = await sampleDoc(deps, user, id), now = deps.now || Date.now();
+  const card = String(b.card || '').replace(/\D/g, ''), m = /^(\d{2})\s*\/\s*(\d{2})$/.exec(String(b.exp || '').trim());
+  if (!m || +m[1] < 1 || +m[1] > 12 || new Date(2000 + +m[2], +m[1], 1) <= new Date(now)) throw new ApiError(400, 'input', 'Enter a future expiry date as MM/YY.');
+  if (!/^\d{3,4}$/.test(String(b.cvc || ''))) throw new ApiError(400, 'input', 'Enter the 3 or 4 digit security code.');
+  if (!CARDS[card]) throw new ApiError(400, 'input', 'This is a test checkout. Use the test card 4242 4242 4242 4242.');
+  if (CARDS[card] !== 'ok') throw new ApiError(402, 'declined', CARDS[card] + ' (Test card, nothing was charged.)');
+  const p = HLPlans.planOf(doc.plan), periodEnd = now + SAMPLE_DAYS * 864e5;
+  await deps.store.set('users/' + user.uid, { plan: p.id, billing: { status: 'active', interval: doc.interval, periodEnd, cancelAtPeriodEnd: false, sample: true, startedAt: now,
+    lastPayment: { amount: p.price[doc.interval], currency: 'usd', at: now, test: true }, updatedAt: now } }, { merge: true });
+  await deps.store.del('sample_checkouts/' + String(id).replace(/[^\w-]/g, ''));
+  return { ok: true, plan: p.id, planName: p.name, interval: doc.interval, periodEnd };
+}
+async function sampleCancel(deps, user) {
+  if (!user.billing || !user.billing.sample || user.billing.status !== 'active') throw new ApiError(400, 'input', 'There\'s no test plan to cancel.');
+  const now = deps.now || Date.now();
+  await deps.store.set('users/' + user.uid, { plan: 'free', billing: { ...user.billing, status: 'canceled', endedAt: now, updatedAt: now } }, { merge: true });
+  return { ok: true };
+}
+
 function needStripe(deps) { if (!deps.stripe) throw new ApiError(503, 'config', 'Payments aren\'t switched on yet. Try again soon.'); return deps.stripe; }
 
 async function customerFor(deps, user) {
@@ -22,8 +64,9 @@ async function customerFor(deps, user) {
   return c.id;
 }
 async function checkout(deps, user, { plan, interval }) {
+  if (sampleOn(deps)) return sampleStart(deps, user, { plan, interval });
   const stripe = needStripe(deps);
-  if (!['creator', 'studio'].includes(plan) || !['month', 'year'].includes(interval)) throw new ApiError(400, 'input', 'Pick Creator or Studio, monthly or yearly.');
+  validPlan(plan, interval);
   const price = deps.env[`PRICE_${plan.toUpperCase()}_${interval.toUpperCase()}`];
   if (!price) throw new ApiError(503, 'config', 'That plan isn\'t set up in Stripe yet.');
   const active = user.billing && ['active', 'trialing', 'past_due'].includes(user.billing.status);
@@ -37,6 +80,7 @@ async function checkout(deps, user, { plan, interval }) {
   return { url: s.url };
 }
 async function portal(deps, user) {
+  if (sampleOn(deps)) return { url: deps.env.APP_URL + '#plans', sample: true };
   const stripe = needStripe(deps);
   const customer = await customerFor(deps, user);
   const s = await stripe.billingPortal.sessions.create({ customer, return_url: deps.env.APP_URL + '#billing' });
@@ -70,4 +114,4 @@ async function webhook(deps, rawBody, signature) {
   return { received: true, type: event.type };
 }
 
-module.exports = { checkout, portal, webhook, applySubscription, priceMap, PLANS: HLPlans.PLANS };
+module.exports = { checkout, portal, webhook, applySubscription, priceMap, PLANS: HLPlans.PLANS , sampleOn, sampleGet, samplePay, sampleCancel };

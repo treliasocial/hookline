@@ -80,6 +80,14 @@ const TOOLS = [
   { name: 'get_channel_stats', title: 'Channel stats and uploads',
     description: 'For one linked channel: the last 28 days (views, watch time, subscribers gained and lost, average view length, views per day) and the 20 most recent uploads, including scheduled ones with their post time.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, refresh: { type: 'boolean', description: 'Skip the 3-hour cache.' } }), annotations: RO },
+  { name: 'suggest_video_metadata', title: 'AI title, description and tag suggestions',
+    description: 'For a video on a linked channel: scans what is trending and breaking out in its niche right now and returns 3 better titles (with the research reason for each), a description, tags, hashtags, a category and packaging tips. Uses one AI brief; the niche scan is free if that niche was already scanned today. Changes nothing on YouTube.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels.' }, video_id: { type: 'string', description: 'The 11-character YouTube video id (get_channel_stats lists recent ones).' }, niche: { type: 'string', description: 'Optional. Leave out and HookLine works it out from the video.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'update_video_details', title: 'Edit a video on YouTube',
+    description: 'Changes a video on a linked channel: title, description, tags, category, playlists, or its post time. Only the fields you send change. Ask the user before calling this; it edits the live video.',
+    inputSchema: S({ channel_id: { type: 'string' }, video_id: { type: 'string' }, title: { type: 'string', description: 'Up to 100 characters.' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } },
+      category_id: { type: 'string', description: 'YouTube category id, e.g. "1" Film & Animation, "20" Gaming, "24" Entertainment.' }, playlists: { type: 'array', items: { type: 'string' }, description: 'Playlist ids the video should be in (replaces the current set).' },
+      publish_at: { type: 'string', description: 'ISO time to schedule a private video.' } }, ['channel_id', 'video_id']), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
   { name: 'get_usage', title: 'Plan and usage',
     description: 'The HookLine plan, this month\'s limits and how much is left.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } }
@@ -191,10 +199,16 @@ const HANDLERS = {
     const o = await YouTube.overview(deps, user, id, { fresh: !!a.refresh });
     return { channel: o.channel, last28Days: o.analytics, uploads: o.videos.map(v => ({ id: v.id, title: v.title, privacy: v.privacy, scheduledFor: v.publishAt, publishedAt: v.privacy === 'public' ? v.publishedAt : null, views: v.views, likes: v.likes, comments: v.comments, short: v.isShort, url: 'https://youtu.be/' + v.id })) };
   },
+  async suggest_video_metadata(deps, user, a) { return YouTube.optimize(deps, user, a.channel_id, a.video_id, { niche: a.niche }); },
+  async update_video_details(deps, user, a) {
+    const b = {}; for (const [k, f] of [['title', 'title'], ['description', 'description'], ['tags', 'tags'], ['category_id', 'categoryId'], ['playlists', 'playlists'], ['publish_at', 'publishAt']]) if (a[k] != null) b[f] = a[k];
+    const r = await YouTube.updateVideo(deps, user, a.channel_id, a.video_id, b);
+    return { ok: true, video: { id: r.video.id, title: r.video.title, privacy: r.video.privacy, scheduledFor: r.video.publishAt, categoryId: r.video.categoryId, tags: r.video.tags, url: 'https://youtu.be/' + r.video.id } };
+  },
   async get_usage(deps, user) {
-    const usage = await deps.store.get('usage/' + user.uid), month = HLPlans.monthKey(new Date(deps.now || Date.now()));
-    const me = publicUser(user, usage, month);
-    return { plan: me.planName, month, meters: Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, { label: HLPlans.METERS[k].label, used: me.used[k], limit: me.limits[k], left: me.limits[k] == null ? 'unlimited' : Math.max(0, me.limits[k] - me.used[k]) }])), upgrade: deps.env.APP_URL + '#plans' };
+    const usage = await deps.store.get('usage/' + user.uid);
+    const me = publicUser(user, usage, deps.now || Date.now());
+    return { plan: me.planName, month: me.month, today: me.day, meters: Object.fromEntries(Object.keys(HLPlans.METERS).map(k => [k, { label: HLPlans.METERS[k].label, per: me.periods[k], used: me.used[k], limit: me.limits[k], left: me.limits[k] == null ? 'unlimited' : Math.max(0, me.limits[k] - me.used[k]) }])), upgrade: deps.env.APP_URL + '#plans' };
   }
 };
 
@@ -219,7 +233,7 @@ async function handleOne(deps, ident, msg) {
       const h = HANDLERS[name];
       if (!h) return rpcErr(msg.id, -32602, 'Unknown tool: ' + name);
       try {
-        const user = await loadUser(deps.store, ident.uid);
+        const user = await loadUser(deps.store, ident.uid, {}, { sampleOn: require('./billing').sampleOn(deps) });
         const result = await h(deps, user, args);
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result });
       } catch (e) {

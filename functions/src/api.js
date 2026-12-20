@@ -63,19 +63,19 @@ function createApp(deps) {
     if (opts.appOnly && ident.via !== 'app') throw new ApiError(403, 'scope', 'This needs the HookLine app.');
     if (ident.via === 'app' && !ident.verified) throw new ApiError(403, 'verify', 'Verify your email address first. Check your inbox for the link.');
     req.ident = ident;
-    req.user = await core.loadUser(deps.store, ident.uid, ident);
+    req.user = await core.loadUser(deps.store, ident.uid, ident, { sampleOn: Billing.sampleOn(deps) });
     next();
   });
 
   /* ---------- web app API ---------- */
-  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, payments: !!deps.stripe, youtube: !!env.YOUTUBE_API_KEY, channels: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_KEY), ai: !!env.GEMINI_API_KEY }));
+  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), youtube: !!env.YOUTUBE_API_KEY, channels: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_KEY), ai: !!env.GEMINI_API_KEY }));
   app.get('/api/plans', (req, res) => res.json({ plans: HLPlans.ORDER.map(id => HLPlans.PLANS[id]), meters: HLPlans.METERS }));
   app.get('/api/me', authed(), wrap(async (req, res) => {
-    const x = d(req), month = HLPlans.monthKey(new Date(x.now));
+    const x = d(req);
     const usage = await deps.store.get('usage/' + req.user.uid);
-    const me = core.publicUser(req.user, usage, month);
-    if (req.user.role === 'admin') me.quotaToday = { used: await core.quotaUsed(deps.store, x.now), limit: core.QUOTA_DAILY };
-    me.server = { payments: !!deps.stripe, version: VERSION };
+    const me = core.publicUser(req.user, usage, x.now);
+    if (req.user.role === 'admin') { const q = await core.quotaDay(deps.store, x.now); me.quotaToday = { used: q.units, limit: core.unitsDaily(env), search: q.search, searchLimit: core.searchDaily(env) }; }
+    me.server = { payments: !!deps.stripe, sampleCheckout: Billing.sampleOn(deps), version: VERSION };
     res.json(me);
   }));
   app.post('/api/scan', authed(), wrap(async (req, res) => {
@@ -93,6 +93,10 @@ function createApp(deps) {
   }));
   app.post('/api/billing/checkout', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.checkout(d(req), req.user, req.body || {}))));
   app.post('/api/billing/portal', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.portal(d(req), req.user))));
+  // Sample checkout: a test payment page for trying plans before Stripe is connected (SAMPLE_CHECKOUT=on).
+  app.get('/api/billing/sample/:id', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.sampleGet(d(req), req.user, req.params.id))));
+  app.post('/api/billing/sample/:id/pay', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.samplePay(d(req), req.user, req.params.id, req.body || {}))));
+  app.post('/api/billing/sample-cancel', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.sampleCancel(d(req), req.user))));
   app.post('/api/stripe/webhook', wrap(async (req, res) => res.json(await Billing.webhook(d(req), req.rawBody, req.headers['stripe-signature']))));
 
   app.get('/api/connections', authed({ appOnly: true }), wrap(async (req, res) => res.json({ ...(await OAuth.listConnections(d(req), req.user)), mcpUrl: pub(req) + '/mcp' })));
@@ -115,6 +119,8 @@ function createApp(deps) {
   app.put('/api/youtube/uploads/:id/chunk', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.relayChunk(d(req), req.user, req.params.id, rawOf(req), req.headers['content-range']))));
   app.post('/api/youtube/uploads/:id/done', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.finishUpload(d(req), req.user, req.params.id, req.body || {}))));
   app.post('/api/youtube/channels/:id/videos/:vid/thumbnail', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.setThumbnail(d(req), req.user, req.params.id, req.params.vid, rawOf(req), String(req.headers['content-type'] || '').split(';')[0]))));
+  app.get('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.videoDetail(d(req), req.user, req.params.id, req.params.vid))));
+  app.post('/api/youtube/channels/:id/videos/:vid/optimize', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.optimize(d(req), req.user, req.params.id, req.params.vid, req.body || {}))));
   app.post('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.updateVideo(d(req), req.user, req.params.id, req.params.vid, req.body || {}))));
 
   /* ---------- OAuth (public) ---------- */

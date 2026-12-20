@@ -11,7 +11,7 @@
    Setup steps: docs/LAUNCH.md, "Let users connect their YouTube channels". */
 'use strict';
 const crypto = require('crypto');
-const { ApiError, sha, rand, ptDay, charge, refund, addQuota } = require('./core');
+const { ApiError, sha, rand, ptDay, charge, refund, addQuota, scanNiche, geminiJSON, HLE } = require('./core');
 const HLPlans = require('../shared/plans.js');
 
 const SCOPES = ['https://www.googleapis.com/auth/youtube', 'https://www.googleapis.com/auth/yt-analytics.readonly'];
@@ -330,23 +330,116 @@ async function setThumbnail(deps, user, id, videoId, buf, type) {
   return { ok: true };
 }
 
-// Edit title, description, tags or the post time of a video on the channel.
+// Full details of one video for the edit sheet: metadata, which of the channel's playlists hold it.
+const PL_MAX = 25;
+async function playlistsOf(deps, uid, ch, videoId) {
+  const pj = await callJSON(deps, uid, ch, qs(YT + 'playlists', { part: 'snippet,contentDetails', mine: 'true', maxResults: 50 }));
+  const lists = (pj.items || []).slice(0, PL_MAX).map(p => ({ id: p.id, title: (p.snippet || {}).title || 'Playlist', count: ((p.contentDetails || {}).itemCount) || 0, itemId: null }));
+  if (videoId) await Promise.all(lists.map(async l => {
+    const j = await callJSON(deps, uid, ch, qs(YT + 'playlistItems', { part: 'id', playlistId: l.id, videoId, maxResults: 1 }));
+    l.itemId = (j.items && j.items[0] && j.items[0].id) || null;
+  }));
+  return lists;
+}
+async function videoDetail(deps, user, id, videoId) {
+  const ch = await getCh(deps.store, user.uid, id);
+  if (!/^[\w-]{11}$/.test(String(videoId || ''))) throw new ApiError(400, 'input', 'Bad video id.');
+  const vj = await callJSON(deps, user.uid, ch, qs(YT + 'videos', { part: 'snippet,status,statistics,contentDetails', id: videoId }));
+  const v = (vj.items || [])[0];
+  if (!v) throw new ApiError(404, 'notfound', 'YouTube doesn\'t show that video on this channel.');
+  const lists = await playlistsOf(deps, user.uid, ch, videoId);
+  return { video: { ...vidOut(v), description: (v.snippet || {}).description || '', madeForKids: !!(v.status || {}).selfDeclaredMadeForKids }, playlists: lists.map(l => ({ id: l.id, title: l.title, count: l.count, has: !!l.itemId })) };
+}
+
+// Edit title, description, tags, category, the post time or visibility, and playlists of a video on the channel.
 async function updateVideo(deps, user, id, videoId, b) {
   const ch = await getCh(deps.store, user.uid, id), now = deps.now || Date.now();
   const vj = await callJSON(deps, user.uid, ch, qs(YT + 'videos', { part: 'snippet,status', id: videoId }));
   const v = (vj.items || [])[0];
   if (!v) throw new ApiError(404, 'notfound', 'YouTube doesn\'t show that video on this channel.');
   const s = v.snippet || {}, st = v.status || {};
-  const next = meta({ title: b.title != null ? b.title : s.title, description: b.description != null ? b.description : s.description, tags: b.tags != null ? b.tags : s.tags, categoryId: s.categoryId,
+  const next = meta({ title: b.title != null ? b.title : s.title, description: b.description != null ? b.description : s.description, tags: b.tags != null ? b.tags : s.tags,
+    categoryId: b.categoryId || s.categoryId,
     privacy: b.privacy || st.privacyStatus, publishAt: b.publishAt === null ? null : b.publishAt || (st.publishAt && Date.parse(st.publishAt) > now + 10 * 6e4 ? st.publishAt : null),
     madeForKids: st.selfDeclaredMadeForKids, synthetic: st.containsSyntheticMedia }, now);
+  if (st.privacyStatus === 'public' && !b.privacy && !b.publishAt) { next.status.privacyStatus = 'public'; delete next.status.publishAt; }
   const out = await callJSON(deps, user.uid, ch, qs(YT + 'videos', { part: 'snippet,status' }), {
     method: 'PUT', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: videoId, snippet: { ...next.snippet, defaultLanguage: s.defaultLanguage, defaultAudioLanguage: s.defaultAudioLanguage }, status: next.status })
   });
-  await addQuota(deps.store, 51, deps.now);
+  let units = 51;
+  if (Array.isArray(b.playlists)) {
+    const want = new Set(b.playlists.map(String)), lists = await playlistsOf(deps, user.uid, ch, videoId);
+    units += 1 + lists.length;
+    for (const l of lists) {
+      if (want.has(l.id) && !l.itemId) {
+        await callJSON(deps, user.uid, ch, qs(YT + 'playlistItems', { part: 'snippet' }), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snippet: { playlistId: l.id, resourceId: { kind: 'youtube#video', videoId } } }) });
+        units += 50;
+      } else if (!want.has(l.id) && l.itemId) {
+        const r = await call(deps, user.uid, ch, qs(YT + 'playlistItems', { id: l.itemId }), { method: 'DELETE' });
+        if (!r.ok && r.status !== 404) { let j = {}; try { j = await r.json(); } catch (e) { /* empty */ } throw ytError(r.status, j, ch); }
+        units += 50;
+      }
+    }
+  }
+  await addQuota(deps.store, units, deps.now);
   await deps.store.del(`ytcache/${user.uid}_${ch.id}`);
   return { video: vidOut(out) };
 }
 
-module.exports = { SCOPES, connect, callback, list, disconnect, overview, startUpload, relayChunk, finishUpload, setThumbnail, updateVideo, channelsMax, seal, open, _access: ACCESS };
+// AI suggestions for a video: reads what's trending and breaking out in its niche right now, then asks
+// Gemini for better titles, a description, tags, hashtags and a category. Uses one AI brief; the niche
+// scan counts like any other (free if that niche was already scanned today).
+const OPT_SCHEMA = { type: 'OBJECT', required: ['niche', 'titles', 'description', 'tags', 'hashtags', 'categoryId', 'notes'], properties: {
+  niche: { type: 'STRING' },
+  titles: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title', 'why'], properties: { title: { type: 'STRING' }, why: { type: 'STRING' } } } },
+  description: { type: 'STRING' }, tags: { type: 'ARRAY', items: { type: 'STRING' } }, hashtags: { type: 'ARRAY', items: { type: 'STRING' } },
+  categoryId: { type: 'STRING' }, categoryWhy: { type: 'STRING' }, notes: { type: 'ARRAY', items: { type: 'STRING' } } } };
+const CATEGORY_IDS = { 1: 'Film & Animation', 2: 'Autos & Vehicles', 10: 'Music', 15: 'Pets & Animals', 17: 'Sports', 19: 'Travel & Events', 20: 'Gaming', 22: 'People & Blogs', 23: 'Comedy', 24: 'Entertainment', 25: 'News & Politics', 26: 'Howto & Style', 27: 'Education', 28: 'Science & Technology', 29: 'Nonprofits & Activism' };
+async function optimize(deps, user, id, videoId, { niche } = {}) {
+  const ch = await getCh(deps.store, user.uid, id);
+  const { video } = await videoDetail(deps, user, id, videoId);
+  let q = String(niche || '').replace(/[<>]/g, '').trim().slice(0, 60);
+  if (!q) {
+    const r = await geminiJSON(deps, { prompt: HLE.nichePrompt({ title: video.title, tags: video.tags, desc: video.description }), schema: HLE.NICHE_SCHEMA, temp: 0.2, tier: 'lite' });
+    q = String(r.value.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || video.title.slice(0, 40);
+  }
+  const { scan } = await scanNiche(deps, user, { q, days: 30 });
+  await charge(deps.store, user, 'insights', 1, { now: deps.now });
+  try {
+    const fmt = video.isShort ? 'short' : 'long', research = HLE.research(HLE.scanContext(scan, fmt, { niche: q, chan: ch.title }));
+    const Y = new Date(deps.now || Date.now()).getFullYear();
+    const prompt = `You are a YouTube packaging strategist. Improve the title, description, tags and category of one EXISTING video on the channel "${ch.title}" so more of the right viewers click it, using the live research from its niche ("${q}") below. Keep it truthful to what the video actually is: never promise anything the current title and description don't support. Original wording only; never copy another video's title.
+
+Current video (${video.isShort ? 'Short' : 'longform'}, ${video.privacy}):
+${JSON.stringify({ title: video.title, description: video.description.slice(0, 3000), tags: video.tags, categoryId: video.categoryId, views: video.views })}
+
+Niche research (live YouTube data: breakouts, fast-rising videos, frequent keywords, title patterns):
+${JSON.stringify(research)}
+
+Return:
+- niche: the niche in 2-4 words.
+- titles: exactly 3 options, each under 70 characters, each using a pattern that is working in the research (curiosity or a concrete stake, a number or timeframe where it fits, one word in CAPS at most). "why" names the research signal it follows, in one short sentence.
+- description: ${video.isShort ? 'one or two short lines with the main keyword, then the hashtags' : 'a CTA line first, then 3-4 short paragraphs with natural keyword phrases (include ' + Y + ' once), keep any chapters/timestamps from the current description exactly as they are, then the hashtags'}. Under 4,500 characters.
+- tags: 12-20 lowercase tags from the research keywords that truly fit this video, under 450 characters total.
+- hashtags: exactly 3, each starting with #.
+- categoryId: the best YouTube category id as a string, one of ${JSON.stringify(CATEGORY_IDS)}. categoryWhy: one short sentence.
+- notes: 2-4 short, specific tips about this video's packaging (thumbnail text, first line, pinned comment), based on the research.`;
+    const r = await geminiJSON(deps, { prompt, schema: OPT_SCHEMA, temp: 0.8, tier: user.role === 'admin' ? 'flash' : require('../shared/plans.js').planOf(user.plan).model });
+    const v = r.value;
+    const out = {
+      niche: q, model: r.model,
+      titles: (v.titles || []).slice(0, 3).map(t => ({ title: clean(t.title, 100), why: clean(t.why, 200) })).filter(t => t.title),
+      description: String(v.description || '').replace(/[<>]/g, '').slice(0, 4900),
+      tags: meta({ title: 'x', tags: v.tags || [] }, Date.now()).snippet.tags,
+      hashtags: (v.hashtags || []).map(h => '#' + String(h).replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')).filter(h => h.length > 1).slice(0, 3),
+      categoryId: CATEGORY_IDS[v.categoryId] ? String(v.categoryId) : video.categoryId, categoryWhy: clean(v.categoryWhy, 200),
+      notes: (v.notes || []).slice(0, 4).map(n => clean(n, 240)).filter(Boolean),
+      research: { breakouts: research.breakouts ? research.breakouts.slice(0, 3) : undefined }
+    };
+    if (!out.titles.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
+    return out;
+  } catch (e) { await refund(deps.store, user, 'insights', 1, deps.now); throw e; }
+}
+
+module.exports = { SCOPES, CATEGORY_IDS, connect, callback, list, disconnect, overview, startUpload, relayChunk, finishUpload, setThumbnail, updateVideo, videoDetail, optimize, channelsMax, seal, open, _access: ACCESS };

@@ -73,7 +73,7 @@ The connector address is shown on the **AI connections** page: `https://api-xxxx
 - **Claude Code:** `claude mcp add --transport http hookline https://api-xxxxxxxx-uc.a.run.app/mcp`, then `/mcp` to sign in.
 - **Anything else:** create a personal token on the AI connections page and send `Authorization: Bearer hlp_…`.
 
-Tools: `scan_niche`, `get_breakouts`, `get_best_post_times`, `analyze_video`, `breakdown_video`, `niche_brief`, `generate_content_pack`, `list_saved_packs`, `get_saved_pack`, `update_pack`, `list_channels`, `get_channel_stats`, `get_usage`. They use the same monthly limits as the app; when a limit is reached, the tool answers with an upgrade link.
+Tools: `scan_niche`, `get_breakouts`, `get_best_post_times`, `analyze_video`, `breakdown_video`, `niche_brief`, `generate_content_pack`, `list_saved_packs`, `get_saved_pack`, `update_pack`, `list_channels`, `get_channel_stats`, `suggest_video_metadata`, `update_video_details`, `get_usage`. They use the same monthly limits as the app; when a limit is reached, the tool answers with an upgrade link.
 
 Sign-in uses OAuth 2.1 with dynamic client registration and PKCE. Tokens are stored as SHA-256 hashes, access tokens last an hour, refresh tokens rotate, and removing an app on the AI connections page cuts it off at once.
 

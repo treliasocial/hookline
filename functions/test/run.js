@@ -20,10 +20,10 @@ const YouTube = require('../src/youtube');
   const app = createApp({ env: ENV, store, fetch: fakeFetch, stripe: fakeStripe, verifyIdToken: async t => { if (!users[t]) throw new Error('bad token'); return users[t]; } });
   const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
   const B = 'http://127.0.0.1:' + srv.address().port;
-  const call = async (method, path, { token, body, form, headers = {} } = {}) => {
+  const call = async (method, path, { token, body, form, headers = {}, base = B } = {}) => {
     const h = { ...headers }; if (token) h.authorization = 'Bearer ' + token;
     let b; if (form) { h['content-type'] = 'application/x-www-form-urlencoded'; b = new URLSearchParams(form).toString(); } else if (Buffer.isBuffer(body)) b = body; else if (body !== undefined) { h['content-type'] = 'application/json'; b = typeof body === 'string' ? body : JSON.stringify(body); }
-    const r = await fetch(B + path, { method, headers: h, body: b, redirect: 'manual' });
+    const r = await fetch(base + path, { method, headers: h, body: b, redirect: 'manual' });
     const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch (e) { /* not json */ }
     return { status: r.status, json, text, headers: r.headers };
   };
@@ -45,14 +45,22 @@ const YouTube = require('../src/youtube');
   const ytAfterFirst = counts().ytCalls;
   r = await call('POST', '/api/scan', { token: 'tokA', body: { q: 'Stickman  Animation', days: 30 } });
   assert.equal(r.json.cached, true); assert.equal(counts().ytCalls, ytAfterFirst); ok('same niche is served from cache');
-  me = (await call('GET', '/api/me', { token: 'tokA' })).json; assert.equal(me.used.scans, 1); ok('repeat scan within 6h is free');
+  me = (await call('GET', '/api/me', { token: 'tokA' })).json; assert.equal(me.used.scans, 1); assert.equal(me.periods.scans, 'day'); ok('the same niche again is free');
+  r = await call('POST', '/api/scan', { token: 'tokA', body: { q: 'stickman animation', days: 7 } }); assert.equal(r.status, 200); assert.equal(r.json.cached, false);
+  r = await call('POST', '/api/scan', { token: 'tokA', body: { q: 'stickman animation', days: 90, region: 'GB' } }); assert.equal(r.status, 200);
+  assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.scans, 1); ok('other time ranges and regions of a scanned niche are free');
+  const ytBeforeRefresh = counts().ytCalls;
+  r = await call('POST', '/api/scan', { token: 'tokA', body: { q: 'stickman animation', days: 30, force: true } }); assert.equal(r.json.cached, true); assert.equal(counts().ytCalls, ytBeforeRefresh); ok('a refresh within 15 minutes shows the last fetch');
   r = await call('POST', '/api/scan', { token: 'tokAdm', body: { q: 'stickman animation', days: 30 } });
-  assert.equal(r.json.cached, true); assert.equal(counts().ytCalls, ytAfterFirst); ok('cache is shared across users');
+  assert.equal(r.json.cached, true); assert.equal(counts().ytCalls, ytBeforeRefresh); ok('cache is shared across users');
   for (const q of ['a1 niche', 'a2 niche', 'a3 niche', 'a4 niche']) assert.equal((await call('POST', '/api/scan', { token: 'tokA', body: { q } })).status, 200);
   r = await call('POST', '/api/scan', { token: 'tokA', body: { q: 'a5 niche' } });
-  assert.equal(r.status, 402); assert.equal(r.json.error, 'limit'); assert.equal(r.json.meter, 'scans'); ok('6th scan on Free is blocked with 402');
+  assert.equal(r.status, 402); assert.equal(r.json.error, 'limit'); assert.equal(r.json.meter, 'scans'); assert.equal(r.json.period, 'day'); assert.ok(r.json.message.includes("today's 5")); ok('6th new niche in a day on Free is blocked with 402');
+  assert.equal((await call('POST', '/api/scan', { token: 'tokA', body: { q: 'a2 niche', days: 7 } })).status, 200); ok('niches already scanned today still work at the limit');
+  const tomorrow = await (async () => { const st = await store.get('usage/alice'); const k = Object.keys(st).find(x => x.startsWith('d')); return { k, n: st[k].scans }; })();
+  assert.equal(tomorrow.n, 5); assert.ok(/^d\d{4}-\d{2}-\d{2}$/.test(tomorrow.k)); ok('scans are counted in a daily bucket');
   const q = await store.get('system/quota-' + new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }));
-  assert.ok(q.units >= 1500, 'quota ledger ' + q.units); ok('YouTube quota ledger counts units');
+  assert.ok(q.search >= 15 && q.search % 3 === 0, 'search calls ' + q.search); assert.ok(q.units > 0 && q.units < 1500, 'units ' + q.units); ok('YouTube ledger counts search calls and other units separately');
 
   // video + AI
   r = await call('POST', '/api/video', { token: 'tokA', body: { url: 'https://youtu.be/' + vid(1).id } });
@@ -111,7 +119,7 @@ const YouTube = require('../src/youtube');
   res = await mcp.callTool({ name: 'list_saved_packs', arguments: {} }); assert.equal(res.structuredContent.packs[0].id, pid); ok('list_saved_packs');
   res = await mcp.callTool({ name: 'update_pack', arguments: { id: pid, post_at: '2026-12-20T18:00:00Z', status: 'scripted' } }); assert.equal(res.structuredContent.status, 'scripted'); assert.equal(res.structuredContent.postAt, '2026-12-20T18:00:00.000Z'); ok('update_pack moves it in the planner');
   res = await mcp.callTool({ name: 'get_usage', arguments: {} }); assert.equal(res.structuredContent.plan, 'Free'); ok('get_usage');
-  for (let i = 0; i < 8; i++) await mcp.callTool({ name: 'generate_content_pack', arguments: { niche: 'stickman animation', save: false } });
+  for (let i = 0; i < 13; i++) await mcp.callTool({ name: 'generate_content_pack', arguments: { niche: 'stickman animation', save: false } });
   res = await mcp.callTool({ name: 'generate_content_pack', arguments: { niche: 'stickman animation' } });
   assert.equal(res.isError, true); assert.match(res.content[0].text, /Upgrade at/); ok('plan limit reaches the AI tool with an upgrade link');
   await mcp.close();
@@ -132,7 +140,7 @@ const YouTube = require('../src/youtube');
   const ev = { type: 'checkout.session.completed', data: { object: { mode: 'subscription', customer: 'cus_1', client_reference_id: 'alice', subscription: 'sub_1' } } };
   assert.equal((await call('POST', '/api/stripe/webhook', { body: JSON.stringify(ev), headers: { 'stripe-signature': 'bad' } })).status, 400); ok('webhook signature checked');
   r = await call('POST', '/api/stripe/webhook', { body: JSON.stringify(ev), headers: { 'stripe-signature': 'good' } }); assert.equal(r.json.received, true);
-  me = (await call('GET', '/api/me', { token: 'tokA' })).json; assert.equal(me.plan, 'creator'); assert.equal(me.limits.scans, 60); assert.equal(me.billing.status, 'active'); ok('webhook upgrades the plan');
+  me = (await call('GET', '/api/me', { token: 'tokA' })).json; assert.equal(me.plan, 'creator'); assert.equal(me.limits.scans, 30); assert.equal(me.billing.status, 'active'); ok('webhook upgrades the plan');
   r = await call('POST', '/api/billing/checkout', { token: 'tokA', body: { plan: 'studio', interval: 'year' } }); assert.equal(r.json.url, 'https://billing.stripe.test/portal'); ok('subscribers change plans in the portal');
   const del = { type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', customer: 'cus_1', status: 'canceled', metadata: {}, items: { data: [{ price: { id: 'price_cm' } }] } } } };
   await call('POST', '/api/stripe/webhook', { body: JSON.stringify(del), headers: { 'stripe-signature': 'good' } });
@@ -188,6 +196,14 @@ const YouTube = require('../src/youtube');
   assert.equal((await call('POST', '/api/youtube/channels/' + G.channel + '/videos/' + newVid + '/thumbnail', { token: 'tokA', body: Buffer.from('gif'), headers: { 'content-type': 'image/gif' } })).status, 400); ok('thumbnail is set (JPG or PNG only)');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/videos/own1vvvvvvv', { token: 'tokA', body: { title: 'Robot Uprising 1 (Director\'s Cut)', publishAt: later } });
   assert.equal(r.json.video.title, 'Robot Uprising 1 (Director\'s Cut)'); assert.equal(r.json.video.privacy, 'private'); assert.equal(r.json.video.publishAt, later); assert.equal(G.updates, 1); ok('videos can be retitled and rescheduled');
+  r = await call('GET', '/api/youtube/channels/' + G.channel + '/videos/own1vvvvvvv', { token: 'tokA' });
+  assert.ok(r.json.video.description.includes('robot war')); assert.equal(r.json.video.categoryId, '1'); assert.deepEqual(r.json.playlists.map(p => [p.id, p.has]), [['PLseries', true], ['PLshorts', false]]); ok('video details include description, category and playlists');
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/videos/own1vvvvvvv', { token: 'tokA', body: { description: 'New description', categoryId: '24', tags: ['robots'], playlists: ['PLshorts'] } });
+  assert.equal(r.status, 200, r.text); assert.ok(G.pl.has('PLshorts|own1vvvvvvv') && !G.pl.has('PLseries|own1vvvvvvv')); assert.equal(r.json.video.categoryId, '24'); ok('category, tags and playlists can be changed');
+  const insBefore = (await call('GET', '/api/me', { token: 'tokA' })).json.used.insights;
+  r = await call('POST', '/api/youtube/channels/' + G.channel + '/videos/own1vvvvvvv/optimize', { token: 'tokA', body: {} });
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.titles.length, 3); assert.equal(r.json.niche, 'stickman animation'); assert.deepEqual(r.json.hashtags, ['#stickman', '#robot', '#animation']); assert.ok(r.json.tags.includes('stickman vs robot'));
+  assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, insBefore + 1); ok('AI suggestions read the niche and use one brief');
   await store.set('usage/alice', { [new Date().toISOString().slice(0, 7)]: { uploads: 8 } }, { merge: true });
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/uploads', { token: 'tokA', body: { title: 'One more', size: 20, mime: 'video/mp4' } }); assert.equal(r.status, 402); assert.equal(r.json.meter, 'uploads'); ok('monthly upload limit applies');
   G.dead.add(G.channel); YouTube._access.clear();
@@ -197,6 +213,34 @@ const YouTube = require('../src/youtube');
   r = await call('DELETE', '/api/youtube/channels/' + G.channel, { token: 'tokA' }); assert.equal(r.json.ok, true);
   assert.deepEqual((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels, []); assert.ok(G.revoked.includes('1//r.' + G.channel)); assert.equal(await store.get('ytcache/alice_' + G.channel), null); ok('disconnect revokes Google access and deletes the data');
   await assert.rejects(YouTube.connect({ env: { PUBLIC_URL: B }, store }, { uid: 'x', plan: 'free' }), e => e.code === 'config'); ok('missing Google setup gives a clear error');
+
+  // Sample checkout (no Stripe yet): pay with a test card, plan switches on, ends after 7 days or when switched off
+  {
+    const st2 = new MemoryStore(), envS = { ...ENV, SAMPLE_CHECKOUT: 'on' };
+    const app2 = createApp({ env: envS, store: st2, fetch: fakeFetch, stripe: null, verifyIdToken: async t => { if (!users[t]) throw new Error('bad token'); return users[t]; } });
+    const s2 = app2.listen(0); await new Promise(res => s2.once('listening', res)); const B2 = 'http://127.0.0.1:' + s2.address().port;
+    assert.equal((await call('GET', '/api/health', { base: B2 })).json.sampleCheckout, true); ok('sample checkout is on without Stripe');
+    let c = await call('POST', '/api/billing/checkout', { base: B2, token: 'tokA', body: { plan: 'creator', interval: 'month' } });
+    assert.ok(c.json.url.startsWith(ENV.APP_URL + '#checkout/')); const sid = c.json.url.split('/').pop(); ok('upgrade opens the test checkout');
+    c = await call('GET', '/api/billing/sample/' + sid, { base: B2, token: 'tokA' }); assert.equal(c.json.planName, 'Creator'); assert.equal(c.json.amount, 19); ok('test checkout shows the order');
+    assert.equal((await call('GET', '/api/billing/sample/' + sid, { base: B2, token: 'tokAdm' })).status, 404); ok('a checkout belongs to one account');
+    c = await call('POST', '/api/billing/sample/' + sid + '/pay', { base: B2, token: 'tokA', body: { card: '4000 0000 0000 0002', exp: '12/30', cvc: '123' } }); assert.equal(c.status, 402); assert.equal(c.json.error, 'declined'); ok('decline test card is declined');
+    c = await call('POST', '/api/billing/sample/' + sid + '/pay', { base: B2, token: 'tokA', body: { card: '5555 5555 5555 4444', exp: '12/30', cvc: '123' } }); assert.equal(c.status, 400); ok('only test cards are accepted');
+    c = await call('POST', '/api/billing/sample/' + sid + '/pay', { base: B2, token: 'tokA', body: { card: '4242 4242 4242 4242', exp: '01/20', cvc: '123' } }); assert.equal(c.status, 400); ok('expired dates are refused');
+    c = await call('POST', '/api/billing/sample/' + sid + '/pay', { base: B2, token: 'tokA', body: { card: '4242 4242 4242 4242', exp: '12/30', cvc: '123' } }); assert.equal(c.json.plan, 'creator');
+    let me2 = (await call('GET', '/api/me', { base: B2, token: 'tokA' })).json;
+    assert.equal(me2.plan, 'creator'); assert.equal(me2.limits.scans, 30); assert.equal(me2.billing.sample, true); assert.equal(me2.billing.status, 'active'); ok('paying with 4242 switches Creator on');
+    assert.equal((await call('POST', '/api/billing/sample/' + sid + '/pay', { base: B2, token: 'tokA', body: { card: '4242424242424242', exp: '12/30', cvc: '123' } })).status, 404); ok('a test checkout works once');
+    c = await call('POST', '/api/billing/sample-cancel', { base: B2, token: 'tokA' }); assert.equal(c.json.ok, true);
+    assert.equal((await call('GET', '/api/me', { base: B2, token: 'tokA' })).json.plan, 'free'); ok('cancelling the test plan returns to Free');
+    const sid2 = (await call('POST', '/api/billing/checkout', { base: B2, token: 'tokA', body: { plan: 'studio', interval: 'year' } })).json.url.split('/').pop();
+    await call('POST', '/api/billing/sample/' + sid2 + '/pay', { base: B2, token: 'tokA', body: { card: '4242424242424242', exp: '12/30', cvc: '1234' } });
+    assert.equal((await call('GET', '/api/me', { base: B2, token: 'tokA' })).json.plan, 'studio');
+    await st2.set('users/alice', { billing: { ...(await st2.get('users/alice')).billing, periodEnd: Date.now() - 1000 } }, { merge: true });
+    assert.equal((await call('GET', '/api/me', { base: B2, token: 'tokA' })).json.plan, 'free'); ok('test plans end after their week');
+    s2.close();
+    assert.equal((await call('POST', '/api/billing/sample-cancel', { token: 'tokA' })).status, 400); ok('the Stripe server has no test checkout');
+  }
 
   // CORS
   r = await call('OPTIONS', '/api/me', { headers: { origin: 'https://app.test', 'access-control-request-method': 'GET' } }); assert.equal(r.headers.get('access-control-allow-origin'), 'https://app.test'); ok('CORS for the app');
