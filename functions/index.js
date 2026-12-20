@@ -3,11 +3,13 @@
 'use strict';
 const { onRequest } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
-const admin = require('firebase-admin');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { createApp } = require('./src/api');
 const { FirestoreStore } = require('./src/store');
 
-admin.initializeApp();
+initializeApp();
 const YOUTUBE_API_KEY = defineSecret('YOUTUBE_API_KEY');
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
@@ -28,7 +30,7 @@ function build() {
     PRICE_CREATOR_MONTH: process.env.PRICE_CREATOR_MONTH, PRICE_CREATOR_YEAR: process.env.PRICE_CREATOR_YEAR,
     PRICE_STUDIO_MONTH: process.env.PRICE_STUDIO_MONTH, PRICE_STUDIO_YEAR: process.env.PRICE_STUDIO_YEAR
   };
-  return createApp({ env, stripe, store: new FirestoreStore(admin.firestore()), verifyIdToken: t => admin.auth().verifyIdToken(t), fetch: globalThis.fetch });
+  return createApp({ env, stripe, store: new FirestoreStore(getFirestore()), verifyIdToken: t => getAuth().verifyIdToken(t), fetch: globalThis.fetch });
 }
 
 exports.api = onRequest({ region: 'us-central1', secrets: [YOUTUBE_API_KEY, GEMINI_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, GOOGLE_CLIENT_SECRET, TOKEN_KEY], memory: '512MiB', timeoutSeconds: 540, concurrency: 40, invoker: 'public' },
