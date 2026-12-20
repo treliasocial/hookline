@@ -142,7 +142,9 @@ document.addEventListener('click', e => {
   else if (a === 'st-ideas') renderIdeas();
   else if (a === 'st-script') writeScript(t.dataset.id, t);
   else if (a === 'st-read') readScript(t.dataset.id);
+  else if (a === 'redo-tags') { const p = findPack(t.dataset.id); if (p) { t.disabled = true; redoTags(p).catch(e => { if (e.status !== 402) toast(e.message); t.disabled = false; }); } }
 });
 $('#stMake').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.make = b.dataset.m; syncMake(); saveST(); syncCost(); });
 $('#stIdea').addEventListener('input', syncSuggest);
+$('#stNiche').addEventListener('input', () => renderSeed());
 ST.ideas = LS.get('ideas', null);

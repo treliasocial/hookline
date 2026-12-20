@@ -504,7 +504,8 @@ function setSeed(v) {
   LS.set('seed', ST.seed); renderSeed();
 }
 function renderSeed() {
-  const s = ST.seed;
+  const s = ST.seed, n = ($('#stNiche') || {}).value || '';
+  if (s && n.trim() && !seedFits(s, n)) { $('#stSeed').innerHTML = `<div class="seed off"><img src="${esc(s.thumb)}" alt=""><div><span>Not used for “${esc(n.trim())}”: this video is from a different niche</span><b>${esc(s.title)}</b></div><button type="button" class="btn sm ghost" data-act="clear-seed">Remove</button></div>`; return; }
   $('#stSeed').innerHTML = s ? `<div class="seed"><img src="${esc(s.thumb)}" alt=""><div><span>Building on this video: same theme, tags and hashtags</span><b>${esc(s.title)}</b><span>${esc(s.ch)}, ${esc(num(s.views))} views</span></div><button type="button" class="ib" data-act="clear-seed" aria-label="Remove the inspiration video">${ic('x')}</button></div>`
     : '<p class="note">Tip: tap “Use in Studio” on any breakout video to build on it.</p>';
 }
@@ -531,9 +532,18 @@ function seedTerms(seed, niche) {
   t.forEach(x => { if (!nw.has(x) && x.length > 3 && !/^\d+$/.test(x)) out.push(x); });
   return out;
 }
+// A "Use in Studio" video only shapes packs for its own niche. Without this its tags and hashtags leaked into
+// every later pack (a Murder Drones video's hashtags showing up on stickman packs).
+function seedFits(seed, niche) {
+  if (!seed || !niche) return false;
+  const words = tok(niche).filter(w => !STOP.has(w) && !GENERIC.has(w) && w.length > 2);
+  if (!words.length) return false;
+  const hay = new Set(tok([seed.title, (seed.desc || '').slice(0, 400), (seed.tags || []).join(' '), (seed.hashtags || []).map(h => h.slice(1)).join(' ')].join(' ')));
+  return words.some(w => hay.has(w));
+}
 function context(scan, fmt, niche) {
   const A = scan ? analyze(scan) : null, FA = A ? A.F[fmt] : null, p = prof();
-  const seed = ST.seed, subject = subjectOf(niche), sw = new Set(tok(subject));
+  const seed = seedFits(ST.seed, niche) ? ST.seed : null, subject = subjectOf(niche), sw = new Set(tok(subject));
   const kws = A ? A.kw.map(k => k.t) : [];
   const nw = new Set(tok(niche)), chw = new Set(seed ? tok(seed.ch) : []);
   const cands = [...(seed ? seedTerms(seed, niche) : []), ...kws, ...(seed ? (seed.tags || []).map(g => g.toLowerCase()) : [])];
@@ -565,11 +575,21 @@ function themeToSeed(base, c) {
   const hs = (sd.hashtags || []).filter(h => h.length > 1 && !theirs(h));
   if (hs.length) { base.hashtags = hs.slice(0, 5); base.description = base.description.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + base.hashtags.join(' '); }
 }
+// Rewrites a pack's tags and hashtags from its own niche (the fix for packs that picked up another video's).
+async function redoTags(p, quiet) {
+  const scan = SCAN && SCAN.q.toLowerCase() === p.niche.toLowerCase() && Date.now() - SCAN.at < 6 * 36e5 ? SCAN : await getScan(p.niche, 30, false);
+  const f = formula(context(scan, p.fmt, p.niche));
+  const description = (p.description || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + f.hashtags.join(' ');
+  const patch = { tags: f.tags, hashtags: f.hashtags, description, seedId: null };
+  const live = ST.packs.find(x => x.id === p.id); if (live) { Object.assign(live, patch); LS.set('packs', ST.packs); }
+  if (SAVED.some(x => x.id === p.id)) await updatePack(p.id, patch); else Object.assign(p, patch);
+  if (!quiet) { renderPacks(); toast('Tags and hashtags redone for ' + p.niche); }
+}
 // Turns a research context and a written idea (Gemini or the template engine) into a pack.
 function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id }) {
   if (c.seed) themeToSeed(base, c);
   const p = {
-    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, make: c.make || 'ai', mode, engine: mode === 'ai' ? aiName() : '',
+    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, make: c.make || 'ai', mode, seedId: c.seed ? c.seed.id : null, engine: mode === 'ai' ? aiName() : '',
     seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
     idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
     trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
@@ -676,7 +696,7 @@ function packHTML(p, saved) {
     ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
     ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
     ${blk2(`Tags, ${tagStr.length} of 500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
-    <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, p.hashtags.join(' '))}
+    <div class="two">${blk2('Hashtags', `<div class="tags">${p.hashtags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div><button class="btn sm ghost redo" data-act="redo-tags" data-id="${esc(p.id)}">${ic('refresh')}Redo tags and hashtags for “${esc(p.niche)}”</button>`, p.hashtags.join(' '))}
     ${blk2('Thumbnail', `<p class="thumbtext">${esc(p.thumbText)}</p>${(p.thumbs || []).map((t, i) => `<p class="note" style="margin:4px 0 0"><b>Concept ${i + 1}:</b> ${esc(t.visual)}${t.text && t.text !== p.thumbText ? `, text “${esc(t.text)}”` : ''}</p>`).join('')}`, p.thumbText)}</div>
     ${(p.shortsCuts || []).length ? blk2('3 Shorts to cut from this video', `<ol class="beats">${p.shortsCuts.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="note" style="margin:6px 0 0">Spread them across the week to keep your cadence.</p>`, p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')) : ''}
     ${blk2(`Post time, ${esc(TZ)}`, (p.postAt || p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.postAt ? fmtWhen(p.postAt) : p.slot.when)}</b>${p.slot ? `<small>${p.slot.cadence ? `The next open slot on your upload schedule.${p.slot.hit ? ` It's also one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed).` : ''}` : `${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Set your upload days under “Your channel” to post on a fixed schedule.`}</small>` : ''}</div><h3 class="sub">Best windows in this niche</h3>` : '') + ((p.times || []).length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>Next: ${esc(t.next)}. ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.postAt ? fmtWhen(p.postAt) : p.slot ? p.slot.when : null)}
@@ -856,9 +876,11 @@ document.addEventListener('click', e => {
   else if (a === 'st-ideas') renderIdeas();
   else if (a === 'st-script') writeScript(t.dataset.id, t);
   else if (a === 'st-read') readScript(t.dataset.id);
+  else if (a === 'redo-tags') { const p = findPack(t.dataset.id); if (p) { t.disabled = true; redoTags(p).catch(e => { if (e.status !== 402) toast(e.message); t.disabled = false; }); } }
 });
 $('#stMake').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ST.make = b.dataset.m; syncMake(); saveST(); syncCost(); });
 $('#stIdea').addEventListener('input', syncSuggest);
+$('#stNiche').addEventListener('input', () => renderSeed());
 ST.ideas = LS.get('ideas', null);
 
 /* ---------- template engine (fallback when AI is off or fails): every Generate picks a fresh angle ---------- */
@@ -1134,6 +1156,7 @@ async function loadSaved() {
     }
     cacheSaved();
     if (location.hash.startsWith('#saved')) renderSaved();
+    if (location.hash.startsWith('#calendar')) renderCalendar();
     if (location.hash.startsWith('#home') || !location.hash) renderHome();
   } catch (e) { console.warn('saved packs', e); }
 }
@@ -2252,7 +2275,8 @@ async function renderCalendar() {
   for (const [it, i] of inMonth) { const k = dayKeyL(new Date(it.t)); if (k !== lastK) { agendaDays.push({ d: it.t, list: [] }); lastK = k; } agendaDays.at(-1).list.push(calChip(it, i, true)); }
   const counts = { plan: 0, sched: 0, live: 0 }; inMonth.forEach(([it]) => counts[it.kind]++);
   const nolinked = S.mode === 'server' && CH.list && !CH.list.length;
-  o.innerHTML = `<div class="cal-bar">
+  const bad = leakedPacks();
+  o.innerHTML = (bad.length ? `<div class="test-note leak">${ic('info')}<p><b>${bad.length} planned pack${bad.length === 1 ? '' : 's'} picked up tags and hashtags from “${esc(ST.seed.title)}”</b>, a video from a different niche. HookLine can redo them from each pack's own niche.</p><button class="btn sm pri" data-act="leak-fix"${CAL.fixing ? ' disabled' : ''}>${CAL.fixing ? '<span class="spin"></span>Fixing…' : 'Fix them'}</button></div>` : '') + `<div class="cal-bar">
       <div class="cal-nav"><button class="ib" data-act="cal-prev" aria-label="Previous month">${ic('back')}</button><h3>${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</h3><button class="ib" data-act="cal-next" aria-label="Next month">${ic('chev')}</button>
         <button class="btn sm ghost" data-act="cal-today">Today</button></div>
       <button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div>
@@ -2261,6 +2285,18 @@ async function renderCalendar() {
     <div class="panel cal-panel"><div class="cal-grid" role="grid" aria-label="${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}">
       ${DAYS.map(d => `<div class="cal-h" role="columnheader">${d}</div>`).join('')}${cells.join('')}</div>
       <div class="agenda">${agendaDays.length ? agendaDays.map(g => `<div class="ag-day"><h4>${esc(fmtDay(g.d))}</h4>${g.list.join('')}</div>`).join('') : '<p class="note">Nothing planned this month yet. Press Plan with AI to fill your upload days.</p>'}</div></div>`;
+}
+// Packs built while an unrelated "Use in Studio" video was set carry that video's tags and hashtags.
+function leakedPacks() {
+  const sd = ST.seed; if (!sd) return [];
+  const hs = new Set((sd.hashtags || []).map(h => h.toLowerCase())), tg = new Set((sd.tags || []).map(t => t.toLowerCase()));
+  return SAVED.filter(p => p.niche && !seedFits(sd, p.niche) && (p.seedId === sd.id || (p.hashtags || []).some(h => hs.has(String(h).toLowerCase())) || (p.tags || []).filter(t => tg.has(String(t).toLowerCase())).length >= 3));
+}
+async function fixLeaked() {
+  const list = leakedPacks(); if (!list.length) return;
+  CAL.fixing = true; renderCalendar(); let n = 0;
+  for (const p of list) { try { await redoTags(p, true); n++; } catch (e) { if (e.status === 402) break; toast(e.message); break; } }
+  CAL.fixing = false; renderCalendar(); toast(`Fixed tags and hashtags on ${n} pack${n === 1 ? '' : 's'}`);
 }
 function openCalItem(i) {
   const it = CAL.ITEMS[i]; if (!it) return;
@@ -2361,6 +2397,7 @@ document.addEventListener('click', e => {
   if (a === 'cal-prev' || a === 'cal-next') { CAL.m.setMonth(CAL.m.getMonth() + (a === 'cal-next' ? 1 : -1)); renderCalendar(); }
   else if (a === 'cal-today') { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); CAL.m = d; renderCalendar(); }
   else if (a === 'cal-open') { closeSheet(); openCalItem(+t.dataset.i); }
+  else if (a === 'leak-fix') fixLeaked();
   else if (a === 'cal-day') dayList(t.dataset.d);
   else if (a === 'cal-plan') planSheet();
   else if (a === 'cal-plan-niche') { if (SCAN) ST.niche = SCAN.q; planSheet(); }
@@ -2507,7 +2544,10 @@ function route() {
 }
 const go = v => { if (location.hash !== '#' + v) location.hash = v; else route(); window.scrollTo(0, 0); };
 const findVid = id => (SCAN && SCAN.videos.find(v => v.id === id)) || (AV && AV.id === id ? AV : null);
-function openPack(p) { ST.packs = [p]; ST.view = 0; ST.savedView = true; go('studio'); renderPacks(); if (innerWidth < 1100) setTimeout(() => $('#studioOut').scrollIntoView({ block: 'start' }), 30); }
+function openPack(p) {
+  // The Studio form follows the opened pack, so New idea or Regenerate stay in the pack's own niche.
+  if (p.niche) { $('#stNiche').value = p.niche; ST.fmt = p.fmt === 'long' ? 'long' : 'short'; ST.make = p.make === 'film' ? 'film' : 'ai'; if (p.style) ST.style = p.style; syncMake(); syncFmt(); saveST(false); renderSeed(); }
+  ST.packs = [p]; ST.view = 0; ST.savedView = true; go('studio'); renderPacks(); if (innerWidth < 1100) setTimeout(() => $('#studioOut').scrollIntoView({ block: 'start' }), 30); }
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {

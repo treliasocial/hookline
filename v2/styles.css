@@ -495,6 +495,11 @@ button.cell{cursor:pointer}
 .studio-go{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .seed{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:center;padding:10px;border-radius:16px;background:var(--well);border:1px solid var(--card-edge)}
 .seed img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:10px}
+.seed.off img{opacity:.45;filter:grayscale(.6)}
+.seed.off span{color:var(--warn)}
+.blk .redo{margin-top:10px}
+.test-note.leak{margin-bottom:14px;align-items:center}
+.test-note.leak p{flex:1}
 .seed b{display:block;font-weight:700;font-size:12.5px;line-height:17px}
 .seed span{display:block;font-size:11px;color:var(--faint)}
 .out:empty{display:none}

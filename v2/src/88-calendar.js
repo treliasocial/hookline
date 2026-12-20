@@ -55,7 +55,8 @@ async function renderCalendar() {
   for (const [it, i] of inMonth) { const k = dayKeyL(new Date(it.t)); if (k !== lastK) { agendaDays.push({ d: it.t, list: [] }); lastK = k; } agendaDays.at(-1).list.push(calChip(it, i, true)); }
   const counts = { plan: 0, sched: 0, live: 0 }; inMonth.forEach(([it]) => counts[it.kind]++);
   const nolinked = S.mode === 'server' && CH.list && !CH.list.length;
-  o.innerHTML = `<div class="cal-bar">
+  const bad = leakedPacks();
+  o.innerHTML = (bad.length ? `<div class="test-note leak">${ic('info')}<p><b>${bad.length} planned pack${bad.length === 1 ? '' : 's'} picked up tags and hashtags from “${esc(ST.seed.title)}”</b>, a video from a different niche. HookLine can redo them from each pack's own niche.</p><button class="btn sm pri" data-act="leak-fix"${CAL.fixing ? ' disabled' : ''}>${CAL.fixing ? '<span class="spin"></span>Fixing…' : 'Fix them'}</button></div>` : '') + `<div class="cal-bar">
       <div class="cal-nav"><button class="ib" data-act="cal-prev" aria-label="Previous month">${ic('back')}</button><h3>${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</h3><button class="ib" data-act="cal-next" aria-label="Next month">${ic('chev')}</button>
         <button class="btn sm ghost" data-act="cal-today">Today</button></div>
       <button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div>
@@ -64,6 +65,18 @@ async function renderCalendar() {
     <div class="panel cal-panel"><div class="cal-grid" role="grid" aria-label="${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}">
       ${DAYS.map(d => `<div class="cal-h" role="columnheader">${d}</div>`).join('')}${cells.join('')}</div>
       <div class="agenda">${agendaDays.length ? agendaDays.map(g => `<div class="ag-day"><h4>${esc(fmtDay(g.d))}</h4>${g.list.join('')}</div>`).join('') : '<p class="note">Nothing planned this month yet. Press Plan with AI to fill your upload days.</p>'}</div></div>`;
+}
+// Packs built while an unrelated "Use in Studio" video was set carry that video's tags and hashtags.
+function leakedPacks() {
+  const sd = ST.seed; if (!sd) return [];
+  const hs = new Set((sd.hashtags || []).map(h => h.toLowerCase())), tg = new Set((sd.tags || []).map(t => t.toLowerCase()));
+  return SAVED.filter(p => p.niche && !seedFits(sd, p.niche) && (p.seedId === sd.id || (p.hashtags || []).some(h => hs.has(String(h).toLowerCase())) || (p.tags || []).filter(t => tg.has(String(t).toLowerCase())).length >= 3));
+}
+async function fixLeaked() {
+  const list = leakedPacks(); if (!list.length) return;
+  CAL.fixing = true; renderCalendar(); let n = 0;
+  for (const p of list) { try { await redoTags(p, true); n++; } catch (e) { if (e.status === 402) break; toast(e.message); break; } }
+  CAL.fixing = false; renderCalendar(); toast(`Fixed tags and hashtags on ${n} pack${n === 1 ? '' : 's'}`);
 }
 function openCalItem(i) {
   const it = CAL.ITEMS[i]; if (!it) return;
@@ -164,6 +177,7 @@ document.addEventListener('click', e => {
   if (a === 'cal-prev' || a === 'cal-next') { CAL.m.setMonth(CAL.m.getMonth() + (a === 'cal-next' ? 1 : -1)); renderCalendar(); }
   else if (a === 'cal-today') { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); CAL.m = d; renderCalendar(); }
   else if (a === 'cal-open') { closeSheet(); openCalItem(+t.dataset.i); }
+  else if (a === 'leak-fix') fixLeaked();
   else if (a === 'cal-day') dayList(t.dataset.d);
   else if (a === 'cal-plan') planSheet();
   else if (a === 'cal-plan-niche') { if (SCAN) ST.niche = SCAN.q; planSheet(); }

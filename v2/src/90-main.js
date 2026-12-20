@@ -138,7 +138,10 @@ function route() {
 }
 const go = v => { if (location.hash !== '#' + v) location.hash = v; else route(); window.scrollTo(0, 0); };
 const findVid = id => (SCAN && SCAN.videos.find(v => v.id === id)) || (AV && AV.id === id ? AV : null);
-function openPack(p) { ST.packs = [p]; ST.view = 0; ST.savedView = true; go('studio'); renderPacks(); if (innerWidth < 1100) setTimeout(() => $('#studioOut').scrollIntoView({ block: 'start' }), 30); }
+function openPack(p) {
+  // The Studio form follows the opened pack, so New idea or Regenerate stay in the pack's own niche.
+  if (p.niche) { $('#stNiche').value = p.niche; ST.fmt = p.fmt === 'long' ? 'long' : 'short'; ST.make = p.make === 'film' ? 'film' : 'ai'; if (p.style) ST.style = p.style; syncMake(); syncFmt(); saveST(false); renderSeed(); }
+  ST.packs = [p]; ST.view = 0; ST.savedView = true; go('studio'); renderPacks(); if (innerWidth < 1100) setTimeout(() => $('#studioOut').scrollIntoView({ block: 'start' }), 30); }
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {

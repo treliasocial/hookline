@@ -20,6 +20,7 @@ async function loadSaved() {
     }
     cacheSaved();
     if (location.hash.startsWith('#saved')) renderSaved();
+    if (location.hash.startsWith('#calendar')) renderCalendar();
     if (location.hash.startsWith('#home') || !location.hash) renderHome();
   } catch (e) { console.warn('saved packs', e); }
 }
