@@ -11,25 +11,29 @@ function plansHTML(where) {
     if (where === 'welcome') cta = `<button class="btn${p.recommended ? ' pri' : ''} wide" data-auth="signup" data-intent="${id}">${id === 'free' ? 'Start free' : 'Start with ' + p.name}</button>`;
     else if (S.mode !== 'server') cta = `<button class="btn wide" disabled>Available when billing is live</button>`;
     else if (S.me && S.me.unlimited) cta = `<button class="btn wide" disabled>Included with your admin access</button>`;
-    else if (isCur) cta = id === 'free' ? `<button class="btn wide" disabled>Your plan</button>` : `<button class="btn wide" data-act="portal">Manage billing</button>`;
-    else if (id === 'free') cta = `<button class="btn wide" data-act="portal">Switch to Free</button>`;
+    else if (isCur) cta = id === 'free' ? `<button class="btn wide" disabled>Your plan</button>` : testPlan() ? `<button class="btn wide" data-act="sample-cancel">Cancel test plan</button>` : `<button class="btn wide" data-act="portal">Manage billing</button>`;
+    else if (id === 'free') cta = testPlan() ? `<button class="btn wide" data-act="sample-cancel">Switch to Free</button>` : `<button class="btn wide" data-act="portal">Switch to Free</button>`;
     else cta = `<button class="btn${p.recommended || cur === 'creator' ? ' pri' : ''} wide" data-act="checkout" data-plan="${id}" data-iv="${BILL_IV}">${cur && cur !== 'free' ? 'Switch to ' : 'Upgrade to '}${p.name}</button>`;
     return `<article class="plan${isCur ? ' cur' : p.recommended && !cur ? ' rec' : ''}"><h3>${p.name}${isCur ? '<span class="tag cur">Your plan</span>' : p.recommended ? '<span class="tag">Recommended</span>' : ''}</h3>
       <p class="note" style="margin:-6px 0 0">${esc(p.tagline)}</p>${priceHTML(p, BILL_IV)}
       <ul>${p.features.map(f => `<li>${ic('check')}<span>${esc(f)}</span></li>`).join('')}</ul>${cta}</article>`;
   }).join('');
 }
+const sampleMode = () => S.mode === 'server' && S.me && S.me.server && S.me.server.sampleCheckout;
+const testPlan = () => S.me && S.me.billing && S.me.billing.sample && S.me.billing.status === 'active';
 function renderPlans() {
   $$('[data-bill-toggle] button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.iv === BILL_IV)));
   const w = $('#wPlans'); if (w) w.innerHTML = plansHTML('welcome');
   const a = $('#appPlans'); if (a) a.innerHTML = plansHTML('app');
   const n = $('#plansNote');
   if (n) n.textContent = S.mode !== 'server' ? 'Plans and billing switch on when the HookLine server is live. Right now HookLine runs in direct mode with the owner\'s keys.'
-    : S.me && S.me.unlimited ? 'You have admin access, so every limit is off.' : `You're on ${planInfo().name}. Limits reset on the 1st.`;
+    : S.me && S.me.unlimited ? 'You have admin access, so every limit is off.' : `You're on ${planInfo().name}${testPlan() ? ' (test plan)' : ''}. New niche scans reset every night; everything else resets on the 1st.`;
+  const t = $('#plansTest');
+  if (t) t.innerHTML = sampleMode() && !(S.me && S.me.unlimited) ? `<div class="test-note">${ic('info')}<p><b>Test payments are on.</b> Upgrading opens a test checkout. Pay with the card <span class="num">4242 4242 4242 4242</span>, any future date and any 3 digits. Nothing is charged, and a test plan lasts 7 days.</p></div>` : '';
 }
 async function checkout(plan, iv) {
   if (S.mode !== 'server') { toast('Billing isn\'t live yet'); return; }
-  toast('Opening secure checkout…');
+  toast(sampleMode() ? 'Opening test checkout…' : 'Opening secure checkout…');
   try { const r = await api('/api/billing/checkout', { plan, interval: iv }); location.href = r.url; }
   catch (e) { toast(e.message); }
 }
@@ -42,7 +46,8 @@ async function portal() {
 /* ---------- AI connections ---------- */
 const TOOL_HELP = [['scan_niche', 'Scan a niche: trending, breakouts, post times, keywords, title patterns'], ['get_breakouts', 'Videos beating their channel\'s size'], ['get_best_post_times', 'The heat map\'s best windows, in your time zone'],
   ['analyze_video', 'Stats, tags, description and thumbnails for any link'], ['breakdown_video', 'AI breakdown of why a video worked'], ['niche_brief', 'AI brief of a niche'], ['generate_content_pack', 'Write a pack and save it to your planner'],
-  ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['get_usage', 'Your plan and what\'s left']];
+  ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['list_channels', 'Your linked YouTube channels'], ['get_channel_stats', 'A channel\'s last 28 days and recent uploads'],
+  ['suggest_video_metadata', 'AI titles, description and tags for one of your videos'], ['update_video_details', 'Edit a video\'s title, description, tags, category or playlists'], ['get_usage', 'Your plan and what\'s left']];
 let NEWTOK = null;
 async function renderConnections() {
   const o = $('#connOut');
@@ -115,8 +120,8 @@ async function renderAccount() {
     <div class="panel"><h3>Profile</h3><dl class="kv"><dt>Email</dt><dd>${esc(u.email)}</dd><dt>Plan</dt><dd>${S.mode === 'direct' ? 'Direct mode (owner keys)' : me && me.unlimited ? 'Admin, no limits' : esc(p.name)}</dd><dt>Time zone</dt><dd>${esc(TZ)}</dd></dl>
       <div class="row" style="margin-top:14px"><button class="btn" data-act="signout">Sign out</button><a class="btn ghost" href="privacy.html" target="_blank">Privacy</a><a class="btn ghost" href="terms.html" target="_blank">Terms</a></div></div>
     <div class="panel" id="billing"><h3>Plan and billing</h3>${S.mode === 'server' && me ? `<div class="meters" style="margin-bottom:16px">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div>
-      ${b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
-      <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${b && b.status ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
+      ${b && b.sample && b.status === 'active' ? `<p class="note">Test plan from the test checkout. It ends on ${esc(new Date(b.periodEnd).toLocaleDateString())}, and nothing was charged.</p>` : b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
+      <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${testPlan() ? '<button class="btn" data-act="sample-cancel">Cancel test plan</button>' : b && b.status && !b.sample ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
       : `<p class="note" style="margin:0">Billing switches on when the HookLine server is live. Until then there are no limits and nothing to pay.</p>`}</div>
     <div class="panel"><h3>Research settings</h3><div class="grid2"><label>Region<select id="setRegion">${regions.map(r => opt(r, r, cfg.region)).join('')}</select></label><label>Language<select id="setLang">${langs.map(([v, l]) => opt(v, l, cfg.lang)).join('')}</select></label></div>
       <p class="note" style="margin:10px 0 0">Scans search YouTube in this region and language. Times show in ${esc(TZ)}.</p></div>
@@ -136,7 +141,7 @@ async function loadTeam() {
     const order = { pending: 0, admin: 1, member: 2, user: 3, blocked: 4 };
     const us = (await FB.api.users()).sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
     const roles = { user: 'User', member: 'Team (v1)', admin: 'Admin', pending: 'Pending', blocked: 'Blocked' };
-    o.innerHTML = us.map(x => `<div class="member"><div><b>${esc(x.email || x.uid)}</b><span>${esc(roles[x.role] || x.role)}${x.uid === S.user.uid ? ', you' : ''}${x.billing?.status ? ', paying' : ''}</span></div>${x.uid === S.user.uid ? '<span></span><span></span>' : `<select data-uid="${esc(x.uid)}" data-field="role" aria-label="Access for ${esc(x.email)}">${Object.keys(roles).map(r => `<option value="${r}"${x.role === r ? ' selected' : ''}>${roles[r]}</option>`).join('')}</select>
+    o.innerHTML = us.map(x => `<div class="member"><div><b>${esc(x.email || x.uid)}</b><span>${esc(roles[x.role] || x.role)}${x.uid === S.user.uid ? ', you' : ''}${x.billing?.sample && x.billing?.status === 'active' ? ', test plan' : x.billing?.status === 'active' ? ', paying' : ''}</span></div>${x.uid === S.user.uid ? '<span></span><span></span>' : `<select data-uid="${esc(x.uid)}" data-field="role" aria-label="Access for ${esc(x.email)}">${Object.keys(roles).map(r => `<option value="${r}"${x.role === r ? ' selected' : ''}>${roles[r]}</option>`).join('')}</select>
       <select data-uid="${esc(x.uid)}" data-field="plan" aria-label="Plan for ${esc(x.email)}">${HLP.ORDER.map(id => `<option value="${id}"${(x.plan || 'free') === id ? ' selected' : ''}>${HLP.PLANS[id].name}</option>`).join('')}</select>`}</div>`).join('') || '<p class="note">No accounts yet.</p>';
   } catch (e) { o.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
 }

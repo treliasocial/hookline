@@ -91,7 +91,7 @@ function startFB() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = { home: 'Home', channels: 'Channels', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
+const VIEWS = { home: 'Home', channels: 'Channels', calendar: 'Calendar', checkout: 'Checkout', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
 function route() {
   if ($('#app').hidden) return;
   const raw = location.hash.slice(1);
@@ -104,6 +104,8 @@ function route() {
   document.title = VIEWS[v] + ' · HookLine';
   if (v === 'home') renderHome();
   else if (v === 'channels') { channelReturn(raw); renderChannels(); }
+  else if (v === 'calendar') renderCalendar();
+  else if (v === 'checkout') renderCheckout(raw.split('/')[1] || '');
   else if (v === 'niche') renderNiche();
   else if (v === 'studio') { if (!$('#studioOut').innerHTML) renderPacks(); syncCost(); }
   else if (v === 'analyzer') renderAnalyzer();

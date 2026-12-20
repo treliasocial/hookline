@@ -17,7 +17,7 @@ async function api(path, body, method) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const e = new Error(j.message || 'HookLine error ' + r.status); e.code = j.error; e.status = r.status; e.data = j;
-    if (r.status === 402) showLimit(j);
+    if (r.status === 402 && j.error === 'limit') showLimit(j);
     throw e;
   }
   return j;
@@ -151,23 +151,25 @@ async function aiNiche(v) {
   const r = await directJSON(HLE.nichePrompt(video), HLE.NICHE_SCHEMA, [], 0.2);
   return String(r.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
-// How many of a meter are left this month (Infinity when unlimited or in direct mode).
+// How many of a meter are left in its period, today for scans and this month for the rest (Infinity when unlimited or in direct mode).
 const left = k => unlimited() ? Infinity : HLP.left(limit(k), used(k));
 
 /* ---------- plan limit reached ---------- */
 function showLimit(j) {
-  const lib = j.meter === 'saved', m = HLP.METERS[j.meter] || { label: 'actions' };
+  const lib = j.meter === 'saved', m = HLP.METERS[j.meter] || { label: 'actions' }, daily = j.period === 'day' || HLP.periodOf(j.meter) === 'day';
   const next = j.plan === 'free' ? HLP.PLANS.creator : j.plan === 'creator' ? HLP.PLANS.studio : null;
-  openSheet(`<div class="sheet-hd"><h2>${lib ? 'Your library is full' : `You've used this month's ${esc(m.label.toLowerCase())}`}</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
-    <p>${esc(j.message || '')}${lib ? '' : ' Your limits reset on the 1st.'}</p>
-    ${next ? `<p class="note">${lib ? `${esc(next.name)} keeps every pack you save, for $${next.price.month} a month.` : `${esc(next.name)} includes ${esc(next.limits[j.meter] ?? '')} ${esc(m.label.toLowerCase())} a month for $${next.price.month}.`}</p>
-    <div class="row"><button class="btn pri" data-act="checkout" data-plan="${next.id}" data-iv="month">Upgrade to ${esc(next.name)}</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>` : '<p class="note">You\'re on the largest plan. Limits reset on the 1st.</p>'}`);
+  const what = j.meter === 'scans' ? 'new niche scans' : m.label.toLowerCase(), per = daily ? 'a day' : 'a month', resets = daily ? 'More tomorrow, and niches you already scanned today stay free.' : 'Your limits reset on the 1st.';
+  openSheet(`<div class="sheet-hd"><h2>${lib ? 'Your library is full' : `You've used ${daily ? 'today' : 'this month'}'s ${esc(what)}`}</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <p>${esc(j.message || '')}${lib || daily ? '' : ' ' + resets}</p>
+    ${next ? `<p class="note">${lib ? `${esc(next.name)} keeps every pack you save, for $${next.price.month} a month.` : `${esc(next.name)} includes ${esc(next.limits[j.meter] ?? '')} ${esc(what)} ${per} for $${next.price.month} a month.`}</p>
+    <div class="row"><button class="btn pri" data-act="checkout" data-plan="${next.id}" data-iv="month">Upgrade to ${esc(next.name)}</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>` : `<p class="note">You're on the largest plan. ${resets}</p>`}`);
 }
+const perLabel = k => HLP.periodOf(k) === 'day' ? 'today' : 'this month';
 
 /* ---------- usage chip and sidebar meters ---------- */
 function meterHTML(k, compact) {
   const lim = limit(k), u = used(k), pctv = lim ? Math.min(100, u / lim * 100) : 0;
-  return `<div class="meter${lim && u >= lim * 0.9 ? ' full' : ''}"><div class="mh"><span>${esc(HLP.METERS[k].label)}</span><b>${lim == null ? esc(num(u)) + ' used' : esc(u) + ' / ' + esc(lim)}</b></div>${lim == null ? '' : `<div class="track"><i style="width:${pctv.toFixed(1)}%"></i></div>`}</div>`;
+  return `<div class="meter${lim && u >= lim * 0.9 ? ' full' : ''}"><div class="mh"><span>${compact && HLP.periodOf(k) === 'day' ? 'Scans today' : esc(HLP.METERS[k].label)}${compact ? '' : ` <small>${perLabel(k)}</small>`}</span><b>${lim == null ? esc(num(u)) + ' used' : esc(u) + ' / ' + esc(lim)}</b></div>${lim == null ? '' : `<div class="track"><i style="width:${pctv.toFixed(1)}%"></i></div>`}</div>`;
 }
 function renderUsage() {
   const chip = $('#usageChip'), side = $('#sideUsage');
@@ -182,7 +184,7 @@ function renderUsage() {
   if (!S.me) { chip.innerHTML = ''; side.innerHTML = ''; return; }
   const p = planInfo(), lim = limit('scans'), u = used('scans');
   chip.innerHTML = S.me.unlimited ? `<span>Admin</span><span class="num">no limits</span>`
-    : `<span>${esc(p.name)}</span><span class="mini"><i style="width:${lim ? Math.min(100, u / lim * 100) : 0}%"></i></span><span class="num">${esc(u)}/${esc(lim)}</span><span class="sr">scans</span>`;
-  chip.setAttribute('aria-label', `${p.name} plan: ${u} of ${lim == null ? 'unlimited' : lim} niche scans used this month`);
-  side.innerHTML = S.me.unlimited ? `<div class="plan-line"><span>Admin access</span></div><p class="note" style="margin:0">No limits. This month: ${used('scans')} scans, ${used('packs')} packs.</p>` : `<div class="plan-line"><span>${esc(p.name)} plan</span>${p.id !== 'studio' && !S.me.unlimited ? '<a href="#plans">Upgrade</a>' : ''}</div><div class="meters">${['scans', 'packs'].map(k => meterHTML(k, true)).join('')}</div>`;
+    : `<span>${esc(p.name)}</span><span class="mini"><i style="width:${lim ? Math.min(100, u / lim * 100) : 0}%"></i></span><span class="num">${esc(u)}/${esc(lim)}</span><span class="sr">scans today</span>`;
+  chip.setAttribute('aria-label', `${p.name} plan: ${u} of ${lim == null ? 'unlimited' : lim} new niche scans used today`);
+  side.innerHTML = S.me.unlimited ? `<div class="plan-line"><span>Admin access</span></div><p class="note" style="margin:0">No limits. Today: ${used('scans')} scans. This month: ${used('packs')} packs.</p>` : `<div class="plan-line"><span>${esc(p.name)} plan</span>${p.id !== 'studio' && !S.me.unlimited ? '<a href="#plans">Upgrade</a>' : ''}</div><div class="meters">${['scans', 'packs'].map(k => meterHTML(k, true)).join('')}</div>`;
 }

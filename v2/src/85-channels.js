@@ -87,7 +87,7 @@ async function renderChannel(id, fresh) {
   const o = $('#chOut'), c = chById(id); if (!c) { CH.open = null; return renderChannels(); }
   const head = `<div class="ch-head"><button class="btn sm ghost" data-act="ch-back">${ic('back')}All channels</button></div>
     <div class="ch-top">${avatar(c, 56)}<div class="ch-t"><h3>${esc(c.title)}</h3><span>${esc(c.handle ? c.handle + ', ' : '')}${esc(subsTxt(c))}</span></div>
-    <div class="ch-acts"><a class="btn sm" href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${ic('ext')}YouTube</a><button class="btn sm" data-act="ch-refresh" data-id="${esc(c.id)}">${ic('refresh')}Refresh</button><button class="btn sm pri" data-act="ch-upload" data-id="${esc(c.id)}">${ic('upload')}Upload video</button></div></div>`;
+    <div class="ch-acts"><a class="btn sm" href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${ic('ext')}YouTube</a><button class="btn sm" data-act="ch-refresh" data-id="${esc(c.id)}">${ic('refresh')}Refresh</button><button class="btn sm" data-act="ch-cal">${ic('cal')}Calendar</button><button class="btn sm pri" data-act="ch-upload" data-id="${esc(c.id)}">${ic('upload')}Upload video</button></div></div>`;
   let ov = CH.ov[id];
   if (!ov || fresh) {
     o.innerHTML = head + '<p class="status"><span class="spin"></span>Reading the channel from YouTube…</p>';
@@ -256,25 +256,91 @@ async function runUpload(form) {
 }
 window.addEventListener('beforeunload', e => { if (UPL.active) { e.preventDefault(); e.returnValue = ''; } });
 
-function editSheet(chId, vid) {
-  const v = (CH.ov[chId] && CH.ov[chId].videos || []).find(x => x.id === vid); if (!v) return;
-  const sched = v.publishAt && Date.parse(v.publishAt) > Date.now();
-  openSheet(`<form class="sheet-in form" id="vidForm" data-ch="${esc(chId)}" data-id="${esc(vid)}">
+const ALL_CATS = [['1', 'Film & Animation'], ['2', 'Autos & Vehicles'], ['10', 'Music'], ['15', 'Pets & Animals'], ['17', 'Sports'], ['19', 'Travel & Events'], ['20', 'Gaming'], ['22', 'People & Blogs'], ['23', 'Comedy'], ['24', 'Entertainment'], ['25', 'News & Politics'], ['26', 'Howto & Style'], ['27', 'Education'], ['28', 'Science & Technology'], ['29', 'Nonprofits & Activism']];
+const ED = { ch: '', vid: '', d: null, ai: null };
+const bytes = s => new TextEncoder().encode(s).length;
+// Edit a video already on YouTube: title, description, tags, category, playlists, visibility or post time,
+// thumbnail, with Gemini suggestions built from what's breaking out in its niche right now.
+async function editSheet(chId, vid) {
+  ED.ch = chId; ED.vid = vid; ED.d = null; ED.ai = null;
+  openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p class="status"><span class="spin"></span>Loading the video from YouTube…</p></div>`);
+  try { ED.d = await api(`/api/youtube/channels/${encodeURIComponent(chId)}/videos/${encodeURIComponent(vid)}`); }
+  catch (e) { $('#sheetBody').innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><div class="err">${esc(e.message)}</div></div>`; return; }
+  if (ED.ch !== chId || ED.vid !== vid) return;
+  editForm();
+}
+function editForm() {
+  const v = ED.d.video, pls = ED.d.playlists, now = Date.now(), sched = v.publishAt && Date.parse(v.publishAt) > now, live = v.privacy === 'public';
+  const when = sched ? 'schedule' : v.privacy;
+  $('#sheetBody').innerHTML = `<form class="sheet-in form ed" id="vidForm">
     <div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
-    <label>Title<input id="vdTitle" maxlength="100" value="${esc(v.title)}"></label>
-    <div class="grid2"><label>When<select id="vdWhen"><option value="schedule"${sched ? ' selected' : ''}>Schedule</option><option value="private"${!sched && v.privacy === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${v.privacy === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${v.privacy === 'public' ? ' selected' : ''}>Public</option></select></label>
-      <label id="vdAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="vdAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label></div>
+    <div class="ed-top"><img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer"><div><b>${esc(v.title)}</b><span class="note">${live ? esc(num(v.views)) + ' views, posted ' + esc(posted(v.publishedAt)) : sched ? 'Scheduled for ' + esc(fmtWhen(Date.parse(v.publishAt))) : v.privacy === 'unlisted' ? 'Unlisted' : 'Private'}</span></div></div>
+    <div class="ai-box" id="edAi">${aiBoxHTML()}</div>
+    <label><span class="lbl-row">Title<span class="cnt" id="edTitleN"></span></span><input id="edTitle" maxlength="100" value="${esc(v.title)}"></label>
+    <label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="7">${esc(v.description)}</textarea></label>
+    <label><span class="lbl-row">Tags, separated by commas<span class="cnt" id="edTagsN"></span></span><input id="edTags" value="${esc((v.tags || []).join(', '))}"></label>
+    <div class="grid2"><label>Category<select id="edCat">${ALL_CATS.map(([id, l]) => `<option value="${id}"${id === String(v.categoryId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label>Visibility<select id="edWhen">${live ? '' : `<option value="schedule"${when === 'schedule' ? ' selected' : ''}>Schedule</option>`}<option value="private"${when === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${when === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${when === 'public' ? ' selected' : ''}>Public${live ? '' : ' now'}</option></select></label></div>
+    <label id="edAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="edAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label>
+    ${pls.length ? `<fieldset class="pl-pick"><legend class="lbl">Playlists</legend>${pls.map(l => `<label class="check"><input type="checkbox" name="edPl" value="${esc(l.id)}"${l.has ? ' checked' : ''}>${esc(l.title)} <span class="note">${esc(num(l.count))} videos</span></label>`).join('')}</fieldset>` : '<p class="note">This channel has no playlists yet. Make one in YouTube Studio and it shows here.</p>'}
+    <label>New thumbnail (JPG or PNG under 2 MB, optional)<input type="file" id="edThumb" accept="image/jpeg,image/png"></label>
     <div id="vdErr"></div>
-    <div class="row"><button class="btn pri" id="vdGo">Save changes</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(vid)}/edit" target="_blank" rel="noopener">More in YouTube Studio</a></div></form>`);
-  const sync = () => { $('#vdAtWrap').hidden = $('#vdWhen').value !== 'schedule'; };
-  $('#vdWhen').addEventListener('change', sync); sync();
+    <div class="row"><button class="btn pri" id="vdGo">Save to YouTube</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(ED.vid)}/edit" target="_blank" rel="noopener">${ic('ext')}YouTube Studio</a></div></form>`;
+  const sync = () => {
+    $('#edAtWrap').hidden = $('#edWhen').value !== 'schedule';
+    $('#edTitleN').textContent = $('#edTitle').value.length + '/100';
+    const b = bytes($('#edDesc').value); $('#edDescN').textContent = num(b) + '/5,000'; $('#edDescN').classList.toggle('over', b > 5000);
+    const tl = $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean).join(',').length; $('#edTagsN').textContent = tl + '/500'; $('#edTagsN').classList.toggle('over', tl > 500);
+  };
+  ['edWhen', 'edTitle', 'edDesc', 'edTags'].forEach(id => $('#' + id).addEventListener('input', sync)); $('#edWhen').addEventListener('change', sync); sync();
+}
+function aiBoxHTML() {
+  const a = ED.ai;
+  if (!a) return `<div class="ai-head"><div><b>Better title, description and tags</b><p class="note">${esc(aiReady() ? aiName() : 'Gemini')} reads what's trending and breaking out in this video's niche, then suggests packaging. ${unlimited() ? '' : `Uses 1 AI brief (${esc(Math.max(0, left('insights')))} left).`}</p></div><button type="button" class="btn sm pri" data-act="ed-ai">${ic('studio')}Suggest</button></div>`;
+  if (a.loading) return '<p class="status"><span class="spin"></span>Reading the niche and writing suggestions…</p>';
+  if (a.err) return `<div class="err">${esc(a.err)}</div><button type="button" class="btn sm" data-act="ed-ai">Try again</button>`;
+  const cat = ALL_CATS.find(([id]) => id === a.categoryId);
+  return `<div class="ai-head"><div><b>Suggestions</b><p class="note">From what's breaking out in “${esc(a.niche)}” right now. Tap one to use it, then save.</p></div><button type="button" class="btn sm ghost" data-act="ed-ai">Again</button></div>
+    <div class="sg-titles">${a.titles.map((t, i) => `<button type="button" class="sg-t" data-act="ed-use" data-k="title" data-i="${i}"><b>${esc(t.title)}</b><span>${esc(t.why)}</span></button>`).join('')}</div>
+    <div class="sg-row"><span>Description written for this niche</span><button type="button" class="btn sm" data-act="ed-use" data-k="description">Use it</button></div>
+    <div class="sg-row"><span>${a.tags.length} tags from the niche's keywords</span><button type="button" class="btn sm" data-act="ed-use" data-k="tags">Use them</button></div>
+    ${cat && a.categoryId !== String(ED.d.video.categoryId) ? `<div class="sg-row"><span>Category: ${esc(cat[1])}${a.categoryWhy ? '. ' + esc(a.categoryWhy) : ''}</span><button type="button" class="btn sm" data-act="ed-use" data-k="category">Use it</button></div>` : ''}
+    ${a.notes.length ? `<ul class="sg-notes">${a.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`;
+}
+async function suggestVideo() {
+  ED.ai = { loading: true }; $('#edAi').innerHTML = aiBoxHTML();
+  try { ED.ai = await api(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${encodeURIComponent(ED.vid)}/optimize`, {}); refreshMe().then(renderUsage); }
+  catch (e) { ED.ai = e.status === 402 ? null : { err: e.message }; }
+  const box = $('#edAi'); if (box) box.innerHTML = aiBoxHTML();
+}
+function useSuggestion(k, i) {
+  const a = ED.ai; if (!a) return;
+  const fire = id => $('#' + id).dispatchEvent(new Event('input'));
+  if (k === 'title') { $('#edTitle').value = a.titles[+i].title; fire('edTitle'); }
+  else if (k === 'description') { $('#edDesc').value = a.description; fire('edDesc'); }
+  else if (k === 'tags') { $('#edTags').value = a.tags.join(', '); fire('edTags'); }
+  else if (k === 'category') $('#edCat').value = a.categoryId;
+  toast('Added. Press Save to YouTube when you\'re happy');
 }
 async function saveVideo(form) {
-  const w = $('#vdWhen').value, b = { title: $('#vdTitle').value };
-  if (w === 'schedule') { const t = +new Date($('#vdAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
-  $('#vdGo').disabled = true;
-  try { await api(`/api/youtube/channels/${encodeURIComponent(form.dataset.ch)}/videos/${encodeURIComponent(form.dataset.id)}`, b); closeSheet(); toast('Saved on YouTube'); delete CH.ov[form.dataset.ch]; renderChannel(form.dataset.ch); }
-  catch (e) { $('#vdErr').innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; $('#vdGo').disabled = false; }
+  const w = $('#edWhen').value, err = $('#vdErr');
+  const b = { title: $('#edTitle').value, description: $('#edDesc').value, tags: $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean), categoryId: $('#edCat').value };
+  if ($$('[name=edPl]').length) b.playlists = $$('[name=edPl]:checked').map(x => x.value);
+  if (w === 'schedule') { const t = +new Date($('#edAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
+  if (bytes(b.description) > 5000) { err.innerHTML = '<div class="err">The description is over YouTube\'s 5,000 limit.</div>'; return; }
+  const thumb = $('#edThumb').files[0];
+  if (thumb && thumb.size > 2 * 1024 * 1024) { err.innerHTML = '<div class="err">The thumbnail must be under 2 MB.</div>'; return; }
+  const go = $('#vdGo'); go.disabled = true; go.textContent = 'Saving…'; err.innerHTML = '';
+  try {
+    await api(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${encodeURIComponent(ED.vid)}`, b);
+    let note = '';
+    if (thumb) { try { await apiRaw(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${ED.vid}/thumbnail`, thumb, thumb.type); } catch (e) { note = e.message; } }
+    delete CH.ov[ED.ch];
+    if (note) { err.innerHTML = `<div class="err">Saved, but the thumbnail didn't go through: ${esc(note)}</div>`; go.disabled = false; go.textContent = 'Save to YouTube'; }
+    else { closeSheet(); toast('Saved on YouTube'); }
+    if (location.hash.startsWith('#channels') && CH.open === ED.ch) renderChannel(ED.ch, true);
+    if (location.hash.startsWith('#calendar')) { CAL.loaded = false; renderCalendar(); }
+  } catch (e) { err.innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; go.disabled = false; go.textContent = 'Save to YouTube'; }
 }
 
 document.addEventListener('click', e => {
@@ -287,6 +353,9 @@ document.addEventListener('click', e => {
   else if (a === 'ch-unlink') unlinkChannel(d.id);
   else if (a === 'ch-upload') uploadSheet({ channelId: d.id });
   else if (a === 'vid-edit') editSheet(d.ch, d.id);
+  else if (a === 'ed-ai') suggestVideo();
+  else if (a === 'ed-use') useSuggestion(d.k, d.i);
+  else if (a === 'ch-cal') go('calendar');
   else if (a === 'pack-upload') { const p = (ST.packs || []).find(x => x.id === d.id) || SAVED.find(x => x.id === d.id); loadChannels().then(() => uploadSheet({ pack: p })); }
 });
 document.addEventListener('submit', e => {

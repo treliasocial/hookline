@@ -141,7 +141,8 @@ function renderNiche() {
   const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
   const b0 = F.heat.best[0], age = (Date.now() - SCAN.at) / 36e5;
   let h = `<div class="scanline"><span class="what"><span class="tally"></span><b>${esc(SCAN.q)}</b></span><span class="meta">Last ${SCAN.days} days in ${esc(SCAN.region || cfg.region)}, scanned ${since(age)}</span>
-    <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button></span></div>
+    <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button><button class="btn sm" data-act="cal-plan-niche">${ic('cal')}Plan a calendar</button></span></div>
+  ${S.mode === 'server' ? '<p class="note scan-free">Switching the time range or refreshing this niche today doesn\'t use another scan.</p>' : ''}
   <div class="kpis">
     <div class="kpi"><b>${all.list.length}</b><span>${S2 !== SCAN ? 'of ' + SCAN.videos.length + ' videos' : 'videos'}, ${ns} Shorts</span></div>
     <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' for Shorts' : ' for longform'}</span></div>

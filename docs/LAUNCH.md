@@ -45,6 +45,9 @@ v2 now runs in **server mode**: every account has a plan, limits are counted on 
 
 ## 2. Turn on payments (Stripe)
 
+**Testing plans before Stripe:** with `SAMPLE_CHECKOUT=on` in `functions/.env` (it is on now) and no Stripe key, Upgrade opens HookLine's own test checkout. Pay with `4242 4242 4242 4242`, any future date and any 3 digits; `4000 0000 0000 0002` shows a decline. Nothing is charged, the plan switches on at once, and it ends after 7 days or when you press Cancel test plan. Anyone signed in can use it while it's on, so turn it off (`SAMPLE_CHECKOUT=off`, then deploy) before you share HookLine widely. Adding a real Stripe key turns it off too, and every test plan goes back to Free.
+
+
 1. Create a Stripe account and stay in **test mode**.
 2. On your computer, in `functions/`:
 
@@ -125,14 +128,18 @@ How it's built: Google OAuth with PKCE and offline access, every permission requ
 | Price | $0 | $19/mo or $190/yr | $49/mo or $490/yr |
 | Linked YouTube channels | 1 | 2 | 5 |
 | Uploads and schedules a month | 8 | 60 | 250 |
-| Niche scans a month | 5 | 60 | 200 |
-| AI content packs | 10 | 300 | 1,200 |
-| Video analyses | 20 | 500 | 2,000 |
-| AI briefs and breakdowns | 5 | 150 | 600 |
+| New niche scans a day | 5 | 30 | 100 |
+| AI content packs a month | 15 | 300 | 1,200 |
+| Video analyses a month | 30 | 600 | 2,500 |
+| AI briefs and breakdowns a month | 5 | 150 | 600 |
 | Saved packs | 25 | Unlimited | Unlimited |
 | Gemini model | Flash-Lite | Flash | Flash |
 | CSV export | | Yes | Yes |
 | AI connections | Yes | Yes | Yes |
+
+A niche counts once a day: changing its time range or region, or refreshing it, is free until midnight in the person's time zone. A refresh within 15 minutes of the last fetch shows that fetch, so nobody can burn the project's YouTube quota by tapping Refresh. Monthly limits reset on the 1st (UTC).
+
+Scans are limited by YouTube's project quota before they're limited by plans: a fresh scan makes 3 search calls, and a project gets 100 a day, so about 33 fresh scans a day across everyone (scans of a niche someone already pulled in the last 6 hours cost no quota). Before selling Creator and Studio, ask Google for more search quota (section 3) and set `SEARCH_DAILY` in `functions/.env` to the new number.
 
 Change limits or prices in `v2/shared/plans.js` (the server copies it on deploy). If you change a price, run `npm run stripe:setup` again so Stripe has a matching price.
 

@@ -88,6 +88,24 @@ function themeToSeed(base, c) {
   const hs = (sd.hashtags || []).filter(h => h.length > 1 && !theirs(h));
   if (hs.length) { base.hashtags = hs.slice(0, 5); base.description = base.description.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + base.hashtags.join(' '); }
 }
+// Turns a research context and a written idea (Gemini or the template engine) into a pack.
+function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id }) {
+  if (c.seed) themeToSeed(base, c);
+  const p = {
+    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, mode, engine: mode === 'ai' ? aiName() : '',
+    seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
+    idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
+    trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
+    endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
+    times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
+    slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
+  };
+  p.prompt = HLE.buildPrompt(p, c);
+  const nk = 'names:' + c.niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
+  p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
+  LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
+  return p;
+}
 function packCost() {
   const n = ST.fmt === 'both' ? 2 : 1;
   if (!aiReady() || !$('#stAi').checked) return 'Built from templates, no AI.';
@@ -123,22 +141,7 @@ async function generate() {
     ST.packs = ctxs.map(c => {
       const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
       const base = g && g.titles.length && g.idea.name ? g : formula(c);
-      if (c.seed) themeToSeed(base, c);
-      const slot = bookSlot(c);
-      const p = {
-        id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula', engine: base === g ? aiName() : '',
-        seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
-        idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
-        trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
-        endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
-        times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
-        slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
-      };
-      p.prompt = HLE.buildPrompt(p, c);
-      const nk = 'names:' + niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
-      p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
-      LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
-      return p;
+      return buildPack(c, base, { mode: base === g ? mode : 'formula', at, slot: bookSlot(c), warn, id: at + '-' + c.fmt });
     });
     ST.view = Math.min(prevLen === fmts.length ? prevView : 0, fmts.length - 1); LS.set('packs', ST.packs);
     renderPacks(true);

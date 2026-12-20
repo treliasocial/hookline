@@ -21,7 +21,7 @@ const ICONS = {
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8M15 7l3 3M18 4l2 2"/>', search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
   play: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9.2 5 2.8-5 2.8z"/>', upload: '<path d="M12 15V3M7 8l5-5 5 5M5 21h14"/>',
-  back: '<path d="m15 18-6-6 6-6"/>', edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'
+  back: '<path d="m15 18-6-6 6-6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 // v2 keeps its own storage (prefix hl2_) so the v1 app on the same site is untouched.
@@ -82,7 +82,7 @@ async function api(path, body, method) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const e = new Error(j.message || 'HookLine error ' + r.status); e.code = j.error; e.status = r.status; e.data = j;
-    if (r.status === 402) showLimit(j);
+    if (r.status === 402 && j.error === 'limit') showLimit(j);
     throw e;
   }
   return j;
@@ -216,23 +216,25 @@ async function aiNiche(v) {
   const r = await directJSON(HLE.nichePrompt(video), HLE.NICHE_SCHEMA, [], 0.2);
   return String(r.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
-// How many of a meter are left this month (Infinity when unlimited or in direct mode).
+// How many of a meter are left in its period, today for scans and this month for the rest (Infinity when unlimited or in direct mode).
 const left = k => unlimited() ? Infinity : HLP.left(limit(k), used(k));
 
 /* ---------- plan limit reached ---------- */
 function showLimit(j) {
-  const lib = j.meter === 'saved', m = HLP.METERS[j.meter] || { label: 'actions' };
+  const lib = j.meter === 'saved', m = HLP.METERS[j.meter] || { label: 'actions' }, daily = j.period === 'day' || HLP.periodOf(j.meter) === 'day';
   const next = j.plan === 'free' ? HLP.PLANS.creator : j.plan === 'creator' ? HLP.PLANS.studio : null;
-  openSheet(`<div class="sheet-hd"><h2>${lib ? 'Your library is full' : `You've used this month's ${esc(m.label.toLowerCase())}`}</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
-    <p>${esc(j.message || '')}${lib ? '' : ' Your limits reset on the 1st.'}</p>
-    ${next ? `<p class="note">${lib ? `${esc(next.name)} keeps every pack you save, for $${next.price.month} a month.` : `${esc(next.name)} includes ${esc(next.limits[j.meter] ?? '')} ${esc(m.label.toLowerCase())} a month for $${next.price.month}.`}</p>
-    <div class="row"><button class="btn pri" data-act="checkout" data-plan="${next.id}" data-iv="month">Upgrade to ${esc(next.name)}</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>` : '<p class="note">You\'re on the largest plan. Limits reset on the 1st.</p>'}`);
+  const what = j.meter === 'scans' ? 'new niche scans' : m.label.toLowerCase(), per = daily ? 'a day' : 'a month', resets = daily ? 'More tomorrow, and niches you already scanned today stay free.' : 'Your limits reset on the 1st.';
+  openSheet(`<div class="sheet-hd"><h2>${lib ? 'Your library is full' : `You've used ${daily ? 'today' : 'this month'}'s ${esc(what)}`}</h2><button class="ib" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <p>${esc(j.message || '')}${lib || daily ? '' : ' ' + resets}</p>
+    ${next ? `<p class="note">${lib ? `${esc(next.name)} keeps every pack you save, for $${next.price.month} a month.` : `${esc(next.name)} includes ${esc(next.limits[j.meter] ?? '')} ${esc(what)} ${per} for $${next.price.month} a month.`}</p>
+    <div class="row"><button class="btn pri" data-act="checkout" data-plan="${next.id}" data-iv="month">Upgrade to ${esc(next.name)}</button><a class="btn" href="#plans" data-act="sheet-close">Compare plans</a></div>` : `<p class="note">You're on the largest plan. ${resets}</p>`}`);
 }
+const perLabel = k => HLP.periodOf(k) === 'day' ? 'today' : 'this month';
 
 /* ---------- usage chip and sidebar meters ---------- */
 function meterHTML(k, compact) {
   const lim = limit(k), u = used(k), pctv = lim ? Math.min(100, u / lim * 100) : 0;
-  return `<div class="meter${lim && u >= lim * 0.9 ? ' full' : ''}"><div class="mh"><span>${esc(HLP.METERS[k].label)}</span><b>${lim == null ? esc(num(u)) + ' used' : esc(u) + ' / ' + esc(lim)}</b></div>${lim == null ? '' : `<div class="track"><i style="width:${pctv.toFixed(1)}%"></i></div>`}</div>`;
+  return `<div class="meter${lim && u >= lim * 0.9 ? ' full' : ''}"><div class="mh"><span>${compact && HLP.periodOf(k) === 'day' ? 'Scans today' : esc(HLP.METERS[k].label)}${compact ? '' : ` <small>${perLabel(k)}</small>`}</span><b>${lim == null ? esc(num(u)) + ' used' : esc(u) + ' / ' + esc(lim)}</b></div>${lim == null ? '' : `<div class="track"><i style="width:${pctv.toFixed(1)}%"></i></div>`}</div>`;
 }
 function renderUsage() {
   const chip = $('#usageChip'), side = $('#sideUsage');
@@ -247,9 +249,9 @@ function renderUsage() {
   if (!S.me) { chip.innerHTML = ''; side.innerHTML = ''; return; }
   const p = planInfo(), lim = limit('scans'), u = used('scans');
   chip.innerHTML = S.me.unlimited ? `<span>Admin</span><span class="num">no limits</span>`
-    : `<span>${esc(p.name)}</span><span class="mini"><i style="width:${lim ? Math.min(100, u / lim * 100) : 0}%"></i></span><span class="num">${esc(u)}/${esc(lim)}</span><span class="sr">scans</span>`;
-  chip.setAttribute('aria-label', `${p.name} plan: ${u} of ${lim == null ? 'unlimited' : lim} niche scans used this month`);
-  side.innerHTML = S.me.unlimited ? `<div class="plan-line"><span>Admin access</span></div><p class="note" style="margin:0">No limits. This month: ${used('scans')} scans, ${used('packs')} packs.</p>` : `<div class="plan-line"><span>${esc(p.name)} plan</span>${p.id !== 'studio' && !S.me.unlimited ? '<a href="#plans">Upgrade</a>' : ''}</div><div class="meters">${['scans', 'packs'].map(k => meterHTML(k, true)).join('')}</div>`;
+    : `<span>${esc(p.name)}</span><span class="mini"><i style="width:${lim ? Math.min(100, u / lim * 100) : 0}%"></i></span><span class="num">${esc(u)}/${esc(lim)}</span><span class="sr">scans today</span>`;
+  chip.setAttribute('aria-label', `${p.name} plan: ${u} of ${lim == null ? 'unlimited' : lim} new niche scans used today`);
+  side.innerHTML = S.me.unlimited ? `<div class="plan-line"><span>Admin access</span></div><p class="note" style="margin:0">No limits. Today: ${used('scans')} scans. This month: ${used('packs')} packs.</p>` : `<div class="plan-line"><span>${esc(p.name)} plan</span>${p.id !== 'studio' && !S.me.unlimited ? '<a href="#plans">Upgrade</a>' : ''}</div><div class="meters">${['scans', 'packs'].map(k => meterHTML(k, true)).join('')}</div>`;
 }
 
 /* ---------- niche ---------- */
@@ -394,7 +396,8 @@ function renderNiche() {
   const fast = F.list.reduce((m, v) => v.vph > (m?.vph || 0) ? v : m, null);
   const b0 = F.heat.best[0], age = (Date.now() - SCAN.at) / 36e5;
   let h = `<div class="scanline"><span class="what"><span class="tally"></span><b>${esc(SCAN.q)}</b></span><span class="meta">Last ${SCAN.days} days in ${esc(SCAN.region || cfg.region)}, scanned ${since(age)}</span>
-    <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button></span></div>
+    <span class="btns"><button class="btn sm" data-act="refresh">${ic('refresh')}Refresh</button><button class="btn sm" data-act="to-studio">Open in Studio</button><button class="btn sm" data-act="cal-plan-niche">${ic('cal')}Plan a calendar</button></span></div>
+  ${S.mode === 'server' ? '<p class="note scan-free">Switching the time range or refreshing this niche today doesn\'t use another scan.</p>' : ''}
   <div class="kpis">
     <div class="kpi"><b>${all.list.length}</b><span>${S2 !== SCAN ? 'of ' + SCAN.videos.length + ' videos' : 'videos'}, ${ns} Shorts</span></div>
     <div class="kpi"><b>${esc(num(F.mv))}</b><span>median views${NS.f === 'all' ? '' : NS.f === 'short' ? ' for Shorts' : ' for longform'}</span></div>
@@ -553,6 +556,24 @@ function themeToSeed(base, c) {
   const hs = (sd.hashtags || []).filter(h => h.length > 1 && !theirs(h));
   if (hs.length) { base.hashtags = hs.slice(0, 5); base.description = base.description.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trimEnd() + '\n\n' + base.hashtags.join(' '); }
 }
+// Turns a research context and a written idea (Gemini or the template engine) into a pack.
+function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id }) {
+  if (c.seed) themeToSeed(base, c);
+  const p = {
+    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, mode, engine: mode === 'ai' ? aiName() : '',
+    seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
+    idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
+    trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
+    endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
+    times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
+    slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
+  };
+  p.prompt = HLE.buildPrompt(p, c);
+  const nk = 'names:' + c.niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
+  p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
+  LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
+  return p;
+}
 function packCost() {
   const n = ST.fmt === 'both' ? 2 : 1;
   if (!aiReady() || !$('#stAi').checked) return 'Built from templates, no AI.';
@@ -588,22 +609,7 @@ async function generate() {
     ST.packs = ctxs.map(c => {
       const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
       const base = g && g.titles.length && g.idea.name ? g : formula(c);
-      if (c.seed) themeToSeed(base, c);
-      const slot = bookSlot(c);
-      const p = {
-        id: at + '-' + c.fmt, at, niche, fmt: c.fmt, style: c.style, tool: c.tool, mode: base === g ? mode : 'formula', engine: base === g ? aiName() : '',
-        seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
-        idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
-        trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
-        endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
-        times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
-        slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
-      };
-      p.prompt = HLE.buildPrompt(p, c);
-      const nk = 'names:' + niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
-      p.num = LS.get('count:' + nk, 0) + 1; LS.set('count:' + nk, p.num);
-      LS.set(nk, [p.idea.name, ...names.filter(x => x !== p.idea.name)].slice(0, 20));
-      return p;
+      return buildPack(c, base, { mode: base === g ? mode : 'formula', at, slot: bookSlot(c), warn, id: at + '-' + c.fmt });
     });
     ST.view = Math.min(prevLen === fmts.length ? prevView : 0, fmts.length - 1); LS.set('packs', ST.packs);
     renderPacks(true);
@@ -1035,7 +1041,7 @@ function renderHome() {
       <div class="row" style="margin-top:14px"><button class="btn sm pri" data-act="open-saved" data-id="${esc(next.id)}">Open pack</button></div>
       ${upcoming.length > 1 ? `<div class="linklist" style="margin-top:14px">${upcoming.slice(1, 4).map(p => `<button data-act="open-saved" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.idea?.name || 'Untitled')}</b><span>${esc(fmtWhen(p.postAt))}</span></span>${ic('chev')}</button>`).join('')}</div>` : ''}</div>`
     : `<div class="panel next-up"><div class="panel-h"><span>Next up</span></div><h4>Nothing scheduled yet</h4><p class="note">${p0.days.length ? 'Generate a pack and save it. It takes the next open slot on your upload schedule.' : 'Set your upload days in the Studio, then generate a pack. Each one takes the next open slot.'}</p><div class="row" style="margin-top:12px"><a class="btn sm pri" href="#studio">Open the Studio</a></div></div>`;
-  const usage = S.mode === 'server' && S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'This month (admin, no limits)' : esc(planInfo().name) + ' plan this month'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>`
+  const usage = S.mode === 'server' && S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'Usage (admin, no limits)' : esc(planInfo().name) + ' plan usage'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>`
     : S.mode === 'direct' ? `<div class="panel"><div class="panel-h"><span>Direct mode</span></div><p class="note" style="margin:0">HookLine is using the owner's keys with no plan limits. Today: <span class="num">${esc(num(quotaLocal().u))}</span> of 10,000 YouTube units.</p></div>` : '';
   let last = '';
   if (SCAN) {
@@ -1066,25 +1072,29 @@ function plansHTML(where) {
     if (where === 'welcome') cta = `<button class="btn${p.recommended ? ' pri' : ''} wide" data-auth="signup" data-intent="${id}">${id === 'free' ? 'Start free' : 'Start with ' + p.name}</button>`;
     else if (S.mode !== 'server') cta = `<button class="btn wide" disabled>Available when billing is live</button>`;
     else if (S.me && S.me.unlimited) cta = `<button class="btn wide" disabled>Included with your admin access</button>`;
-    else if (isCur) cta = id === 'free' ? `<button class="btn wide" disabled>Your plan</button>` : `<button class="btn wide" data-act="portal">Manage billing</button>`;
-    else if (id === 'free') cta = `<button class="btn wide" data-act="portal">Switch to Free</button>`;
+    else if (isCur) cta = id === 'free' ? `<button class="btn wide" disabled>Your plan</button>` : testPlan() ? `<button class="btn wide" data-act="sample-cancel">Cancel test plan</button>` : `<button class="btn wide" data-act="portal">Manage billing</button>`;
+    else if (id === 'free') cta = testPlan() ? `<button class="btn wide" data-act="sample-cancel">Switch to Free</button>` : `<button class="btn wide" data-act="portal">Switch to Free</button>`;
     else cta = `<button class="btn${p.recommended || cur === 'creator' ? ' pri' : ''} wide" data-act="checkout" data-plan="${id}" data-iv="${BILL_IV}">${cur && cur !== 'free' ? 'Switch to ' : 'Upgrade to '}${p.name}</button>`;
     return `<article class="plan${isCur ? ' cur' : p.recommended && !cur ? ' rec' : ''}"><h3>${p.name}${isCur ? '<span class="tag cur">Your plan</span>' : p.recommended ? '<span class="tag">Recommended</span>' : ''}</h3>
       <p class="note" style="margin:-6px 0 0">${esc(p.tagline)}</p>${priceHTML(p, BILL_IV)}
       <ul>${p.features.map(f => `<li>${ic('check')}<span>${esc(f)}</span></li>`).join('')}</ul>${cta}</article>`;
   }).join('');
 }
+const sampleMode = () => S.mode === 'server' && S.me && S.me.server && S.me.server.sampleCheckout;
+const testPlan = () => S.me && S.me.billing && S.me.billing.sample && S.me.billing.status === 'active';
 function renderPlans() {
   $$('[data-bill-toggle] button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.iv === BILL_IV)));
   const w = $('#wPlans'); if (w) w.innerHTML = plansHTML('welcome');
   const a = $('#appPlans'); if (a) a.innerHTML = plansHTML('app');
   const n = $('#plansNote');
   if (n) n.textContent = S.mode !== 'server' ? 'Plans and billing switch on when the HookLine server is live. Right now HookLine runs in direct mode with the owner\'s keys.'
-    : S.me && S.me.unlimited ? 'You have admin access, so every limit is off.' : `You're on ${planInfo().name}. Limits reset on the 1st.`;
+    : S.me && S.me.unlimited ? 'You have admin access, so every limit is off.' : `You're on ${planInfo().name}${testPlan() ? ' (test plan)' : ''}. New niche scans reset every night; everything else resets on the 1st.`;
+  const t = $('#plansTest');
+  if (t) t.innerHTML = sampleMode() && !(S.me && S.me.unlimited) ? `<div class="test-note">${ic('info')}<p><b>Test payments are on.</b> Upgrading opens a test checkout. Pay with the card <span class="num">4242 4242 4242 4242</span>, any future date and any 3 digits. Nothing is charged, and a test plan lasts 7 days.</p></div>` : '';
 }
 async function checkout(plan, iv) {
   if (S.mode !== 'server') { toast('Billing isn\'t live yet'); return; }
-  toast('Opening secure checkout…');
+  toast(sampleMode() ? 'Opening test checkout…' : 'Opening secure checkout…');
   try { const r = await api('/api/billing/checkout', { plan, interval: iv }); location.href = r.url; }
   catch (e) { toast(e.message); }
 }
@@ -1097,7 +1107,8 @@ async function portal() {
 /* ---------- AI connections ---------- */
 const TOOL_HELP = [['scan_niche', 'Scan a niche: trending, breakouts, post times, keywords, title patterns'], ['get_breakouts', 'Videos beating their channel\'s size'], ['get_best_post_times', 'The heat map\'s best windows, in your time zone'],
   ['analyze_video', 'Stats, tags, description and thumbnails for any link'], ['breakdown_video', 'AI breakdown of why a video worked'], ['niche_brief', 'AI brief of a niche'], ['generate_content_pack', 'Write a pack and save it to your planner'],
-  ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['get_usage', 'Your plan and what\'s left']];
+  ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['list_channels', 'Your linked YouTube channels'], ['get_channel_stats', 'A channel\'s last 28 days and recent uploads'],
+  ['suggest_video_metadata', 'AI titles, description and tags for one of your videos'], ['update_video_details', 'Edit a video\'s title, description, tags, category or playlists'], ['get_usage', 'Your plan and what\'s left']];
 let NEWTOK = null;
 async function renderConnections() {
   const o = $('#connOut');
@@ -1170,8 +1181,8 @@ async function renderAccount() {
     <div class="panel"><h3>Profile</h3><dl class="kv"><dt>Email</dt><dd>${esc(u.email)}</dd><dt>Plan</dt><dd>${S.mode === 'direct' ? 'Direct mode (owner keys)' : me && me.unlimited ? 'Admin, no limits' : esc(p.name)}</dd><dt>Time zone</dt><dd>${esc(TZ)}</dd></dl>
       <div class="row" style="margin-top:14px"><button class="btn" data-act="signout">Sign out</button><a class="btn ghost" href="privacy.html" target="_blank">Privacy</a><a class="btn ghost" href="terms.html" target="_blank">Terms</a></div></div>
     <div class="panel" id="billing"><h3>Plan and billing</h3>${S.mode === 'server' && me ? `<div class="meters" style="margin-bottom:16px">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div>
-      ${b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
-      <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${b && b.status ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
+      ${b && b.sample && b.status === 'active' ? `<p class="note">Test plan from the test checkout. It ends on ${esc(new Date(b.periodEnd).toLocaleDateString())}, and nothing was charged.</p>` : b ? `<p class="note">${b.status === 'active' || b.status === 'trialing' ? `${b.cancelAtPeriodEnd ? 'Ends' : 'Renews'} on ${esc(new Date(b.periodEnd).toLocaleDateString())}, billed ${b.interval === 'year' ? 'yearly' : 'monthly'}.` : b.status === 'past_due' ? 'Your last payment didn\'t go through. Update your card to keep your plan.' : 'No active subscription.'}</p>` : ''}
+      <div class="row">${me.unlimited ? '<span class="note">Admin access: no limits.</span>' : `<a class="btn${p.id === 'free' ? ' pri' : ''}" href="#plans">${p.id === 'free' ? 'Upgrade' : 'Change plan'}</a>${testPlan() ? '<button class="btn" data-act="sample-cancel">Cancel test plan</button>' : b && b.status && !b.sample ? '<button class="btn" data-act="portal">Manage billing</button>' : ''}`}</div>`
       : `<p class="note" style="margin:0">Billing switches on when the HookLine server is live. Until then there are no limits and nothing to pay.</p>`}</div>
     <div class="panel"><h3>Research settings</h3><div class="grid2"><label>Region<select id="setRegion">${regions.map(r => opt(r, r, cfg.region)).join('')}</select></label><label>Language<select id="setLang">${langs.map(([v, l]) => opt(v, l, cfg.lang)).join('')}</select></label></div>
       <p class="note" style="margin:10px 0 0">Scans search YouTube in this region and language. Times show in ${esc(TZ)}.</p></div>
@@ -1191,7 +1202,7 @@ async function loadTeam() {
     const order = { pending: 0, admin: 1, member: 2, user: 3, blocked: 4 };
     const us = (await FB.api.users()).sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
     const roles = { user: 'User', member: 'Team (v1)', admin: 'Admin', pending: 'Pending', blocked: 'Blocked' };
-    o.innerHTML = us.map(x => `<div class="member"><div><b>${esc(x.email || x.uid)}</b><span>${esc(roles[x.role] || x.role)}${x.uid === S.user.uid ? ', you' : ''}${x.billing?.status ? ', paying' : ''}</span></div>${x.uid === S.user.uid ? '<span></span><span></span>' : `<select data-uid="${esc(x.uid)}" data-field="role" aria-label="Access for ${esc(x.email)}">${Object.keys(roles).map(r => `<option value="${r}"${x.role === r ? ' selected' : ''}>${roles[r]}</option>`).join('')}</select>
+    o.innerHTML = us.map(x => `<div class="member"><div><b>${esc(x.email || x.uid)}</b><span>${esc(roles[x.role] || x.role)}${x.uid === S.user.uid ? ', you' : ''}${x.billing?.sample && x.billing?.status === 'active' ? ', test plan' : x.billing?.status === 'active' ? ', paying' : ''}</span></div>${x.uid === S.user.uid ? '<span></span><span></span>' : `<select data-uid="${esc(x.uid)}" data-field="role" aria-label="Access for ${esc(x.email)}">${Object.keys(roles).map(r => `<option value="${r}"${x.role === r ? ' selected' : ''}>${roles[r]}</option>`).join('')}</select>
       <select data-uid="${esc(x.uid)}" data-field="plan" aria-label="Plan for ${esc(x.email)}">${HLP.ORDER.map(id => `<option value="${id}"${(x.plan || 'free') === id ? ' selected' : ''}>${HLP.PLANS[id].name}</option>`).join('')}</select>`}</div>`).join('') || '<p class="note">No accounts yet.</p>';
   } catch (e) { o.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
 }
@@ -1284,7 +1295,7 @@ async function renderChannel(id, fresh) {
   const o = $('#chOut'), c = chById(id); if (!c) { CH.open = null; return renderChannels(); }
   const head = `<div class="ch-head"><button class="btn sm ghost" data-act="ch-back">${ic('back')}All channels</button></div>
     <div class="ch-top">${avatar(c, 56)}<div class="ch-t"><h3>${esc(c.title)}</h3><span>${esc(c.handle ? c.handle + ', ' : '')}${esc(subsTxt(c))}</span></div>
-    <div class="ch-acts"><a class="btn sm" href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${ic('ext')}YouTube</a><button class="btn sm" data-act="ch-refresh" data-id="${esc(c.id)}">${ic('refresh')}Refresh</button><button class="btn sm pri" data-act="ch-upload" data-id="${esc(c.id)}">${ic('upload')}Upload video</button></div></div>`;
+    <div class="ch-acts"><a class="btn sm" href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${ic('ext')}YouTube</a><button class="btn sm" data-act="ch-refresh" data-id="${esc(c.id)}">${ic('refresh')}Refresh</button><button class="btn sm" data-act="ch-cal">${ic('cal')}Calendar</button><button class="btn sm pri" data-act="ch-upload" data-id="${esc(c.id)}">${ic('upload')}Upload video</button></div></div>`;
   let ov = CH.ov[id];
   if (!ov || fresh) {
     o.innerHTML = head + '<p class="status"><span class="spin"></span>Reading the channel from YouTube…</p>';
@@ -1453,25 +1464,91 @@ async function runUpload(form) {
 }
 window.addEventListener('beforeunload', e => { if (UPL.active) { e.preventDefault(); e.returnValue = ''; } });
 
-function editSheet(chId, vid) {
-  const v = (CH.ov[chId] && CH.ov[chId].videos || []).find(x => x.id === vid); if (!v) return;
-  const sched = v.publishAt && Date.parse(v.publishAt) > Date.now();
-  openSheet(`<form class="sheet-in form" id="vidForm" data-ch="${esc(chId)}" data-id="${esc(vid)}">
+const ALL_CATS = [['1', 'Film & Animation'], ['2', 'Autos & Vehicles'], ['10', 'Music'], ['15', 'Pets & Animals'], ['17', 'Sports'], ['19', 'Travel & Events'], ['20', 'Gaming'], ['22', 'People & Blogs'], ['23', 'Comedy'], ['24', 'Entertainment'], ['25', 'News & Politics'], ['26', 'Howto & Style'], ['27', 'Education'], ['28', 'Science & Technology'], ['29', 'Nonprofits & Activism']];
+const ED = { ch: '', vid: '', d: null, ai: null };
+const bytes = s => new TextEncoder().encode(s).length;
+// Edit a video already on YouTube: title, description, tags, category, playlists, visibility or post time,
+// thumbnail, with Gemini suggestions built from what's breaking out in its niche right now.
+async function editSheet(chId, vid) {
+  ED.ch = chId; ED.vid = vid; ED.d = null; ED.ai = null;
+  openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p class="status"><span class="spin"></span>Loading the video from YouTube…</p></div>`);
+  try { ED.d = await api(`/api/youtube/channels/${encodeURIComponent(chId)}/videos/${encodeURIComponent(vid)}`); }
+  catch (e) { $('#sheetBody').innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><div class="err">${esc(e.message)}</div></div>`; return; }
+  if (ED.ch !== chId || ED.vid !== vid) return;
+  editForm();
+}
+function editForm() {
+  const v = ED.d.video, pls = ED.d.playlists, now = Date.now(), sched = v.publishAt && Date.parse(v.publishAt) > now, live = v.privacy === 'public';
+  const when = sched ? 'schedule' : v.privacy;
+  $('#sheetBody').innerHTML = `<form class="sheet-in form ed" id="vidForm">
     <div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
-    <label>Title<input id="vdTitle" maxlength="100" value="${esc(v.title)}"></label>
-    <div class="grid2"><label>When<select id="vdWhen"><option value="schedule"${sched ? ' selected' : ''}>Schedule</option><option value="private"${!sched && v.privacy === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${v.privacy === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${v.privacy === 'public' ? ' selected' : ''}>Public</option></select></label>
-      <label id="vdAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="vdAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label></div>
+    <div class="ed-top"><img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer"><div><b>${esc(v.title)}</b><span class="note">${live ? esc(num(v.views)) + ' views, posted ' + esc(posted(v.publishedAt)) : sched ? 'Scheduled for ' + esc(fmtWhen(Date.parse(v.publishAt))) : v.privacy === 'unlisted' ? 'Unlisted' : 'Private'}</span></div></div>
+    <div class="ai-box" id="edAi">${aiBoxHTML()}</div>
+    <label><span class="lbl-row">Title<span class="cnt" id="edTitleN"></span></span><input id="edTitle" maxlength="100" value="${esc(v.title)}"></label>
+    <label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="7">${esc(v.description)}</textarea></label>
+    <label><span class="lbl-row">Tags, separated by commas<span class="cnt" id="edTagsN"></span></span><input id="edTags" value="${esc((v.tags || []).join(', '))}"></label>
+    <div class="grid2"><label>Category<select id="edCat">${ALL_CATS.map(([id, l]) => `<option value="${id}"${id === String(v.categoryId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label>Visibility<select id="edWhen">${live ? '' : `<option value="schedule"${when === 'schedule' ? ' selected' : ''}>Schedule</option>`}<option value="private"${when === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${when === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${when === 'public' ? ' selected' : ''}>Public${live ? '' : ' now'}</option></select></label></div>
+    <label id="edAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="edAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label>
+    ${pls.length ? `<fieldset class="pl-pick"><legend class="lbl">Playlists</legend>${pls.map(l => `<label class="check"><input type="checkbox" name="edPl" value="${esc(l.id)}"${l.has ? ' checked' : ''}>${esc(l.title)} <span class="note">${esc(num(l.count))} videos</span></label>`).join('')}</fieldset>` : '<p class="note">This channel has no playlists yet. Make one in YouTube Studio and it shows here.</p>'}
+    <label>New thumbnail (JPG or PNG under 2 MB, optional)<input type="file" id="edThumb" accept="image/jpeg,image/png"></label>
     <div id="vdErr"></div>
-    <div class="row"><button class="btn pri" id="vdGo">Save changes</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(vid)}/edit" target="_blank" rel="noopener">More in YouTube Studio</a></div></form>`);
-  const sync = () => { $('#vdAtWrap').hidden = $('#vdWhen').value !== 'schedule'; };
-  $('#vdWhen').addEventListener('change', sync); sync();
+    <div class="row"><button class="btn pri" id="vdGo">Save to YouTube</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(ED.vid)}/edit" target="_blank" rel="noopener">${ic('ext')}YouTube Studio</a></div></form>`;
+  const sync = () => {
+    $('#edAtWrap').hidden = $('#edWhen').value !== 'schedule';
+    $('#edTitleN').textContent = $('#edTitle').value.length + '/100';
+    const b = bytes($('#edDesc').value); $('#edDescN').textContent = num(b) + '/5,000'; $('#edDescN').classList.toggle('over', b > 5000);
+    const tl = $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean).join(',').length; $('#edTagsN').textContent = tl + '/500'; $('#edTagsN').classList.toggle('over', tl > 500);
+  };
+  ['edWhen', 'edTitle', 'edDesc', 'edTags'].forEach(id => $('#' + id).addEventListener('input', sync)); $('#edWhen').addEventListener('change', sync); sync();
+}
+function aiBoxHTML() {
+  const a = ED.ai;
+  if (!a) return `<div class="ai-head"><div><b>Better title, description and tags</b><p class="note">${esc(aiReady() ? aiName() : 'Gemini')} reads what's trending and breaking out in this video's niche, then suggests packaging. ${unlimited() ? '' : `Uses 1 AI brief (${esc(Math.max(0, left('insights')))} left).`}</p></div><button type="button" class="btn sm pri" data-act="ed-ai">${ic('studio')}Suggest</button></div>`;
+  if (a.loading) return '<p class="status"><span class="spin"></span>Reading the niche and writing suggestions…</p>';
+  if (a.err) return `<div class="err">${esc(a.err)}</div><button type="button" class="btn sm" data-act="ed-ai">Try again</button>`;
+  const cat = ALL_CATS.find(([id]) => id === a.categoryId);
+  return `<div class="ai-head"><div><b>Suggestions</b><p class="note">From what's breaking out in “${esc(a.niche)}” right now. Tap one to use it, then save.</p></div><button type="button" class="btn sm ghost" data-act="ed-ai">Again</button></div>
+    <div class="sg-titles">${a.titles.map((t, i) => `<button type="button" class="sg-t" data-act="ed-use" data-k="title" data-i="${i}"><b>${esc(t.title)}</b><span>${esc(t.why)}</span></button>`).join('')}</div>
+    <div class="sg-row"><span>Description written for this niche</span><button type="button" class="btn sm" data-act="ed-use" data-k="description">Use it</button></div>
+    <div class="sg-row"><span>${a.tags.length} tags from the niche's keywords</span><button type="button" class="btn sm" data-act="ed-use" data-k="tags">Use them</button></div>
+    ${cat && a.categoryId !== String(ED.d.video.categoryId) ? `<div class="sg-row"><span>Category: ${esc(cat[1])}${a.categoryWhy ? '. ' + esc(a.categoryWhy) : ''}</span><button type="button" class="btn sm" data-act="ed-use" data-k="category">Use it</button></div>` : ''}
+    ${a.notes.length ? `<ul class="sg-notes">${a.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`;
+}
+async function suggestVideo() {
+  ED.ai = { loading: true }; $('#edAi').innerHTML = aiBoxHTML();
+  try { ED.ai = await api(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${encodeURIComponent(ED.vid)}/optimize`, {}); refreshMe().then(renderUsage); }
+  catch (e) { ED.ai = e.status === 402 ? null : { err: e.message }; }
+  const box = $('#edAi'); if (box) box.innerHTML = aiBoxHTML();
+}
+function useSuggestion(k, i) {
+  const a = ED.ai; if (!a) return;
+  const fire = id => $('#' + id).dispatchEvent(new Event('input'));
+  if (k === 'title') { $('#edTitle').value = a.titles[+i].title; fire('edTitle'); }
+  else if (k === 'description') { $('#edDesc').value = a.description; fire('edDesc'); }
+  else if (k === 'tags') { $('#edTags').value = a.tags.join(', '); fire('edTags'); }
+  else if (k === 'category') $('#edCat').value = a.categoryId;
+  toast('Added. Press Save to YouTube when you\'re happy');
 }
 async function saveVideo(form) {
-  const w = $('#vdWhen').value, b = { title: $('#vdTitle').value };
-  if (w === 'schedule') { const t = +new Date($('#vdAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
-  $('#vdGo').disabled = true;
-  try { await api(`/api/youtube/channels/${encodeURIComponent(form.dataset.ch)}/videos/${encodeURIComponent(form.dataset.id)}`, b); closeSheet(); toast('Saved on YouTube'); delete CH.ov[form.dataset.ch]; renderChannel(form.dataset.ch); }
-  catch (e) { $('#vdErr').innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; $('#vdGo').disabled = false; }
+  const w = $('#edWhen').value, err = $('#vdErr');
+  const b = { title: $('#edTitle').value, description: $('#edDesc').value, tags: $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean), categoryId: $('#edCat').value };
+  if ($$('[name=edPl]').length) b.playlists = $$('[name=edPl]:checked').map(x => x.value);
+  if (w === 'schedule') { const t = +new Date($('#edAt').value); if (!t) return; b.publishAt = new Date(t).toISOString(); } else { b.publishAt = null; b.privacy = w; }
+  if (bytes(b.description) > 5000) { err.innerHTML = '<div class="err">The description is over YouTube\'s 5,000 limit.</div>'; return; }
+  const thumb = $('#edThumb').files[0];
+  if (thumb && thumb.size > 2 * 1024 * 1024) { err.innerHTML = '<div class="err">The thumbnail must be under 2 MB.</div>'; return; }
+  const go = $('#vdGo'); go.disabled = true; go.textContent = 'Saving…'; err.innerHTML = '';
+  try {
+    await api(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${encodeURIComponent(ED.vid)}`, b);
+    let note = '';
+    if (thumb) { try { await apiRaw(`/api/youtube/channels/${encodeURIComponent(ED.ch)}/videos/${ED.vid}/thumbnail`, thumb, thumb.type); } catch (e) { note = e.message; } }
+    delete CH.ov[ED.ch];
+    if (note) { err.innerHTML = `<div class="err">Saved, but the thumbnail didn't go through: ${esc(note)}</div>`; go.disabled = false; go.textContent = 'Save to YouTube'; }
+    else { closeSheet(); toast('Saved on YouTube'); }
+    if (location.hash.startsWith('#channels') && CH.open === ED.ch) renderChannel(ED.ch, true);
+    if (location.hash.startsWith('#calendar')) { CAL.loaded = false; renderCalendar(); }
+  } catch (e) { err.innerHTML = `<div class="err" role="alert">${esc(e.message)}</div>`; go.disabled = false; go.textContent = 'Save to YouTube'; }
 }
 
 document.addEventListener('click', e => {
@@ -1484,12 +1561,268 @@ document.addEventListener('click', e => {
   else if (a === 'ch-unlink') unlinkChannel(d.id);
   else if (a === 'ch-upload') uploadSheet({ channelId: d.id });
   else if (a === 'vid-edit') editSheet(d.ch, d.id);
+  else if (a === 'ed-ai') suggestVideo();
+  else if (a === 'ed-use') useSuggestion(d.k, d.i);
+  else if (a === 'ch-cal') go('calendar');
   else if (a === 'pack-upload') { const p = (ST.packs || []).find(x => x.id === d.id) || SAVED.find(x => x.id === d.id); loadChannels().then(() => uploadSheet({ pack: p })); }
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'upForm') { e.preventDefault(); runUpload(e.target); }
   else if (e.target.id === 'vidForm') { e.preventDefault(); saveVideo(e.target); }
 });
+
+/* ---------- test checkout (before Stripe): try a paid plan with Stripe's public test cards ---------- */
+// Only these numbers are ever sent to the server; anything else is refused here so no real card leaves the page.
+const TEST_CARDS = { '4242424242424242': 'Goes through', '4000000000000002': 'Declined', '4000000000009995': 'Insufficient funds' };
+const CO = { id: '', order: null, done: null };
+const cardFmt = v => v.replace(/\D/g, '').slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ');
+const money = n => '$' + Number(n).toFixed(2);
+
+async function renderCheckout(id) {
+  const o = $('#coOut'); if (!o) return;
+  if (S.mode !== 'server') { o.innerHTML = '<div class="empty"><h3>Checkout needs the HookLine server</h3></div>'; return; }
+  if (CO.id !== id) { CO.id = id; CO.order = null; CO.done = null; }
+  if (CO.done) return checkoutDone();
+  if (!CO.order) {
+    o.innerHTML = '<p class="status"><span class="spin"></span>Opening checkout…</p>';
+    try { CO.order = await api('/api/billing/sample/' + encodeURIComponent(id)); }
+    catch (e) { o.innerHTML = `<div class="err" role="alert">${esc(e.message)}</div><a class="btn" href="#plans">Back to plans</a>`; return; }
+  }
+  const x = CO.order, per = x.interval === 'year' ? 'year' : 'month';
+  o.innerHTML = `<div class="test-note">${ic('info')}<p><b>Test checkout.</b> No real payment is taken and no card details are stored. The plan you pick runs for ${x.days} days so you can try it.</p></div>
+  <div class="co-grid">
+    <section class="panel co-order" aria-labelledby="coOrderH">
+      <h3 id="coOrderH">${esc(x.planName)} plan</h3>
+      <div class="price"><b>${money(x.amount)}</b><span>a ${per}</span></div>
+      <ul class="co-feat">${x.features.map(f => `<li>${ic('check')}<span>${esc(f)}</span></li>`).join('')}</ul>
+      <dl class="co-sum"><dt>Due today</dt><dd class="num">${money(x.amount)}</dd><dt>Charged</dt><dd>Nothing, it's a test</dd></dl>
+    </section>
+    <form class="panel co-pay form" id="coForm" autocomplete="off" novalidate>
+      <h3>Payment</h3>
+      <label>Email<input value="${esc(x.email)}" readonly></label>
+      <label>Card number<input id="coCard" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" maxlength="19" required></label>
+      <div class="grid2"><label>Expiry<input id="coExp" inputmode="numeric" autocomplete="off" placeholder="MM/YY" maxlength="5" required></label>
+        <label>Security code<input id="coCvc" inputmode="numeric" autocomplete="off" placeholder="123" maxlength="4" required></label></div>
+      <label>Name on card<input id="coName" autocomplete="off" placeholder="Your name"></label>
+      <div id="coErr"></div>
+      <button class="btn pri lg wide" id="coGo">Pay ${money(x.amount)}</button>
+      <div class="co-cards"><p class="note">Test cards:</p>
+        <button type="button" class="btn sm" data-act="co-fill" data-c="4242424242424242"><span class="num">4242 4242 4242 4242</span> goes through</button>
+        <button type="button" class="btn sm ghost" data-act="co-fill" data-c="4000000000000002"><span class="num">4000 0000 0000 0002</span> is declined</button></div>
+    </form>
+  </div>`;
+  $('#coCard').addEventListener('input', e => { e.target.value = cardFmt(e.target.value); });
+  $('#coExp').addEventListener('input', e => { const d = e.target.value.replace(/\D/g, '').slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; });
+  $('#coCvc').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
+}
+function fillTestCard(c) {
+  const d = new Date(); $('#coCard').value = cardFmt(c); $('#coExp').value = String(d.getMonth() + 1).padStart(2, '0') + '/' + String((d.getFullYear() + 3) % 100).padStart(2, '0'); $('#coCvc').value = '123';
+  if (!$('#coName').value) $('#coName').value = S.user && S.user.displayName || '';
+}
+async function payCheckout() {
+  const err = $('#coErr'), card = $('#coCard').value.replace(/\D/g, ''), fail = m => { err.innerHTML = `<div class="err" role="alert">${esc(m)}</div>`; };
+  err.innerHTML = '';
+  if (!TEST_CARDS[card]) return fail('This is a test checkout, so it only takes test cards. Use 4242 4242 4242 4242.');
+  if (!/^\d{2}\/\d{2}$/.test($('#coExp').value)) return fail('Enter the expiry as MM/YY.');
+  if (!/^\d{3,4}$/.test($('#coCvc').value)) return fail('Enter the 3 or 4 digit security code.');
+  const go = $('#coGo'); go.disabled = true; go.innerHTML = '<span class="spin"></span>Processing…';
+  try {
+    CO.done = await api('/api/billing/sample/' + encodeURIComponent(CO.id) + '/pay', { card, exp: $('#coExp').value, cvc: $('#coCvc').value, name: $('#coName').value });
+    await refreshMe(); renderUsage(); checkoutDone();
+  } catch (e) { fail(e.message); go.disabled = false; go.textContent = 'Pay ' + money(CO.order.amount); }
+}
+function checkoutDone() {
+  const x = CO.done, p = HLP.PLANS[x.plan];
+  $('#coOut').innerHTML = `<div class="panel co-done">
+    <span class="co-ok" aria-hidden="true">${ic('check')}</span>
+    <h3>${esc(x.planName)} is on</h3>
+    <p>Test payment accepted. Your test plan runs until ${esc(new Date(x.periodEnd).toLocaleDateString([], { month: 'long', day: 'numeric' }))}.</p>
+    <dl class="kv co-lim">${Object.keys(HLP.METERS).map(k => `<dt>${esc(HLP.METERS[k].label)}</dt><dd class="num">${esc(p.limits[k])} ${HLP.periodOf(k) === 'day' ? 'a day' : 'a month'}</dd>`).join('')}<dt>YouTube channels</dt><dd class="num">${p.channels}</dd></dl>
+    <div class="row"><a class="btn pri" href="#home">Go to Home</a><a class="btn" href="#plans">See plans</a></div></div>`;
+}
+async function cancelTestPlan() {
+  if (!confirm('End the test plan now and go back to Free?')) return;
+  try { await api('/api/billing/sample-cancel', {}); await refreshMe(); renderUsage(); renderPlans(); if (location.hash.startsWith('#account') || location.hash.startsWith('#billing')) renderAccount(); toast('Back on Free'); }
+  catch (e) { toast(e.message); }
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  if (t.dataset.act === 'co-fill') fillTestCard(t.dataset.c);
+  else if (t.dataset.act === 'sample-cancel') cancelTestPlan();
+});
+document.addEventListener('submit', e => { if (e.target.id === 'coForm') { e.preventDefault(); payCheckout(); } });
+
+/* ---------- content calendar: planned packs, scheduled and published YouTube videos, and the AI planner ---------- */
+const CAL = { m: (() => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d; })(), loading: false, ITEMS: [] };
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const dayKeyL = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+const KIND = { plan: 'Planned', sched: 'Scheduled on YouTube', live: 'Published' };
+
+async function loadCalendarData() {
+  if (S.mode === 'server') {
+    await loadChannels();
+    const todo = (CH.list || []).filter(c => c.status !== 'reauth' && !CH.ov[c.id]);
+    await Promise.all(todo.map(c => api('/api/youtube/channels/' + encodeURIComponent(c.id)).then(ov => { CH.ov[c.id] = ov; }).catch(() => {})));
+  }
+}
+function calItems() {
+  const now = Date.now(), out = [], byVid = new Map();
+  for (const [chId, ov] of Object.entries(CH.ov)) {
+    const c = chById(chId);
+    for (const v of ov.videos || []) {
+      const sched = v.publishAt && Date.parse(v.publishAt) > now;
+      const t = sched ? Date.parse(v.publishAt) : v.privacy === 'public' && v.publishedAt ? Date.parse(v.publishedAt) : null;
+      if (!t) continue;
+      const it = { t, kind: sched ? 'sched' : 'live', title: v.title, fmt: v.isShort ? 'short' : 'long', ch: chId, chTitle: c ? c.title : '', vid: v.id };
+      byVid.set(v.id, it); out.push(it);
+    }
+  }
+  for (const p of SAVED) {
+    if (!p.postAt) continue;
+    const yt = p.youtube && p.youtube.videoId;
+    if (yt && byVid.has(yt)) { byVid.get(yt).pack = p.id; continue; }
+    out.push({ t: p.postAt, kind: yt ? 'sched' : 'plan', title: (p.titles && p.titles[0]) || (p.idea && p.idea.name) || 'Untitled pack', fmt: p.fmt, pack: p.id, chTitle: p.chan || '' });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+const calChip = (it, i, long) => `<button class="cal-e is-${it.kind}" data-act="cal-open" data-i="${i}" aria-label="${esc(KIND[it.kind])}: ${esc(it.title)}, ${esc(fmtWhen(it.t))}">
+  <span class="tm">${esc(long ? fmtTime(it.t) : hr(new Date(it.t).getHours()))}</span><span class="tt">${esc(it.title)}</span>${long ? `<span class="kd">${esc(KIND[it.kind])}${it.fmt ? ', ' + (it.fmt === 'short' ? 'Short' : 'longform') : ''}${it.chTitle ? ', ' + esc(it.chTitle) : ''}</span>` : ''}</button>`;
+
+async function renderCalendar() {
+  const o = $('#calOut'); if (!o) return;
+  if (!CAL.loaded && !CAL.loading) {
+    CAL.loading = true; o.innerHTML = '<p class="status"><span class="spin"></span>Loading your plan and channels…</p>';
+    await loadCalendarData(); CAL.loading = false; CAL.loaded = true;
+  }
+  const items = CAL.ITEMS = calItems(), m = CAL.m, today = new Date();
+  const first = new Date(m), start = new Date(first); start.setDate(1 - (first.getDay() + 6) % 7);
+  const last = new Date(m.getFullYear(), m.getMonth() + 1, 0), end = new Date(last); end.setDate(last.getDate() + (7 - (last.getDay() + 6) % 7 - 1));
+  const byDay = new Map(); items.forEach((it, i) => { const k = dayKeyL(new Date(it.t)); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(i); });
+  const cells = [];
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const ids = byDay.get(dayKeyL(d)) || [], out = d.getMonth() !== m.getMonth();
+    cells.push(`<div class="cal-d${out ? ' out' : ''}${sameDay(d, today) ? ' today' : ''}"><span class="dn">${d.getDate()}</span>${ids.slice(0, 3).map(i => calChip(items[i], i)).join('')}${ids.length > 3 ? `<button class="cal-more" data-act="cal-day" data-d="${+d}">${ids.length - 3} more</button>` : ''}</div>`);
+  }
+  const inMonth = items.map((it, i) => [it, i]).filter(([it]) => { const d = new Date(it.t); return d.getMonth() === m.getMonth() && d.getFullYear() === m.getFullYear(); });
+  const agendaDays = []; let lastK = '';
+  for (const [it, i] of inMonth) { const k = dayKeyL(new Date(it.t)); if (k !== lastK) { agendaDays.push({ d: it.t, list: [] }); lastK = k; } agendaDays.at(-1).list.push(calChip(it, i, true)); }
+  const counts = { plan: 0, sched: 0, live: 0 }; inMonth.forEach(([it]) => counts[it.kind]++);
+  const nolinked = S.mode === 'server' && CH.list && !CH.list.length;
+  o.innerHTML = `<div class="cal-bar">
+      <div class="cal-nav"><button class="ib" data-act="cal-prev" aria-label="Previous month">${ic('back')}</button><h3>${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</h3><button class="ib" data-act="cal-next" aria-label="Next month">${ic('chev')}</button>
+        <button class="btn sm ghost" data-act="cal-today">Today</button></div>
+      <button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div>
+    <div class="cal-key"><span class="ck is-plan">Planned <b class="num">${counts.plan}</b></span><span class="ck is-sched">Scheduled on YouTube <b class="num">${counts.sched}</b></span><span class="ck is-live">Published <b class="num">${counts.live}</b></span>
+      ${nolinked ? '<a class="note" href="#channels">Link a YouTube channel to see its uploads here</a>' : ''}</div>
+    <div class="panel cal-panel"><div class="cal-grid" role="grid" aria-label="${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}">
+      ${DAYS.map(d => `<div class="cal-h" role="columnheader">${d}</div>`).join('')}${cells.join('')}</div>
+      <div class="agenda">${agendaDays.length ? agendaDays.map(g => `<div class="ag-day"><h4>${esc(fmtDay(g.d))}</h4>${g.list.join('')}</div>`).join('') : '<p class="note">Nothing planned this month yet. Press Plan with AI to fill your upload days.</p>'}</div></div>`;
+}
+function openCalItem(i) {
+  const it = CAL.ITEMS[i]; if (!it) return;
+  if (it.vid && CH.ov[it.ch]) return editSheet(it.ch, it.vid);
+  const p = SAVED.find(x => x.id === it.pack); if (p) openPack(p);
+}
+function dayList(ms) {
+  const d = new Date(+ms), list = CAL.ITEMS.map((it, i) => [it, i]).filter(([it]) => sameDay(new Date(it.t), d));
+  openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>${esc(fmtDay(d))}</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <div class="agenda on">${list.map(([it, i]) => calChip(it, i, true)).join('')}</div></div>`);
+}
+
+/* ---------- AI planner: fill the next weeks of upload slots with packs ---------- */
+const PLAN_MAX = 14;
+function planSlots({ days, hour, span, best, fmt }) {
+  const now = Date.now(), taken = new Set(SAVED.filter(p => p.postAt).map(p => Math.round(p.postAt / 36e5))), out = [];
+  for (let i = 0; i < span && out.length < PLAN_MAX; i++) {
+    const d = new Date(); d.setDate(d.getDate() + i); d.setMinutes(0, 0, 0);
+    const wd = (d.getDay() + 6) % 7;
+    if (days.length) { if (!days.includes(wd)) continue; d.setHours(hour); }
+    else { const s = (best || []).find(x => x.d === wd); if (!s) continue; d.setHours(s.b * 3 + 1); }
+    if (+d < now + 30 * 6e4 || taken.has(Math.round(+d / 36e5))) continue;
+    out.push({ at: +d, fmt: fmt === 'both' ? (out.length % 2 ? 'long' : 'short') : fmt });
+  }
+  return out;
+}
+function planSheet() {
+  const p = prof(), niche = ST.niche || p.chan || (SCAN && SCAN.q) || '';
+  const dayBtns = DAYS.map((d, i) => `<button type="button" class="day${p.days.includes(i) ? ' on' : ''}" data-act="pl-day" data-d="${i}" aria-pressed="${p.days.includes(i)}">${d}</button>`).join('');
+  openSheet(`<form class="sheet-in form" id="planForm">
+    <div class="sheet-hd"><h2>Plan with AI</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
+    <p class="note" style="margin-top:-6px">HookLine scans the niche, then writes one pack for each upload slot and puts it on your calendar.</p>
+    <label>Niche<input id="plNiche" value="${esc(niche)}" placeholder="e.g. stickman animation" required></label>
+    <div class="grid2"><label>How far ahead<select id="plSpan"><option value="7">Next 7 days</option><option value="14" selected>Next 2 weeks</option><option value="30">Next 30 days</option></select></label>
+      <label>Format<select id="plFmt"><option value="short"${ST.fmt === 'short' ? ' selected' : ''}>Shorts</option><option value="long"${ST.fmt === 'long' ? ' selected' : ''}>Longform</option><option value="both"${ST.fmt === 'both' ? ' selected' : ''}>Mix of both</option></select></label></div>
+    <div><span class="lbl">Upload days</span><div class="days" id="plDays">${dayBtns}</div></div>
+    <label id="plHourWrap">Post time<select id="plHour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === (p.hour ?? 18) ? ' selected' : ''}>${hr(h, true)}</option>`).join('')}</select></label>
+    <div class="pl-prev" id="plPrev"></div>
+    ${aiReady() ? `<label class="check"><input type="checkbox" id="plAi" checked>Write with ${esc(aiName())}</label>` : ''}
+    <div id="plErr"></div>
+    <div class="row"><button class="btn pri lg" id="plGo">Write the plan</button><span class="note" id="plCost"></span></div></form>`);
+  ['plSpan', 'plFmt', 'plHour', 'plAi'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('change', planPreview); });
+  planPreview();
+}
+const planDays = () => $$('#plDays .day.on').map(b => +b.dataset.d);
+function planPreview() {
+  const days = planDays(), span = +$('#plSpan').value, fmt = $('#plFmt').value;
+  $('#plHourWrap').hidden = !days.length;
+  const prev = $('#plPrev');
+  if (!days.length) { prev.innerHTML = '<p class="note">No upload days picked, so HookLine uses the niche\'s best posting times from the scan.</p>'; $('#plCost').textContent = ''; return; }
+  const slots = planSlots({ days, hour: +$('#plHour').value, span, fmt });
+  prev.innerHTML = slots.length ? `<p class="lbl">${slots.length} slot${slots.length > 1 ? 's' : ''}</p><ul class="pl-list">${slots.map(s => `<li><span>${esc(fmtWhen(s.at))}</span><span class="note">${s.fmt === 'short' ? 'Short' : 'Longform'}</span></li>`).join('')}</ul>`
+    : '<p class="note">Those days are already planned. Pick more days or look further ahead.</p>';
+  const ai = $('#plAi') && $('#plAi').checked, l = left('packs');
+  $('#plCost').textContent = !ai ? 'Built from templates, no AI packs used.' : unlimited() ? '' : l >= slots.length ? `Uses ${slots.length} of your ${l} AI packs left this month.` : `You have ${l} AI pack${l === 1 ? '' : 's'} left, so the rest are built from templates.`;
+}
+async function writePlan() {
+  const niche = $('#plNiche').value.trim(), err = $('#plErr');
+  if (!niche) { err.innerHTML = '<div class="err">Add a niche first.</div>'; return; }
+  const days = planDays(), hour = +$('#plHour').value, span = +$('#plSpan').value, fmt = $('#plFmt').value, useAi = !!($('#plAi') && $('#plAi').checked);
+  const p = prof(); p.days = days; p.hour = hour; if (!p.chan) p.chan = niche; ST.niche = niche; saveST(true);
+  const box = $('#sheetBody');
+  box.innerHTML = `<div class="sheet-in"><div class="sheet-hd"><h2>Writing your plan</h2></div><p class="status" id="plStep"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p><ul class="pl-done" id="plDone"></ul></div>`;
+  let scan = null;
+  try { scan = SCAN && SCAN.q.toLowerCase() === niche.toLowerCase() && Date.now() - SCAN.at < 6 * 36e5 ? SCAN : await getScan(niche, 30, false); SCAN = scan; putCached(HLE.scanKey(niche, 30, cfg.region, cfg.lang), scan); }
+  catch (e) { if (e.status === 402) { closeSheet(); return; } box.innerHTML = `<div class="sheet-in"><div class="err">${esc(e.message)}</div><button class="btn" data-act="sheet-close">Close</button></div>`; return; }
+  const A = analyze(scan), best = (A.F[fmt === 'both' ? 'all' : fmt] || A.F.all).heat.best;
+  const slots = planSlots({ days, hour, span, best, fmt });
+  if (!slots.length) { box.innerHTML = `<div class="sheet-in"><p>Every slot in that window is already planned.</p><button class="btn" data-act="sheet-close">Close</button></div>`; return; }
+  let ai = useAi && aiReady(), written = 0;
+  const past = LS.get('names:' + niche.toLowerCase() + '|short', []).concat(LS.get('names:' + niche.toLowerCase() + '|long', [])).slice(0, 15);
+  for (const [i, sl] of slots.entries()) {
+    const st = $('#plStep'); if (st) st.innerHTML = `<span class="spin"></span>Writing ${i + 1} of ${slots.length}: ${esc(fmtWhen(sl.at))}`;
+    const c = { ...context(scan, sl.fmt, niche), days, hour, chan: p.chan };
+    let base = null, mode = 'formula', warn = '';
+    if (ai && (unlimited() || left('packs') > 0)) {
+      try { const r = await aiPacks([c], past, HLE.ANGLES[(i * 5 + Math.floor(Math.random() * HLE.ANGLES.length)) % HLE.ANGLES.length]); base = r.find(x => x.format === sl.fmt) || r[0]; if (base && base.titles.length && base.idea.name) mode = 'ai'; else base = null; }
+      catch (e) { if (e.status === 402) ai = false; else warn = `${aiName()} couldn't write this one (${e.message}), so the template engine was used.`; }
+    }
+    if (!base) base = formula(c);
+    const pack = buildPack(c, base, { mode, at: Date.now(), slot: { at: sl.at, when: fmtWhen(sl.at), label: 'Content calendar', cadence: true }, warn, id: Date.now() + '-' + i + '-' + sl.fmt });
+    if (!(await savePack(pack))) break;
+    written++; past.unshift(pack.idea.name);
+    const k = c.days.length ? 'cadence:' + c.chan.toLowerCase() : 'booked:' + niche.toLowerCase() + '|' + sl.fmt;
+    LS.set(k, [...LS.get(k, []), sl.at]);
+    const done = $('#plDone'); if (done) done.insertAdjacentHTML('beforeend', `<li>${ic('check')}<span><b>${esc(fmtWhen(sl.at))}</b> ${esc(pack.titles[0] || pack.idea.name)}</span></li>`);
+  }
+  refreshMe().then(renderUsage);
+  const stepEl = $('#plStep');
+  if (stepEl) { stepEl.outerHTML = `<p>${written} pack${written === 1 ? '' : 's'} added to your calendar.</p>`; const si = box.querySelector('.sheet-in'); if (si) si.insertAdjacentHTML('beforeend', '<div class="row"><button class="btn pri" data-act="sheet-close">See the calendar</button></div>'); }
+  toast(`${written} pack${written === 1 ? '' : 's'} planned`);
+  if (location.hash.startsWith('#calendar')) renderCalendar();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act;
+  if (a === 'cal-prev' || a === 'cal-next') { CAL.m.setMonth(CAL.m.getMonth() + (a === 'cal-next' ? 1 : -1)); renderCalendar(); }
+  else if (a === 'cal-today') { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); CAL.m = d; renderCalendar(); }
+  else if (a === 'cal-open') { closeSheet(); openCalItem(+t.dataset.i); }
+  else if (a === 'cal-day') dayList(t.dataset.d);
+  else if (a === 'cal-plan') planSheet();
+  else if (a === 'cal-plan-niche') { if (SCAN) ST.niche = SCAN.q; planSheet(); }
+  else if (a === 'pl-day') { t.classList.toggle('on'); t.setAttribute('aria-pressed', String(t.classList.contains('on'))); planPreview(); }
+});
+document.addEventListener('submit', e => { if (e.target.id === 'planForm') { e.preventDefault(); writePlan(); } });
 
 /* ---------- sign in ---------- */
 const authMsg = e => {
@@ -1583,7 +1916,7 @@ function startFB() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = { home: 'Home', channels: 'Channels', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
+const VIEWS = { home: 'Home', channels: 'Channels', calendar: 'Calendar', checkout: 'Checkout', niche: 'Niche', studio: 'Studio', analyzer: 'Analyzer', saved: 'Saved', plans: 'Plans', connections: 'AI connections', connect: 'Connect an AI tool', account: 'Account' };
 function route() {
   if ($('#app').hidden) return;
   const raw = location.hash.slice(1);
@@ -1596,6 +1929,8 @@ function route() {
   document.title = VIEWS[v] + ' · HookLine';
   if (v === 'home') renderHome();
   else if (v === 'channels') { channelReturn(raw); renderChannels(); }
+  else if (v === 'calendar') renderCalendar();
+  else if (v === 'checkout') renderCheckout(raw.split('/')[1] || '');
   else if (v === 'niche') renderNiche();
   else if (v === 'studio') { if (!$('#studioOut').innerHTML) renderPacks(); syncCost(); }
   else if (v === 'analyzer') renderAnalyzer();

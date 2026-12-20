@@ -14,5 +14,5 @@ const env = { YOUTUBE_API_KEY: 'yt', GEMINI_API_KEY: 'gm', STRIPE_WEBHOOK_SECRET
 // Stand-in for Google's sign-in screen: sends the browser straight back with a code for the test channel.
 const outer = require('express')();
 outer.get('/fake-google/auth', (req, res) => { const u = new URL(req.query.redirect_uri); u.searchParams.set('state', req.query.state); u.searchParams.set('code', 'ch:UCredlion0000000000000a'); res.redirect(u.toString()); });
-outer.use(createApp({ env, store, fetch: fakeFetch, stripe: fakeStripe, verifyIdToken: async t => { if (!users[t]) throw new Error('bad'); return users[t]; } }));
+outer.use(createApp({ env: process.env.DEV_SAMPLE ? { ...env, SAMPLE_CHECKOUT: 'on' } : env, store, fetch: fakeFetch, stripe: process.env.DEV_SAMPLE ? null : fakeStripe, verifyIdToken: async t => { if (!users[t]) throw new Error('bad'); return users[t]; } }));
 outer.listen(port, () => console.log('dev API on http://localhost:' + port));
