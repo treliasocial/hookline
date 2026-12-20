@@ -228,6 +228,22 @@ const YouTube = require('../src/youtube');
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
   assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2']); ok('server lists its features');
+  // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
+  { const rev0 = G.revoked.length;
+    let gu = new URL((await call('POST', '/api/youtube/connect', { token: 'tokAdm', body: {} })).json.url);
+    let rr = await call('GET', '/oauth/google/callback?state=' + gu.searchParams.get('state') + '&code=ch:' + G.channel);
+    assert.ok(rr.headers.get('location').endsWith('reason=taken'), rr.headers.get('location')); assert.equal(G.revoked.length, rev0);
+    assert.equal((await call('GET', '/api/youtube/channels', { token: 'tokAdm' })).json.channels.length, 0);
+    ok('a channel already linked to another HookLine account can\'t be linked again, and the owner\'s link is untouched');
+    const own = await store.get('ytowners/' + G.channel), aliceLink = await store.get('users/' + own.uid + '/youtube/' + G.channel);
+    assert.equal(own.uid, 'alice');
+    await store.set('users/boss/youtube/' + G.channel, { ...aliceLink, connectedAt: (aliceLink.connectedAt || 0) + 1000 });
+    rr = await call('GET', '/api/youtube/channels/' + G.channel, { token: 'tokAdm' }); assert.equal(rr.status, 403);
+    rr = await call('GET', '/api/youtube/channels', { token: 'tokAdm' }); assert.equal(rr.json.channels.length, 0); assert.equal(rr.json.removed.length, 1);
+    assert.equal(await store.get('users/boss/youtube/' + G.channel), null); assert.equal(G.revoked.length, rev0);
+    rr = await call('GET', '/api/youtube/channels', { token: 'tokA' }); assert.equal(rr.json.channels.length, 1);
+    ok('an older duplicate link is blocked, then dropped from the later account; the owner keeps the channel');
+  }
   // Channel analyzer: plain-rule findings, AI-written fixes, one-press apply.
   { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0 }; await store.set('usage/alice', u); }
   const ins0 = (await call('GET', '/api/me', { token: 'tokA' })).json.used.insights;

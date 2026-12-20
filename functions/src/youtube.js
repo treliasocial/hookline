@@ -45,6 +45,7 @@ function open(env, box) {
 /* ---------- plan limits ---------- */
 const channelsMax = user => user.role === 'admin' ? 25 : HLPlans.planOf(user.plan).channels || 1;
 const chPath = (uid, id) => `users/${uid}/youtube/${String(id).replace(/[^\w-]/g, '')}`;
+const ownPath = id => `ytowners/${String(id).replace(/[^\w-]/g, '')}`;
 const listCh = (store, uid) => store.list(`users/${uid}/youtube`, { limit: 50 });
 const pub = c => ({ id: c.id, title: c.title, handle: c.handle || '', thumb: c.thumb || '', subs: c.subs, hiddenSubs: !!c.hiddenSubs, views: c.views, videos: c.videos, status: c.status || 'ok', connectedAt: c.connectedAt, statsAt: c.statsAt });
 
@@ -104,6 +105,9 @@ const qs = (base, p) => base + '?' + new URLSearchParams(Object.entries(p).filte
 async function getCh(store, uid, id) {
   const c = await store.get(chPath(uid, id));
   if (!c) throw new ApiError(404, 'notfound', 'That channel isn\'t connected to your HookLine account.');
+  const own = await store.get(ownPath(c.id || id));
+  if (own && own.uid !== uid && (c.connectedAt || 0) >= (own.at || 0) && await store.get(chPath(own.uid, c.id || id)))
+    throw new ApiError(403, 'taken', 'That YouTube channel is linked to a different HookLine account.');
   return { ...c, id: c.id || id };
 }
 const snap = item => {
@@ -154,12 +158,17 @@ async function callback(deps, q) {
   const item = r.ok && j.items && j.items[0];
   if (!item) { await revoke(); return back({ yt: 'error', reason: reasonOf(j) === 'youtubeSignupRequired' || r.ok ? 'nochannel' : 'google' }); }
   const ch = snap(item), path = chPath(st.uid, ch.id), old = await store.get(path);
+  // One YouTube channel belongs to one HookLine account. If it's already linked to someone else, stop here.
+  // The new token is dropped but not revoked: revoking would also cut the owner's link (same Google grant).
+  const own = await store.get(ownPath(ch.id));
+  if (own && own.uid !== st.uid && await store.get(chPath(own.uid, ch.id))) return back({ yt: 'error', reason: 'taken' });
   if (!old) {
     const have = await listCh(store, st.uid);
     if (have.length >= st.max) { await revoke(); return back({ yt: 'error', reason: 'limit' }); }
   }
   await store.set(path, { ...ch, refresh: seal(env, tok.refresh_token), scopes: granted.filter(s => SCOPES.includes(s)), status: 'ok', connectedAt: old ? old.connectedAt : now, updatedAt: now, statsAt: now });
   ACCESS.set(st.uid + '|' + ch.id, { token: tok.access_token, exp: Date.now() + Math.max(60, (tok.expires_in || 3600) - 120) * 1000 });
+  await store.set(ownPath(ch.id), { uid: st.uid, at: now });
   await store.del(`ytcache/${st.uid}_${ch.id}`);
   return back({ yt: old ? 'reconnected' : 'connected', ch: ch.id });
 }
@@ -168,6 +177,16 @@ async function callback(deps, q) {
 const STALE = 25 * 864e5;
 async function list(deps, user) {
   const have = await listCh(deps.store, user.uid), now = deps.now || Date.now();
+  // Links made before the one-account rule: the account that linked the channel first keeps it, and a later
+  // duplicate is removed from this account (its token is dropped, not revoked, so the owner's link keeps working).
+  const removed = [];
+  for (const c of [...have]) {
+    const own = await deps.store.get(ownPath(c.id)), mine = { uid: user.uid, at: c.connectedAt || now };
+    if (!own || own.uid === user.uid) { if (!own) await deps.store.set(ownPath(c.id), mine); continue; }
+    const other = await deps.store.get(chPath(own.uid, c.id));
+    if (!other || (c.connectedAt || now) < (own.at || now)) { await deps.store.set(ownPath(c.id), mine); continue; }
+    await dropLink(deps, user.uid, c.id); removed.push({ id: c.id, title: c.title }); have.splice(have.indexOf(c), 1);
+  }
   for (const c of have) {
     if (c.status === 'reauth' || now - (c.statsAt || 0) < STALE) continue;
     let fresh = null;
@@ -175,18 +194,21 @@ async function list(deps, user) {
     Object.assign(c, fresh || { subs: null, views: null, videos: null, thumb: '', statsAt: now });
     await deps.store.set(chPath(user.uid, c.id), fresh || { subs: null, views: null, videos: null, thumb: '', statsAt: now }, { merge: true });
   }
-  return { channels: have.sort((a, b) => (a.connectedAt || 0) - (b.connectedAt || 0)).map(pub), max: channelsMax(user), configured: !!(deps.env.GOOGLE_CLIENT_ID && deps.env.GOOGLE_CLIENT_SECRET && deps.env.TOKEN_KEY) };
+  return { channels: have.sort((a, b) => (a.connectedAt || 0) - (b.connectedAt || 0)).map(pub), removed, max: channelsMax(user), configured: !!(deps.env.GOOGLE_CLIENT_ID && deps.env.GOOGLE_CLIENT_SECRET && deps.env.TOKEN_KEY) };
 }
 
+async function dropLink(deps, uid, id) {
+  ACCESS.delete(uid + '|' + id);
+  for (const k of [chPath(uid, id), `ytcache/${uid}_${id}`, `chprofiles/${uid}_${id}`, `chdaily/${uid}_${id}`, `chaudits/${uid}_${id}`]) await deps.store.del(k);
+}
 async function disconnect(deps, user, id) {
-  const ch = await getCh(deps.store, user.uid, id);
-  try { await form(deps.fetch, REVOKE_URL, { token: open(deps.env, ch.refresh) }); } catch (e) { /* already gone */ }
-  ACCESS.delete(user.uid + '|' + ch.id);
-  await deps.store.del(chPath(user.uid, ch.id));
-  await deps.store.del(`ytcache/${user.uid}_${ch.id}`);
-  await deps.store.del(`chprofiles/${user.uid}_${ch.id}`);
-  await deps.store.del(`chdaily/${user.uid}_${ch.id}`);
-  await deps.store.del(`chaudits/${user.uid}_${ch.id}`);
+  const c = await deps.store.get(chPath(user.uid, id));
+  if (!c) throw new ApiError(404, 'notfound', 'That channel isn\'t connected to your HookLine account.');
+  const own = await deps.store.get(ownPath(id)), owner = !own || own.uid === user.uid;
+  // Only the owning account revokes Google's grant; a duplicate link just goes away.
+  if (owner) { try { await form(deps.fetch, REVOKE_URL, { token: open(deps.env, c.refresh) }); } catch (e) { /* already gone */ } }
+  await dropLink(deps, user.uid, id);
+  if (own && own.uid === user.uid) await deps.store.del(ownPath(id));
   return { ok: true };
 }
 

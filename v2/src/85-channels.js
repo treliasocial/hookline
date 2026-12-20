@@ -12,7 +12,8 @@ const YT_ERR = {
   limit: 'Your plan\'s channel limit is full. Upgrade, or unlink a channel first.',
   expired: 'That sign-in took too long. Link the channel again.',
   state: 'That sign-in link wasn\'t valid. Link the channel again.',
-  google: 'Google didn\'t finish the sign-in. Try linking again.'
+  google: 'Google didn\'t finish the sign-in. Try linking again.',
+  taken: 'That YouTube channel is already linked to a different HookLine account. Sign in to HookLine with that account, or unlink it there first. If Google showed someone else\'s account, pick your own on Google\'s screen.'
 };
 const chById = id => (CH.list || []).find(c => c.id === id);
 const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
@@ -23,7 +24,10 @@ const consentNote = () => `<p class="note fine">Linking a channel means you agre
 async function loadChannels(force) {
   if (S.mode !== 'server') return;
   if (CH.list && !force) return;
-  try { const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = ''; }
+  try {
+    const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = '';
+    (r.removed || []).forEach(c => toast(`${c.title} was removed from this account: it's linked to a different HookLine account.`));
+  }
   catch (e) { CH.err = e.message; CH.list = CH.list || []; }
 }
 

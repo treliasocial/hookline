@@ -51,7 +51,27 @@ function showWelcome() { $('#boot').hidden = true; $('#app').hidden = true; $('#
 function showApp() { $('#boot').hidden = true; $('#welcome').hidden = true; $('#app').hidden = false; clearInterval(renderWelcome.t); }
 
 /* ---------- session ---------- */
+// Everything HookLine keeps in this browser (channels, ideas, saved packs, studio state) belongs to one
+// account. When a different account signs in, or anyone signs out, it is all wiped and the page reloads,
+// so nothing from one person's session can show up in another's.
+function wipeAccountData() {
+  let had = false;
+  try {
+    const keys = Object.keys(localStorage).filter(k => k.startsWith('hl2_'));
+    had = keys.length > 0; keys.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem('hl_uid');
+    localStorage.setItem('hl_v1done', '1'); // the old app's packs on this device are never copied into another account
+  } catch {}
+  return had;
+}
 async function onAuth(u) {
+  let last = null; try { last = localStorage.getItem('hl_uid'); } catch {}
+  if (u ? last !== u.uid : !!last) {
+    const loaded = !!(last || S.user), had = wipeAccountData();
+    try { if (u) localStorage.setItem('hl_uid', u.uid); } catch {}
+    if (loaded || had) { location.reload(); return; }
+  }
+  if (S.user && u && S.user.uid !== u.uid) { location.reload(); return; }
   S.user = u; S.prof = null; S.me = null; S.mode = null;
   if (!u) { cfg.key = cfg.gkey = cfg.akey = ''; closeSheet(); showWelcome(); if (location.hash.startsWith('#connect/')) authSheet('login'); else closeAuth(); return; }
   const pw = (u.providerData || []).some(p => p.providerId === 'password');

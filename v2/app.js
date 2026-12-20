@@ -1123,8 +1123,9 @@ async function loadSaved() {
   try {
     SAVED = await FB.api.packs();
     // One-time copy of packs saved in the v1 app on this device.
-    if (!LS.get('v1imported', false)) {
-      LS.set('v1imported', true);
+    let v1done = true; try { v1done = !!localStorage.getItem('hl_v1done'); } catch {}
+    if (!v1done) {
+      try { localStorage.setItem('hl_v1done', '1'); } catch {}
       let old = []; try { old = JSON.parse(localStorage.getItem('hl_saved') || '[]'); } catch {}
       const fresh = old.filter(p => p && p.id && !SAVED.some(x => x.id === p.id)).slice(0, savedCap() ?? 200);
       for (const p of fresh) { p.status = p.status || 'idea'; await FB.api.savePack(p).catch(() => {}); SAVED.push(p); }
@@ -1549,7 +1550,8 @@ const YT_ERR = {
   limit: 'Your plan\'s channel limit is full. Upgrade, or unlink a channel first.',
   expired: 'That sign-in took too long. Link the channel again.',
   state: 'That sign-in link wasn\'t valid. Link the channel again.',
-  google: 'Google didn\'t finish the sign-in. Try linking again.'
+  google: 'Google didn\'t finish the sign-in. Try linking again.',
+  taken: 'That YouTube channel is already linked to a different HookLine account. Sign in to HookLine with that account, or unlink it there first. If Google showed someone else\'s account, pick your own on Google\'s screen.'
 };
 const chById = id => (CH.list || []).find(c => c.id === id);
 const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
@@ -1560,7 +1562,10 @@ const consentNote = () => `<p class="note fine">Linking a channel means you agre
 async function loadChannels(force) {
   if (S.mode !== 'server') return;
   if (CH.list && !force) return;
-  try { const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = ''; }
+  try {
+    const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = '';
+    (r.removed || []).forEach(c => toast(`${c.title} was removed from this account: it's linked to a different HookLine account.`));
+  }
   catch (e) { CH.err = e.message; CH.list = CH.list || []; }
 }
 
@@ -2396,7 +2401,27 @@ function showWelcome() { $('#boot').hidden = true; $('#app').hidden = true; $('#
 function showApp() { $('#boot').hidden = true; $('#welcome').hidden = true; $('#app').hidden = false; clearInterval(renderWelcome.t); }
 
 /* ---------- session ---------- */
+// Everything HookLine keeps in this browser (channels, ideas, saved packs, studio state) belongs to one
+// account. When a different account signs in, or anyone signs out, it is all wiped and the page reloads,
+// so nothing from one person's session can show up in another's.
+function wipeAccountData() {
+  let had = false;
+  try {
+    const keys = Object.keys(localStorage).filter(k => k.startsWith('hl2_'));
+    had = keys.length > 0; keys.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem('hl_uid');
+    localStorage.setItem('hl_v1done', '1'); // the old app's packs on this device are never copied into another account
+  } catch {}
+  return had;
+}
 async function onAuth(u) {
+  let last = null; try { last = localStorage.getItem('hl_uid'); } catch {}
+  if (u ? last !== u.uid : !!last) {
+    const loaded = !!(last || S.user), had = wipeAccountData();
+    try { if (u) localStorage.setItem('hl_uid', u.uid); } catch {}
+    if (loaded || had) { location.reload(); return; }
+  }
+  if (S.user && u && S.user.uid !== u.uid) { location.reload(); return; }
   S.user = u; S.prof = null; S.me = null; S.mode = null;
   if (!u) { cfg.key = cfg.gkey = cfg.akey = ''; closeSheet(); showWelcome(); if (location.hash.startsWith('#connect/')) authSheet('login'); else closeAuth(); return; }
   const pw = (u.providerData || []).some(p => p.providerId === 'password');

@@ -9,8 +9,9 @@ async function loadSaved() {
   try {
     SAVED = await FB.api.packs();
     // One-time copy of packs saved in the v1 app on this device.
-    if (!LS.get('v1imported', false)) {
-      LS.set('v1imported', true);
+    let v1done = true; try { v1done = !!localStorage.getItem('hl_v1done'); } catch {}
+    if (!v1done) {
+      try { localStorage.setItem('hl_v1done', '1'); } catch {}
       let old = []; try { old = JSON.parse(localStorage.getItem('hl_saved') || '[]'); } catch {}
       const fresh = old.filter(p => p && p.id && !SAVED.some(x => x.id === p.id)).slice(0, savedCap() ?? 200);
       for (const p of fresh) { p.status = p.status || 'idea'; await FB.api.savePack(p).catch(() => {}); SAVED.push(p); }
