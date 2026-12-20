@@ -107,7 +107,7 @@ async function renderChannel(id, fresh) {
       <div class="kpi"><b>${net > 0 ? '+' : ''}${esc(num(net))}</b><span>subscribers, 28 days</span></div>
       <div class="kpi"><b>${Math.floor(a.avgViewSec / 60)}:${String(a.avgViewSec % 60).padStart(2, '0')}</b><span>average view</span></div></div>`
     : `<p class="note">YouTube Analytics didn't answer for this channel, so only the public numbers show.</p>`;
-  o.innerHTML = head + kpis + `<div class="ch-grid">
+  o.innerHTML = head + kpis + (hasFeat('audit') ? `<div id="chAudit" class="ch-audit">${auditHTML(id)}</div>` : '') + `<div class="ch-grid">
     <div class="panel"><div class="panel-h"><span>Views per day</span><span class="num">last 28 days</span></div>${a ? viewsChart(a.days) : '<p class="note">No analytics yet.</p>'}</div>
     <div class="panel"><div class="panel-h"><span>Recent and scheduled uploads</span><span class="num">${ov.cached ? 'updated ' + since((now - ov.at) / 36e5) : 'just updated'}</span></div>
       ${vids.length ? `<div class="ch-vids">${vids.map(v => `<div class="lrow">

@@ -47,6 +47,7 @@ async function portal() {
 const TOOL_HELP = [['scan_niche', 'Scan a niche: trending, breakouts, post times, keywords, title patterns'], ['get_breakouts', 'Videos beating their channel\'s size'], ['get_best_post_times', 'The heat map\'s best windows, in your time zone'],
   ['analyze_video', 'Stats, tags, description and thumbnails for any link'], ['breakdown_video', 'AI breakdown of why a video worked'], ['niche_brief', 'AI brief of a niche'], ['generate_content_pack', 'Write a pack and save it to your planner'],
   ['list_saved_packs', 'Your saved packs with status and post time'], ['get_saved_pack', 'Everything in one pack'], ['update_pack', 'Change status or post time'], ['list_channels', 'Your linked YouTube channels'], ['get_channel_stats', 'A channel\'s last 28 days and recent uploads'],
+  ['get_channel_insights', 'What HookLine learned about your channel, and today\'s 3 ideas'], ['check_channel_setup', 'Your channel setup score, gaps and the fixes HookLine wrote'],
   ['suggest_video_metadata', 'AI titles, description and tags for one of your videos'], ['update_video_details', 'Edit a video\'s title, description, tags, category or playlists'], ['get_usage', 'Your plan and what\'s left']];
 let NEWTOK = null;
 async function renderConnections() {

@@ -9,11 +9,12 @@ const MCP = require('./mcp');
 const Billing = require('./billing');
 const YouTube = require('./youtube');
 const Learn = require('./learn');
+const Audit = require('./audit');
 const { ApiError, HLPlans } = core;
 
 const VERSION = '2.0.0';
 // What this server can do. The app only shows a feature once the live server lists it, so the app can ship before a deploy.
-const FEATURES = ['insights', 'ideas', 'script'];
+const FEATURES = ['insights', 'ideas', 'script', 'audit'];
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function createApp(deps) {
@@ -124,6 +125,8 @@ function createApp(deps) {
   app.put('/api/youtube/uploads/:id/chunk', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.relayChunk(d(req), req.user, req.params.id, rawOf(req), req.headers['content-range']))));
   app.post('/api/youtube/uploads/:id/done', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.finishUpload(d(req), req.user, req.params.id, req.body || {}))));
   app.post('/api/youtube/channels/:id/videos/:vid/thumbnail', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.setThumbnail(d(req), req.user, req.params.id, req.params.vid, rawOf(req), String(req.headers['content-type'] || '').split(';')[0]))));
+  app.get('/api/youtube/channels/:id/audit', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Audit.audit(d(req), req.user, req.params.id, { fresh: req.query.fresh === '1' }))));
+  app.post('/api/youtube/channels/:id/audit/apply', authed({ appOnly: true }), wrap(async (req, res) => { const b = req.body || {}; res.json(await Audit.apply(d(req), req.user, req.params.id, String(b.fix || ''), { value: b.value, title: b.title, description: b.description })); }));
   app.get('/api/youtube/channels/:id/insights', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Learn.insights(d(req), req.user, req.params.id, { refresh: req.query.refresh === '1' }))));
   app.post('/api/youtube/channels/:id/ideas', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Learn.insights(d(req), req.user, req.params.id, { more: true }))));
   app.get('/api/youtube/channels/:id/videos/:vid', authed({ appOnly: true }), wrap(async (req, res) => res.json(await YouTube.videoDetail(d(req), req.user, req.params.id, req.params.vid))));
