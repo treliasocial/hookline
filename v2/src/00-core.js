@@ -61,5 +61,5 @@ async function copy(text, label = 'Copied') {
   }
 }
 const ping = () => $$('.side .tally, .top .tally').forEach(d => { d.classList.remove('ping'); void d.offsetWidth; d.classList.add('ping'); });
-function openSheet(html) { const d = $('#sheet'); $('#sheetBody').innerHTML = html; if (!d.open) d.showModal(); }
+function openSheet(html, { wide = false } = {}) { const d = $('#sheet'); d.classList.toggle('wide', wide); $('#sheetBody').innerHTML = html; if (!d.open) d.showModal(); }
 const closeSheet = () => { const d = $('#sheet'); if (d.open) d.close(); };

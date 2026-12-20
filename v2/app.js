@@ -61,7 +61,7 @@ async function copy(text, label = 'Copied') {
   }
 }
 const ping = () => $$('.side .tally, .top .tally').forEach(d => { d.classList.remove('ping'); void d.offsetWidth; d.classList.add('ping'); });
-function openSheet(html) { const d = $('#sheet'); $('#sheetBody').innerHTML = html; if (!d.open) d.showModal(); }
+function openSheet(html, { wide = false } = {}) { const d = $('#sheet'); d.classList.toggle('wide', wide); $('#sheetBody').innerHTML = html; if (!d.open) d.showModal(); }
 const closeSheet = () => { const d = $('#sheet'); if (d.open) d.close(); };
 
 /* ---------- backend ----------
@@ -1350,10 +1350,14 @@ function uploadSheet({ channelId, pack } = {}) {
   openSheet(`<form class="sheet-in form" id="upForm" data-pack="${esc(pack ? pack.id : '')}">
     <div class="sheet-hd"><h2>Upload to YouTube</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
     ${L.length > 1 ? `<label>Channel<select id="upCh">${L.map(c => `<option value="${esc(c.id)}"${c.id === ch.id ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>` : `<input type="hidden" id="upCh" value="${esc(ch.id)}"><p class="up-ch">${avatar(ch, 32)}<span>${esc(ch.title)}</span></p>`}
+    <div class="ed-cols has-media" id="upCols"><div class="ed-media">
     <label>Video file<input type="file" id="upFile" accept="video/*" required></label>
+    <div class="ed-player empty" id="upPrev"><p>Your video plays here once you pick the file.</p></div><div class="ed-meta" id="upMeta"></div></div>
+    <div class="ed-main">
     <label><span class="lbl-row">Title<span class="cnt" id="upTitleN"></span></span><input id="upTitle" maxlength="100" required value="${esc(pack ? (pack.titles || [])[0] || pack.idea?.name || '' : '')}"></label>
-    <label>Description<textarea id="upDesc" rows="5">${esc(desc)}</textarea></label>
+    <label>Description<textarea id="upDesc" rows="8">${esc(desc)}</textarea></label>
     <label>Tags, separated by commas<input id="upTags" value="${esc(pack ? (pack.tags || []).join(', ') : '')}"></label>
+    </div><div class="ed-side">
     <div class="grid2"><label>When<select id="upWhen"><option value="schedule">Schedule</option><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public now</option></select></label>
       <label id="upAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="upAt" value="${toLocalInput(at)}"></label></div>
     <div class="grid2"><label>Category<select id="upCat">${CATS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></label>
@@ -1362,13 +1366,29 @@ function uploadSheet({ channelId, pack } = {}) {
       <label class="check"><input type="radio" name="upKids" value="0" checked>No, it's not made for kids</label>
       <label class="check"><input type="radio" name="upKids" value="1">Yes, it's made for kids</label></fieldset>
     <label class="check"><input type="checkbox" id="upSynth">It has realistic altered or AI-made content that viewers could mistake for real</label>
-    <div id="upProg" hidden><div class="meter"><div class="mh"><span id="upStep">Uploading</span><b id="upPct">0%</b></div><div class="track"><i id="upBar" style="width:0"></i></div></div></div>
+    </div></div>
+    <div class="sheet-foot"><div id="upProg" hidden><div class="meter"><div class="mh"><span id="upStep">Uploading</span><b id="upPct">0%</b></div><div class="track"><i id="upBar" style="width:0"></i></div></div></div>
     <div id="upErr"></div>
-    <div class="row"><button class="btn pri lg" id="upGo">${ic('upload')}Upload</button><span class="note">${unlimited() ? '' : esc(Math.max(0, left('uploads'))) + ' uploads left this month'}</span></div>
-  </form>`);
+    <div class="row"><button class="btn pri lg" id="upGo">${ic('upload')}Upload</button><span class="note">${unlimited() ? '' : esc(Math.max(0, left('uploads'))) + ' uploads left this month'}</span></div></div>
+  </form>`, { wide: true });
   const syncWhen = () => { $('#upAtWrap').hidden = $('#upWhen').value !== 'schedule'; $('#upGo').lastChild.textContent = $('#upWhen').value === 'schedule' ? 'Upload and schedule' : 'Upload'; };
   const syncN = () => { $('#upTitleN').textContent = $('#upTitle').value.length + '/100'; };
   $('#upWhen').addEventListener('change', syncWhen); $('#upTitle').addEventListener('input', syncN); syncWhen(); syncN();
+  $('#upFile').addEventListener('change', previewUpload);
+}
+// Plays the picked file right in the sheet (nothing is uploaded until Upload is pressed).
+let upURL = null;
+function previewUpload() {
+  const f = $('#upFile').files[0], box = $('#upPrev'), meta = $('#upMeta'); if (!box) return;
+  meta.innerHTML = f ? `<b>${esc(f.name)}</b><span class="note">${esc(mb(f.size))}</span>` : '';
+  if (upURL) { URL.revokeObjectURL(upURL); upURL = null; }
+  if (!f) { box.className = 'ed-player empty'; box.innerHTML = '<p>Your video plays here once you pick the file.</p>'; return; }
+  upURL = URL.createObjectURL(f);
+  box.className = 'ed-player'; box.innerHTML = `<video src="${upURL}" controls playsinline preload="metadata"></video>`;
+  const vid = box.querySelector('video');
+  vid.addEventListener('loadedmetadata', () => { const tall = vid.videoHeight > vid.videoWidth, sec = Math.round(vid.duration || 0);
+    meta.innerHTML = `<b>${esc(f.name)}</b><span class="note">${tall ? 'Vertical' : 'Horizontal'}, ${vid.videoWidth}×${vid.videoHeight}, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}, ${esc(mb(f.size))}</span>`; box.classList.toggle('short', tall); $('#upCols').classList.toggle('is-short', tall); });
+  vid.addEventListener('error', () => { box.className = 'ed-player empty'; box.innerHTML = `<p>This browser can't preview ${esc(f.name)}, but it can still be uploaded.</p>`; });
 }
 
 function xhrPut(url, body, headers, onProgress) {
@@ -1471,7 +1491,7 @@ const bytes = s => new TextEncoder().encode(s).length;
 // thumbnail, with Gemini suggestions built from what's breaking out in its niche right now.
 async function editSheet(chId, vid) {
   ED.ch = chId; ED.vid = vid; ED.d = null; ED.ai = null;
-  openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p class="status"><span class="spin"></span>Loading the video from YouTube…</p></div>`);
+  openSheet(`<div class="sheet-in"><div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div><p class="status"><span class="spin"></span>Loading the video from YouTube…</p></div>`, { wide: true });
   try { ED.d = await api(`/api/youtube/channels/${encodeURIComponent(chId)}/videos/${encodeURIComponent(vid)}`); }
   catch (e) {
     // An older server without the details route: still allow the title and post time.
@@ -1486,18 +1506,22 @@ function editForm() {
   const when = sched ? 'schedule' : v.privacy;
   $('#sheetBody').innerHTML = `<form class="sheet-in form ed" id="vidForm">
     <div class="sheet-hd"><h2>Edit video</h2><button type="button" class="btn sm ghost" data-act="sheet-close" aria-label="Close">${ic('x')}</button></div>
-    <div class="ed-top"><img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer"><div><b>${esc(v.title)}</b><span class="note">${live ? esc(num(v.views)) + ' views, posted ' + esc(posted(v.publishedAt)) : sched ? 'Scheduled for ' + esc(fmtWhen(Date.parse(v.publishAt))) : v.privacy === 'unlisted' ? 'Unlisted' : 'Private'}</span></div></div>
-    ${ED.d.legacy ? '<div class="test-note">' + ic('info') + '<p>The HookLine server needs its latest update before you can edit the description, tags, category and playlists or get AI suggestions here. You can still change the title and post time.</p></div>' : `<div class="ai-box" id="edAi">${aiBoxHTML()}</div>`}
+    <div class="ed-cols has-media${v.isShort ? ' is-short' : ''}"><div class="ed-media">${edPlayer(v)}
+      <div class="ed-meta"><b>${esc(v.title)}</b><span class="note">${live ? esc(num(v.views)) + ' views, posted ' + esc(posted(v.publishedAt)) : sched ? 'Scheduled for ' + esc(fmtWhen(Date.parse(v.publishAt))) : v.privacy === 'unlisted' ? 'Unlisted' : 'Private'}</span></div></div>
+    <div class="ed-main">
     <label><span class="lbl-row">Title<span class="cnt" id="edTitleN"></span></span><input id="edTitle" maxlength="100" value="${esc(v.title)}"></label>
-    ${ED.d.legacy ? '' : `<label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="7">${esc(v.description)}</textarea></label>
+    ${ED.d.legacy ? '' : `<label><span class="lbl-row">Description<span class="cnt" id="edDescN"></span></span><textarea id="edDesc" rows="9">${esc(v.description)}</textarea></label>
     <label><span class="lbl-row">Tags, separated by commas<span class="cnt" id="edTagsN"></span></span><input id="edTags" value="${esc((v.tags || []).join(', '))}"></label>`}
+    </div><div class="ed-side">
+    ${ED.d.legacy ? '<div class="test-note">' + ic('info') + '<p>The HookLine server needs its latest update before you can edit the description, tags, category and playlists or get AI suggestions here. You can still change the title and post time.</p></div>' : `<div class="ai-box" id="edAi">${aiBoxHTML()}</div>`}
     <div class="grid2"${ED.d.legacy ? ' data-legacy' : ''}><label${ED.d.legacy ? ' hidden' : ''}>Category<select id="edCat">${ALL_CATS.map(([id, l]) => `<option value="${id}"${id === String(v.categoryId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label>Visibility<select id="edWhen">${live ? '' : `<option value="schedule"${when === 'schedule' ? ' selected' : ''}>Schedule</option>`}<option value="private"${when === 'private' ? ' selected' : ''}>Private</option><option value="unlisted"${when === 'unlisted' ? ' selected' : ''}>Unlisted</option><option value="public"${when === 'public' ? ' selected' : ''}>Public${live ? '' : ' now'}</option></select></label></div>
     <label id="edAtWrap">Post time (${esc(TZ)})<input type="datetime-local" id="edAt" value="${toLocalInput(sched ? Date.parse(v.publishAt) : nextHour())}"></label>
     ${ED.d.legacy ? '' : pls.length ? `<fieldset class="pl-pick"><legend class="lbl">Playlists</legend>${pls.map(l => `<label class="check"><input type="checkbox" name="edPl" value="${esc(l.id)}"${l.has ? ' checked' : ''}>${esc(l.title)} <span class="note">${esc(num(l.count))} videos</span></label>`).join('')}</fieldset>` : '<p class="note">This channel has no playlists yet. Make one in YouTube Studio and it shows here.</p>'}
     ${ED.d.legacy ? '' : '<label>New thumbnail (JPG or PNG under 2 MB, optional)<input type="file" id="edThumb" accept="image/jpeg,image/png"></label>'}
-    <div id="vdErr"></div>
-    <div class="row"><button class="btn pri" id="vdGo">Save to YouTube</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(ED.vid)}/edit" target="_blank" rel="noopener">${ic('ext')}YouTube Studio</a></div></form>`;
+    </div></div>
+    <div class="sheet-foot"><div id="vdErr"></div>
+    <div class="row"><button class="btn pri" id="vdGo">Save to YouTube</button><a class="btn ghost" href="https://studio.youtube.com/video/${esc(ED.vid)}/edit" target="_blank" rel="noopener">${ic('ext')}YouTube Studio</a></div></div></form>`;
   const sync = () => {
     $('#edAtWrap').hidden = $('#edWhen').value !== 'schedule';
     $('#edTitleN').textContent = $('#edTitle').value.length + '/100';
@@ -1505,7 +1529,27 @@ function editForm() {
     const b = bytes($('#edDesc').value); $('#edDescN').textContent = num(b) + '/5,000'; $('#edDescN').classList.toggle('over', b > 5000);
     const tl = $('#edTags').value.split(',').map(x => x.trim()).filter(Boolean).join(',').length; $('#edTagsN').textContent = tl + '/500'; $('#edTagsN').classList.toggle('over', tl > 500);
   };
+  hookPlayer();
   ['edWhen', 'edTitle', 'edDesc', 'edTags'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('input', sync); }); $('#edWhen').addEventListener('change', sync); sync();
+}
+// The video itself, playable in the sheet. Public videos use YouTube's privacy-enhanced player; private,
+// unlisted and scheduled ones use the regular player so the owner's YouTube sign-in can play them.
+function edPlayer(v) {
+  const host = v.privacy === 'public' && !(v.publishAt && Date.parse(v.publishAt) > Date.now()) ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+  const src = `${host}/embed/${encodeURIComponent(v.id)}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+  return `<div class="ed-player${v.isShort ? ' short' : ''}" id="edPlayer"><iframe id="edYt" src="${esc(src)}" title="${esc('Play ' + v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+}
+// If YouTube says the video can't play in a page (private, not embeddable), show its thumbnail and a link instead.
+function hookPlayer() {
+  const attach = () => { const el = $('#edYt'); if (!el || !window.YT || !YT.Player) return; try { new YT.Player('edYt', { events: { onError: () => playerFallback() } }); } catch (e) { /* the plain player still works */ } };
+  if (window.YT && YT.Player) return attach();
+  const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (prev) prev(); attach(); };
+  if (!document.querySelector('script[data-yt-api]')) { const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; sc.dataset.ytApi = '1'; document.head.appendChild(sc); }
+}
+function playerFallback() {
+  const box = $('#edPlayer'); if (!box || !ED.d) return; const v = ED.d.video;
+  box.classList.add('off');
+  box.innerHTML = `<img src="${esc(v.thumb)}" alt="" referrerpolicy="no-referrer"><div class="ed-off"><p>YouTube won't play ${v.privacy === 'public' ? 'this video' : 'a ' + esc(v.privacy) + ' video'} inside other pages.</p><a class="btn sm" href="https://studio.youtube.com/video/${esc(v.id)}/edit" target="_blank" rel="noopener">${ic('ext')}Watch in YouTube Studio</a></div>`;
 }
 function aiBoxHTML() {
   const a = ED.ai;

@@ -531,11 +531,58 @@ dialog.sheet[open]{animation:pop .2s var(--ease)}
 @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
 dialog:focus-visible{outline:none}
 .sheet-in{padding:24px;display:grid;gap:14px;overflow:auto;max-height:calc(100dvh - 40px)}
+#sheetBody:has(> .sheet-in){padding:0;overflow:visible}
 .sheet-in h2{font-size:22px;letter-spacing:-.02em}
 .sheet-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .sheet-in .btn:not(.pri){background:#fff;border-color:#e1e4f2}
 .or{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:11.5px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+/* Wide sheets (edit video, upload): the video plays on the left, the writing fields get the middle,
+   settings and AI suggestions sit on the right. */
+dialog.sheet.wide{width:min(1360px,calc(100vw - 48px));--sp:24px}
+dialog.sheet.wide .sheet-in{padding:var(--sp)}
+.ed-side{container-type:inline-size}
+@container (max-width:440px){.ed-side .grid2{grid-template-columns:1fr}}
+/* Save / Upload stays in view at the bottom of a long sheet. */
+dialog.sheet.wide .sheet-foot{position:sticky;bottom:calc(-1 * var(--sp));z-index:2;margin:0 calc(-1 * var(--sp)) calc(-1 * var(--sp));padding:14px var(--sp) calc(var(--sp) - 4px);background:#f4f5fd;border-top:1px solid var(--line);display:grid;gap:10px}
+dialog.sheet.wide .sheet-foot .err{margin:0}
+.sheet-foot .row{flex-wrap:nowrap}
+.sheet-foot .btn{flex:none}
+.ed-meta:empty{display:none}
+/* Shorts on phones and tablets: a small player with the title beside it, so the fields stay close. */
+@media (max-width:1239px){
+  .ed-cols.is-short .ed-media{grid-template-columns:168px minmax(0,1fr);align-items:end}
+  .ed-cols.is-short .ed-media > label{grid-column:1 / -1}
+  .ed-cols.is-short .ed-player.short{max-width:none;justify-self:stretch}
+}
+@media (min-width:900px) and (max-width:1239px){.ed-cols.is-short .ed-media{grid-template-columns:220px minmax(0,1fr)}}
+.ed-cols{display:grid;gap:14px}
+.ed-media,.ed-main,.ed-side{display:grid;gap:14px;align-content:start}
+.ed-player{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#1b2149;width:100%}
+.ed-player.short{aspect-ratio:9/16;max-width:280px;justify-self:center}
+.ed-player iframe,.ed-player video,.ed-player > img{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;object-fit:contain;background:#1b2149}
+.ed-player > img{object-fit:cover;opacity:.45}
+.ed-player.empty{display:grid;place-items:center;background:var(--well);border:1px dashed var(--field-edge)}
+.ed-player.empty p{margin:0;padding:16px;text-align:center;font-size:12.5px;color:var(--muted);max-width:30ch}
+.ed-off{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:16px;text-align:center}
+.ed-off p{margin:0;color:var(--on-dark);font-size:12.5px;max-width:28ch}
+.ed-meta b{display:block;font-size:14px;line-height:1.35}
+.ed-meta .note{display:block;margin-top:3px}
+@media (min-width:900px){
+  dialog.sheet.wide{--sp:30px}
+  .ed-cols{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 28px}
+  .ed-cols.has-media{grid-template-areas:"media side" "main side"}
+  .ed-cols.has-media .ed-media{grid-area:media}.ed-cols.has-media .ed-main{grid-area:main}.ed-cols.has-media .ed-side{grid-area:side}
+  .ed-cols.has-media .ed-player.short{max-width:240px;justify-self:start}
+  .ed-side{padding-left:28px;border-left:1px solid var(--line)}
+  dialog.sheet.wide textarea{min-height:300px}
+}
+@media (min-width:1240px){
+  .ed-cols.has-media{grid-template-columns:400px minmax(0,1.25fr) minmax(0,1fr);grid-template-areas:"media main side"}
+  .ed-cols.has-media.is-short{grid-template-columns:300px minmax(0,1.25fr) minmax(0,1fr)}
+  .ed-cols.has-media .ed-player.short{max-width:none;justify-self:stretch}
+  .ed-cols.has-media .ed-media{position:sticky;top:0}
+}
 @media (max-width:560px){dialog.sheet{margin:auto auto 0;width:100%;max-width:100%;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
 #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);width:max-content;max-width:calc(100vw - 32px);text-align:center;padding:11px 16px;border-radius:14px;background:rgba(14,20,58,.94);border:1px solid rgba(255,255,255,.12);color:#fff;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:opacity var(--t),transform var(--t);z-index:90;box-shadow:0 14px 30px rgba(0,0,0,.35)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
@@ -670,12 +717,9 @@ input[type=file]{padding:9px 10px;font-size:16px}
 .scan-free{margin:-4px 0 12px;font-size:12px}
 
 /* video edit sheet */
-.ed-top{display:flex;gap:12px;align-items:center}
-.ed-top img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;flex:none;background:var(--chip)}
-.ed-top b{display:block;font-size:14px;line-height:1.3}
-.ed-top .note{margin:2px 0 0}
 .ai-box{border-radius:14px;background:var(--acc-soft);padding:12px 14px}
 .ai-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ai-head .btn,.sg-row .btn{flex:none}
 .ai-head b{font-size:13.5px}
 .ai-head .note{margin:2px 0 0;font-size:12px}
 .sg-titles{display:grid;gap:6px;margin:10px 0}
