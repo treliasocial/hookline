@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -145,6 +145,10 @@
       <div class="studio">
         <form id="studioForm" class="form studio-form" autocomplete="off">
           <label>Niche<input id="stNiche" placeholder="for example stickman animation"></label>
+          <label>Your video idea (optional)<textarea id="stIdea" rows="2" maxlength="600" placeholder="What do you want to make? HookLine checks it against what's working in the niche right now."></textarea></label>
+          <div class="st-sug" id="stSugWrap" hidden><button type="button" class="btn" id="stSuggest" data-act="st-suggest">Suggest ideas</button><span class="note" id="stSugNote"></span></div>
+          <div class="form tight"><span class="lbl">How you make videos</span>
+            <div class="seg" id="stMake" role="radiogroup" aria-label="How you make videos"><button type="button" role="radio" data-m="ai">With AI tools</button><button type="button" role="radio" data-m="film">I film or voice it</button></div></div>
           <details class="chanbox" id="stChanBox">
             <summary><span>Your channel</span><span id="stChanSum" class="note"></span></summary>
             <div class="form">
@@ -173,7 +177,7 @@
                 <option value="custom">Custom</option>
               </select>
             </label>
-            <label>Prompt for
+            <label id="stToolWrap">Prompt for
               <select id="stTool">
                 <option value="claude">Claude</option>
                 <option value="chatgpt">ChatGPT</option>
@@ -184,7 +188,7 @@
           </div>
           <label id="stCustomWrap" hidden>Describe your style<input id="stCustom" placeholder="for example hand-drawn paper cutout look"></label>
           <div id="stSeed"></div>
-          <label>Your angle (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid"></textarea></label>
+          <label>Notes for the writer (optional)<textarea id="stNotes" placeholder="Characters, a twist you want, things to avoid"></textarea></label>
           <label class="check" id="stAiWrap"><input type="checkbox" id="stAi" checked> <span id="stAiLabel">Write it with Gemini</span></label>
           <div class="studio-go"><button class="btn pri lg" type="submit" id="stGo">Generate pack</button><button class="btn lg" type="button" data-act="cal-plan">Plan a calendar</button><span class="note" id="stCost"></span></div>
         </form>
@@ -275,6 +279,6 @@
 <script src="shared/plans.js?v=1"></script>
 <script src="shared/engine.js?v=1"></script>
 <script type="module" src="firebase.js?v=1"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

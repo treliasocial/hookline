@@ -9,7 +9,7 @@ const tooBig = x => JSON.stringify(x || null).length > MAX_JSON;
 
 async function packs(deps, user, { ctxs, past = [], angle }) {
   if (!Array.isArray(ctxs) || !ctxs.length || ctxs.length > 2 || tooBig(ctxs)) throw new ApiError(400, 'input', 'Send one or two research contexts.');
-  ctxs = ctxs.map(c => ({ ...c, fmt: c.fmt === 'long' ? 'long' : 'short', days: Array.isArray(c.days) ? c.days.filter(d => d >= 0 && d < 7) : [], hour: Math.min(23, Math.max(0, +c.hour || 0)) }));
+  ctxs = ctxs.map(c => ({ ...c, fmt: c.fmt === 'long' ? 'long' : 'short', make: c.make === 'film' ? 'film' : 'ai', days: Array.isArray(c.days) ? c.days.filter(d => d >= 0 && d < 7) : [], hour: Math.min(23, Math.max(0, +c.hour || 0)) }));
   await charge(deps.store, user, 'packs', ctxs.length, { now: deps.now });
   try {
     const { text, model } = await gemini(deps, { prompt: HLE.packPrompt(ctxs, { past: (past || []).slice(0, 15).map(String), angle }), schema: HLE.PACK_SCHEMA, temp: 1.1, tier: tierFor(user) });
@@ -40,4 +40,32 @@ async function nicheName(deps, user, video) {
   return { niche: x.slice(0, 40) };
 }
 
-module.exports = { packs, brief, breakdown, nicheName, tierFor };
+const cleanCtx = c => ({ ...c, fmt: c.fmt === 'long' ? 'long' : 'short', make: c.make === 'film' ? 'film' : 'ai', days: Array.isArray(c.days) ? c.days.filter(d => d >= 0 && d < 7) : [], hour: Math.min(23, Math.max(0, +c.hour || 0)) });
+// Trend ideas for a niche, or the creator's own idea checked against the live research. One AI brief.
+async function ideas(deps, user, { ctxs, idea = '', past = [] }) {
+  if (!Array.isArray(ctxs) || !ctxs.length || ctxs.length > 2 || tooBig(ctxs)) throw new ApiError(400, 'input', 'Send the niche research first.');
+  if (typeof idea !== 'string' || idea.length > 600) throw new ApiError(400, 'input', 'Keep your idea under 600 characters.');
+  ctxs = ctxs.map(cleanCtx);
+  await charge(deps.store, user, 'insights', 1, { now: deps.now });
+  try {
+    const r = await geminiJSON(deps, { prompt: HLE.ideasPrompt(ctxs, { idea, past: (past || []).slice(0, 15).map(String) }), schema: HLE.IDEAS_SCHEMA, temp: idea ? 0.6 : 1.0, tier: tierFor(user) });
+    const out = HLE.readIdeas(r.value);
+    if (!out.ideas.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
+    return { ...out, model: r.model };
+  } catch (e) { await refund(deps.store, user, 'insights', 1, deps.now); throw e; }
+}
+// A read-aloud script with what to show and a shot list, for one pack. One AI content pack.
+async function script(deps, user, { pack }) {
+  if (!pack || typeof pack !== 'object' || !pack.idea || tooBig(pack)) throw new ApiError(400, 'input', 'Send the pack to write a script for.');
+  const p = { niche: String(pack.niche || '').slice(0, 80), fmt: pack.fmt === 'long' ? 'long' : 'short', style: String(pack.style || 'match').slice(0, 20), make: pack.make === 'film' ? 'film' : 'ai',
+    chan: String(pack.chan || '').slice(0, 80), idea: pack.idea, hookPlan: Array.isArray(pack.hookPlan) ? pack.hookPlan.slice(0, 8) : [], titles: Array.isArray(pack.titles) ? pack.titles.slice(0, 3) : [], endScreen: String(pack.endScreen || '').slice(0, 200) };
+  await charge(deps.store, user, 'packs', 1, { now: deps.now });
+  try {
+    const r = await geminiJSON(deps, { prompt: HLE.scriptPrompt(p), schema: HLE.SCRIPT_SCHEMA, temp: 0.8, tier: tierFor(user) });
+    const out = HLE.readScript(r.value);
+    if (!out.sections.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
+    return { script: out, model: r.model };
+  } catch (e) { await refund(deps.store, user, 'packs', 1, deps.now); throw e; }
+}
+
+module.exports = { packs, brief, breakdown, nicheName, ideas, script, tierFor };

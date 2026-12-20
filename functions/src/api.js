@@ -13,7 +13,7 @@ const { ApiError, HLPlans } = core;
 
 const VERSION = '2.0.0';
 // What this server can do. The app only shows a feature once the live server lists it, so the app can ship before a deploy.
-const FEATURES = ['insights'];
+const FEATURES = ['insights', 'ideas', 'script'];
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function createApp(deps) {
@@ -92,6 +92,8 @@ function createApp(deps) {
     if (b.kind === 'brief') return res.json(await AI.brief(x, req.user, b.data));
     if (b.kind === 'breakdown') return res.json(await AI.breakdown(x, req.user, b.video));
     if (b.kind === 'niche') return res.json(await AI.nicheName(x, req.user, b.video));
+    if (b.kind === 'ideas') return res.json(await AI.ideas(x, req.user, b));
+    if (b.kind === 'script') return res.json(await AI.script(x, req.user, b));
     throw new ApiError(400, 'input', 'Unknown AI request.');
   }));
   app.post('/api/billing/checkout', authed({ appOnly: true }), wrap(async (req, res) => res.json(await Billing.checkout(d(req), req.user, req.body || {}))));

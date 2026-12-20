@@ -1,6 +1,6 @@
 
 /* ---------- studio ---------- */
-const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', niche: '', custom: '', profiles: [], prof: '', hour: 18 }, LS.get('st', {}));
+const ST = Object.assign({ fmt: 'short', style: 'stickman', tool: 'claude', make: 'ai', niche: '', custom: '', profiles: [], prof: '', hour: 18 }, LS.get('st', {}));
 if (!ST.profiles.length) ST.profiles = [{ id: 'p1', chan: ST.chan || '', days: ST.days || [], hour: ST.hour ?? 18 }];
 if (!ST.profiles.some(p => p.id === ST.prof)) ST.prof = ST.profiles[0].id;
 ST.seed = LS.get('seed', null); ST.packs = LS.get('packs', []); ST.view = 0; ST.savedView = false;
@@ -9,7 +9,7 @@ const maxProfiles = () => unlimited() ? 5 : planInfo().profiles;
 function saveST(sync = true) {
   const p = prof(); p.chan = $('#stChan').value.trim(); p.hour = +$('#stHour').value;
   ST.niche = $('#stNiche').value; ST.custom = $('#stCustom').value;
-  LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, niche: ST.niche, custom: ST.custom, profiles: ST.profiles, prof: ST.prof });
+  LS.set('st', { fmt: ST.fmt, style: ST.style, tool: ST.tool, make: ST.make, niche: ST.niche, custom: ST.custom, profiles: ST.profiles, prof: ST.prof });
   renderChanSum();
   if (sync && FB.api && FB.api.saveMeta && S.user) { clearTimeout(saveST.t); saveST.t = setTimeout(() => FB.api.saveMeta({ profiles: ST.profiles, prof: ST.prof }).catch(() => {}), 800); }
 }
@@ -72,7 +72,7 @@ function context(scan, fmt, niche) {
   return {
     niche, fmt, seed, subject, hot, kws, pats: FA ? FA.pats : (seed ? patterns([{ ...seed, vph: 1 }]) : []),
     bo: FA ? FA.bo.slice(0, 5) : [], mv: FA ? FA.mv : 0, slots: FA && FA.heat.best.length ? FA.heat.best : A ? A.F.all.heat.best : [], n: FA ? FA.list.length : 0, scanAt: scan ? scan.at : null,
-    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, notes: $('#stNotes').value.trim(),
+    style: ST.style, custom: $('#stCustom').value.trim(), tool: ST.tool, make: ST.make, notes: $('#stNotes').value.trim(),
     trend: FA ? FA.trend.filter(v => v.ageH <= 24 * 28).slice(0, 8) : [], chan: (p.chan || niche).trim(), days: [...p.days], hour: p.hour
   };
 }
@@ -92,7 +92,7 @@ function themeToSeed(base, c) {
 function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id }) {
   if (c.seed) themeToSeed(base, c);
   const p = {
-    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, mode, engine: mode === 'ai' ? aiName() : '',
+    id: id || at + '-' + c.fmt, at, niche: c.niche, fmt: c.fmt, style: c.style, tool: c.tool, make: c.make || 'ai', mode, engine: mode === 'ai' ? aiName() : '',
     seed: c.seed ? { id: c.seed.id, title: c.seed.title, ch: c.seed.ch, thumb: c.seed.thumb } : null,
     idea: base.idea, titles: base.titles, description: base.description, tags: base.tags, hashtags: base.hashtags, thumbText: base.thumbText,
     trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
@@ -122,7 +122,8 @@ async function generate() {
   if (!niche && ST.seed) { niche = deriveNiche(ST.seed); $('#stNiche').value = niche; }
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
-  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle; ST.angle = ST.ideaTitle = null; // set by a Home idea
+  ST.fromIdeas = !!(ST.angle && ST.fromIdeas);
+  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle; ST.angle = ST.ideaTitle = null; // set by a Home or Studio idea
   $$('[data-act=regen]').forEach(b => b.disabled = true);
   try {
     out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;
@@ -154,7 +155,8 @@ async function generate() {
   } finally { btn.disabled = false; btn.textContent = 'Generate pack'; syncCost(); }
 }
 
-const packText = p => `IDEA: ${p.idea.name}${p.trendTag ? ` [${p.trendTag}]` : ''}\n${p.idea.logline}${p.trend ? `\nWHY NOW: ${p.trend}` : ''}${p.nicheNote ? `\nNICHE: ${p.nicheNote}` : ''}\n\nHOOK: ${p.idea.hook}${(p.hookPlan || []).length ? `\n\nOPENING:\n${p.hookPlan.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}${p.endScreen ? `\n\nEND SCREEN: ${p.endScreen}` : ''}${(p.shortsCuts || []).length ? `\n\n3 SHORTS TO CUT:\n${p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : ''}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.postAt ? fmtWhen(p.postAt) + ' (' + TZ + ')' : p.slot ? p.slot.when : 'not scheduled'}\n\nBEST WINDOWS:\n${(p.times || []).map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
+const packText = p => packText0(p) + (p.script && !p.script.outline ? '\n\nSCRIPT\n' + scriptText(p.script) : '');
+const packText0 = p => `IDEA: ${p.idea.name}${p.trendTag ? ` [${p.trendTag}]` : ''}\n${p.idea.logline}${p.trend ? `\nWHY NOW: ${p.trend}` : ''}${p.nicheNote ? `\nNICHE: ${p.nicheNote}` : ''}\n\nHOOK: ${p.idea.hook}${(p.hookPlan || []).length ? `\n\nOPENING:\n${p.hookPlan.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}${p.endScreen ? `\n\nEND SCREEN: ${p.endScreen}` : ''}${(p.shortsCuts || []).length ? `\n\n3 SHORTS TO CUT:\n${p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : ''}\n\nBEATS:\n${p.idea.beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n\nTITLES:\n${p.titles.map(t => '- ' + t).join('\n')}\n\nDESCRIPTION:\n${p.description}\n\nTAGS:\n${p.tags.join(', ')}\n\nHASHTAGS: ${p.hashtags.join(' ')}\n\nTHUMBNAIL TEXT: ${p.thumbText}\n\nPOST THIS IDEA: ${p.postAt ? fmtWhen(p.postAt) + ' (' + TZ + ')' : p.slot ? p.slot.when : 'not scheduled'}\n\nBEST WINDOWS:\n${(p.times || []).map(t => `- ${t.label} (next: ${t.next})`).join('\n') || '- no data'}\n\nBUILD PROMPT:\n${p.prompt}`;
 const LONG_SEC = 9 * 60;
 const BENCH_ROWS = [['Retention under 30%', 'Hook, pacing or structure', 'Rework the first 60 seconds, cut slow parts, add open loops'], ['Click-through under 5% at scale', 'Packaging', 'New title and thumbnail angle'], ['Good retention and click-through, few impressions', 'Topic isn\'t current', 'Tie the next video to a trend'], ['Dies right after the subscriber burst', 'Audience mismatch', 'Get back to your one topic']];
 function benchHTML(p) {
@@ -193,6 +195,7 @@ function packHTML(p, saved) {
       ${(p.hookPlan || []).length ? `<h3 class="sub">${p.fmt === 'short' ? 'First 3 seconds' : 'First 60 seconds'}</h3><ol class="beats">${p.hookPlan.map(b => `<li>${esc(b)}</li>`).join('')}</ol>` : ''}
       <h3 class="sub">Beats</h3><ol class="beats">${p.idea.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol>
       ${p.endScreen ? `<p class="trendline"><b>End screen:</b> ${esc(p.endScreen)}</p>` : ''}</section>
+    ${p.make === 'film' ? scriptBlock(p) : ''}
     ${blk2('Titles', `<div class="titles">${p.titles.map(t => `<div class="trow"><span>${esc(t)}<small>${[...t].length} characters</small></span><button class="btn sm" data-act="copy" data-c="${clip(t)}">Copy</button></div>`).join('')}</div>`, null)}
     ${blk2('Description', `<pre class="txt">${esc(p.description)}</pre>`, p.description)}
     ${blk2(`Tags, ${tagStr.length} of 500 characters`, `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`, tagStr)}
@@ -201,17 +204,18 @@ function packHTML(p, saved) {
     ${(p.shortsCuts || []).length ? blk2('3 Shorts to cut from this video', `<ol class="beats">${p.shortsCuts.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="note" style="margin:6px 0 0">Spread them across the week to keep your cadence.</p>`, p.shortsCuts.map((x, i) => `${i + 1}. ${x}`).join('\n')) : ''}
     ${blk2(`Post time, ${esc(TZ)}`, (p.postAt || p.slot ? `<div class="postnow"><span>Post this idea</span><b>${esc(p.postAt ? fmtWhen(p.postAt) : p.slot.when)}</b>${p.slot ? `<small>${p.slot.cadence ? `The next open slot on your upload schedule.${p.slot.hit ? ` It's also one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed).` : ''}` : `${esc(p.slot.label)} is one of this niche's best windows (${p.slot.avg.toFixed(1)}× median speed). Set your upload days under “Your channel” to post on a fixed schedule.`}</small>` : ''}</div><h3 class="sub">Best windows in this niche</h3>` : '') + ((p.times || []).length ? '<div class="slots">' + p.times.map((t, i) => `<div class="slot"><span class="n">${i + 1}</span><div><b>${esc(t.label)}</b><span>Next: ${esc(t.next)}. ${t.avg.toFixed(1)}× median speed from ${t.n} video${t.n > 1 ? 's' : ''}</span></div></div>`).join('') + '</div>' : '<p class="note">No niche data, so no post times. Scan the niche and generate again.</p>'), p.postAt ? fmtWhen(p.postAt) : p.slot ? p.slot.when : null)}
     ${blk2('Benchmarks to check after upload', benchHTML(p), null)}
-    ${blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'a video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
+    ${p.make === 'film' ? '' : blk2(`Build prompt for ${esc({ claude: 'Claude', chatgpt: 'ChatGPT', video: 'a video AI', other: 'your AI tool' }[p.tool] || 'AI')}`, `<pre class="txt prompt">${esc(p.prompt)}</pre>`, p.prompt)}
+    ${p.make === 'film' ? '' : scriptBlock(p)}
     ${p.trendTag ? blk2('Growth checklist', `<ul class="checklist">${checklistItems(p).map(([k, ok, note]) => `<li class="${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'alert')}<b>${k}</b><span>${esc(note)}</span></li>`).join('')}</ul>`, null) : ''}
     <div class="pack-acts">${saved ? '' : `<button class="btn" data-act="regen">${ic('refresh')}New idea</button>`}<button class="btn" data-act="copy" data-c="${clip(packText(p))}">${ic('copy')}Copy whole pack</button>${saved ? `${S.mode === 'server' ? `<button class="btn pri" data-act="pack-upload" data-id="${esc(p.id)}">${ic('upload')}${p.youtube && p.youtube.videoId ? 'Upload again' : 'Upload to YouTube'}</button>` : ''}<button class="btn danger" data-act="del-saved" data-id="${esc(p.id)}">${ic('trash')}Delete</button>` : `<button class="btn pri" data-act="save-pack" data-id="${esc(p.id)}"${isSaved ? ' disabled' : ''}>${isSaved ? 'Saved' : 'Save pack'}</button>`}</div>
   </div>`;
 }
 function renderPacks(fresh) {
   const o = $('#studioOut');
-  if (!ST.packs.length) { $('#stGo').classList.add('pri'); o.innerHTML = `<div class="out-empty"><h3>Your pack shows up here</h3><p>Pick a niche and press Generate pack. HookLine reads the niche first, so the idea rides what's working this week.</p></div>`; return; }
+  if (!ST.packs.length) { $('#stGo').classList.add('pri'); o.innerHTML = `<div class="out-empty"><h3>Your pack shows up here</h3><p>Pick a niche and press Generate pack, or Suggest ideas to see what's working first. HookLine reads the niche first, so the idea rides what's working this week.</p></div>`; return; }
   const p = ST.packs[Math.min(ST.view, ST.packs.length - 1)];
   $('#stGo').classList.toggle('pri', ST.savedView); // once a pack is showing, Save pack is the one main action
-  o.innerHTML = (ST.packs.length > 1 ? `<div class="seg" style="margin-bottom:12px" role="tablist">${ST.packs.map((x, i) => `<button role="tab" aria-selected="${i === ST.view}" data-act="pack-tab" data-i="${i}" class="${i === ST.view ? 'on' : ''}">${x.fmt === 'short' ? 'Shorts pack' : 'Longform pack'}</button>`).join('')}</div>` : '') + packHTML(p, ST.savedView);
+  o.innerHTML = (ST.fromIdeas && ST.ideas && !ST.savedView ? `<button class="btn sm ghost back-ideas" data-act="st-ideas">${ic('back')}Back to the ideas</button>` : '') + (ST.packs.length > 1 ? `<div class="seg" style="margin-bottom:12px" role="tablist">${ST.packs.map((x, i) => `<button role="tab" aria-selected="${i === ST.view}" data-act="pack-tab" data-i="${i}" class="${i === ST.view ? 'on' : ''}">${x.fmt === 'short' ? 'Shorts pack' : 'Longform pack'}</button>`).join('')}</div>` : '') + packHTML(p, ST.savedView);
   if (fresh) $$('#studioOut .blk').forEach((b, i) => { b.style.animationDelay = Math.min(i, 8) * 30 + 'ms'; b.classList.add('fresh'); });
 }
 function syncStudioForm() {
@@ -219,7 +223,7 @@ function syncStudioForm() {
   const p = prof();
   $('#stNiche').value = ST.niche || '';
   syncFmt();
-  $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
+  syncMake(); $('#stStyle').value = ST.style; $('#stTool').value = ST.tool; $('#stCustom').value = ST.custom || '';
   $('#stChan').value = p.chan || ''; $('#stHour').value = String(p.hour ?? 18); renderChanSum();
   if (!p.chan && !p.days.length) $('#stChanBox').open = true;
   $('#stCustomWrap').hidden = ST.style !== 'custom';
@@ -227,7 +231,7 @@ function syncStudioForm() {
 }
 function syncFmt() { $$('#stFmt button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.f === ST.fmt))); syncCost(); }
 function syncAiToggle() {
-  $('#stAiWrap').hidden = !aiReady();
+  $('#stAiWrap').hidden = !aiReady(); syncSuggest();
   $('#stAiLabel').textContent = `Write it with ${aiName()}`;
   syncCost();
 }

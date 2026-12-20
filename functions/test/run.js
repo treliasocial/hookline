@@ -215,6 +215,19 @@ const YouTube = require('../src/youtube');
   const gemB = counts().geminiCalls; r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.equal(counts().geminiCalls, gemB); ok('profile and ideas are cached for the day');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/ideas', { token: 'tokA', body: {} }); assert.equal(r.json.daily.ideas.length, 3);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, insB.insights + 1); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.scans, insB.scans); ok('new ideas use one brief and no scans');
+  // Studio: trend ideas, the creator's own idea checked, and a script.
+  const ctxI = { niche: 'stickman animation', fmt: 'short', chan: 'stickman animation', days: [], hour: 18, style: 'talking', make: 'film', kws: ['robot'], pats: [], bo: [{ title: 'Stickman vs Giant Robot', views: 2100000, ratio: 40, ageH: 48 }], trend: [], n: 30 };
+  { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0, packs: 0 }; await store.set('usage/alice', u); }
+  let insB2 = (await call('GET', '/api/me', { token: 'tokA' })).json.used.insights;
+  r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'ideas', ctxs: [ctxI] } }); assert.equal(r.status, 200, r.text); assert.equal(r.json.ideas.length, 5); assert.equal(r.json.verdict, '');
+  r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'ideas', ctxs: [ctxI], idea: 'stickman fights 100 robots' } }); assert.equal(r.json.verdict, 'promising'); assert.equal(r.json.ideas.length, 3); assert.ok(r.json.evidence.length);
+  assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, insB2 + 2); ok('Studio ideas: trend ideas and your own idea checked, one brief each');
+  r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'ideas', ctxs: [ctxI], idea: 'x'.repeat(700) } }); assert.equal(r.status, 400);
+  const packsB = (await call('GET', '/api/me', { token: 'tokA' })).json.used.packs;
+  r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
+  assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
+  assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script']); ok('server lists its features');
   await store.set('usage/alice', { [new Date().toISOString().slice(0, 7)]: { uploads: 8 } }, { merge: true });
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/uploads', { token: 'tokA', body: { title: 'One more', size: 20, mime: 'video/mp4' } }); assert.equal(r.status, 402); assert.equal(r.json.meter, 'uploads'); ok('monthly upload limit applies');
   G.dead.add(G.channel); YouTube._access.clear();

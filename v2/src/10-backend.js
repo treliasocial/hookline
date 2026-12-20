@@ -117,7 +117,7 @@ async function thumbB64(v) {
 const aiReady = () => S.mode === 'server' || !!(cfg.gkey || cfg.akey);
 const aiName = () => S.mode === 'server' || cfg.gkey ? 'Gemini' : 'Claude';
 const slimV = v => ({ id: v.id, title: v.title, views: v.views, ratio: v.ratio, ageH: v.ageH, vph: v.vph, isShort: v.isShort, ch: v.ch });
-const slimCtx = c => ({ niche: c.niche, fmt: c.fmt, n: c.n, chan: c.chan, days: c.days, hour: c.hour, style: c.style, custom: c.custom, notes: c.notes,
+const slimCtx = c => ({ niche: c.niche, fmt: c.fmt, n: c.n, chan: c.chan, days: c.days, hour: c.hour, style: c.style, custom: c.custom, notes: c.notes, make: c.make,
   kws: (c.kws || []).slice(0, 15), pats: (c.pats || []).slice(0, 5).map(p => ({ label: p.label, top: p.top })), bo: (c.bo || []).slice(0, 5).map(slimV), trend: (c.trend || []).slice(0, 8).map(slimV), seed: c.seed || null });
 async function getScan(q, days, force) {
   if (S.mode === 'server') { const r = await api('/api/scan', { q, days, region: cfg.region, lang: cfg.lang, force: !!force }); refreshMe(); return r.scan; }
@@ -132,6 +132,15 @@ async function aiPacks(ctxs, past, angle) {
   const prompt = HLE.packPrompt(ctxs, { past, angle });
   const text = cfg.gkey ? await geminiText(prompt, HLE.PACK_SCHEMA) : await claudeText(prompt + '\n\nJSON schema: ' + JSON.stringify(HLE.PACK_SCHEMA));
   return HLE.readPacks(text);
+}
+async function aiIdeas(ctxs, idea, past) {
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'ideas', ctxs: ctxs.map(slimCtx), idea, past }); refreshMe(); return r; }
+  return HLE.readIdeas(await directJSON(HLE.ideasPrompt(ctxs, { idea, past }), HLE.IDEAS_SCHEMA, [], idea ? 0.6 : 1.0));
+}
+async function aiScript(p) {
+  const pack = { niche: p.niche, fmt: p.fmt, style: p.style, make: p.make, chan: p.chan, idea: p.idea, hookPlan: p.hookPlan, titles: p.titles, endScreen: p.endScreen };
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'script', pack }); refreshMe(); return r.script; }
+  return HLE.readScript(await directJSON(HLE.scriptPrompt(pack), HLE.SCRIPT_SCHEMA, [], 0.8));
 }
 async function aiBrief(scan) {
   if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'brief', data: HLE.briefData(scan) }); refreshMe(); return r.brief; }

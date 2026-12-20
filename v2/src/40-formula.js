@@ -83,7 +83,7 @@ const ATAGS = {
   secret: (s, t) => [`${t} secret`, 'hidden details', 'mystery'], timer: s => ['60 second challenge', `${s} 60 seconds`, 'rules change'],
   origin: s => [`${s} origin story`, 'how it started', 'backstory'], rank: (s, t) => [`every ${t} ranked`, 'tier list']
 };
-function bookSlot(c) {
+function bookSlot(c, dry = false) { // dry: look at the next slot without taking it
   if (c.days.length) {
     const k = 'cadence:' + c.chan.toLowerCase(), now = Date.now(), booked = LS.get(k, []).filter(t => t > now), cands = [];
     for (let w = 0; w < 8; w++) for (const d of c.days) {
@@ -92,7 +92,7 @@ function bookSlot(c) {
     }
     cands.sort((x, y) => x - y);
     const f = cands.find(x => !booked.includes(x.getTime())); if (!f) return null;
-    booked.push(f.getTime()); LS.set(k, booked);
+    if (!dry) { booked.push(f.getTime()); LS.set(k, booked); }
     const fd = (f.getDay() + 6) % 7, fb = Math.floor(c.hour / 3), hit = c.slots.find(sl => sl.d === fd && sl.b === fb);
     return { at: f.getTime(), when: fmtWhen(f), label: `Your schedule: ${DAYS[fd]} ${hr(c.hour, true)}`, cadence: true, hit: !!hit, avg: hit ? hit.avg : 0, n: hit ? hit.n : 0 };
   }
@@ -104,7 +104,7 @@ function bookSlot(c) {
   cands.sort((x, y) => x.d - y.d);
   const f = cands.find(x => !booked.includes(x.d.getTime()));
   if (!f) return null;
-  booked.push(f.d.getTime()); LS.set(k, booked);
+  if (!dry) { booked.push(f.d.getTime()); LS.set(k, booked); }
   return { at: f.d.getTime(), when: fmtWhen(f.d), label: `${DAYS[f.sl.d]} ${blk(f.sl.b, true)}`, avg: f.sl.avg, n: f.sl.n };
 }
 const histKey = c => 'gens:' + c.niche.toLowerCase() + '|' + c.fmt;

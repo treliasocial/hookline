@@ -195,8 +195,19 @@
     aivideo: 'Cinematic AI-generated video: consistent characters across every shot, dramatic lighting, natural camera motion.',
     voxel: 'Blocky voxel-world animation with original block characters and textures (no Minecraft assets), chunky physics and satisfying block breaks.',
     asmr: 'Satisfying ASMR visuals: macro close-ups, slow deliberate motion, crisp layered foley, no talking, one clear reveal moment.',
-    faceless: 'Faceless narrated video: confident voiceover, motion graphics, kinetic text and B-roll, a cut every 2–4 seconds.'
+    faceless: 'Faceless narrated video: confident voiceover, motion graphics, kinetic text and B-roll, a cut every 2–4 seconds.',
+    // Channels that film, voice or record their own videos (no AI-generated footage)
+    talking: 'Talking to camera: the creator on screen, good light and clear audio, punchy jump cuts every few seconds, on-screen text for key points.',
+    voiceover: 'The creator\'s own voiceover over their own footage, B-roll and screen captures, a new shot every 2–4 seconds.',
+    tutorial: 'Tutorial or screen recording: show every step on screen while explaining it, zoom in on clicks, one chapter per step.',
+    vlog: 'Vlog: handheld footage of real moments, the creator talking to camera between scenes, natural sound, quick cuts.',
+    gaming: 'Gameplay with live commentary: facecam optional, cut the dead time, zoom and freeze-frame on the big moments.',
+    review: 'Review or unboxing: the product in hand, close-ups of details, real tests on camera, an honest verdict.',
+    podcast: 'Podcast or interview clip: two-camera cuts between speakers, burned-in captions, start on the strongest line.',
+    cooking: 'Cooking, crafts or DIY: overhead and close-up shots of each step, the finished result shown first.'
   };
+  const FILM_STYLES = ['talking', 'voiceover', 'tutorial', 'vlog', 'gaming', 'review', 'podcast', 'cooking'];
+  const isFilm = c => c && (c.make === 'film' || FILM_STYLES.includes(c.style));
   const FMT_SPEC = { short: 'YouTube Short, vertical 9:16 (1080×1920), 30–45 seconds, loops cleanly back to the first frame', long: 'long-form YouTube video, 16:9 (1920×1080), 8–10 minutes' };
   const STR = { type: 'STRING' }, STRS = { type: 'ARRAY', items: STR };
   const PACK_SCHEMA = { type: 'OBJECT', required: ['packs'], properties: { packs: { type: 'ARRAY', items: { type: 'OBJECT',
@@ -244,7 +255,8 @@
     angle = angle || ANGLES[Math.floor(Math.random() * ANGLES.length)];
     const style = c0.style === 'custom' ? (c0.custom || 'custom') : c0.style === 'match' && !c0.seed ? 'Match the look of the top videos in this niche.' : STYLE[c0.style] || STYLE.match;
     const hasSeed = !!c0.seed;
-    return `You are a YouTube strategist for an animation creator. Using the live research below, write one ORIGINAL video idea per format that rides what is working in the niche without copying any video. Use original characters only: no copyrighted characters or brands as the main characters.
+    const film = isFilm(c0);
+    return `You are a YouTube strategist for ${film ? 'a creator who films, voices or records their own videos (no AI-generated footage). Every idea must be practical to shoot with a phone or camera, a microphone and simple editing' : 'a creator who makes videos with AI and animation tools'}. Using the live research below, write one ORIGINAL video idea per format that rides what is working in the niche without copying any video${film ? ' or anyone\'s script' : '. Use original characters only: no copyrighted characters or brands as the main characters'}.
 ${hasSeed ? `
 MOST IMPORTANT: the creator picked a source video (sourceVideo in the research). The new idea MUST stay on the same theme as that video: same topic, same kind of characters, same tone and format. Use the creator's OWN original characters: never the source channel's named characters, channel name or branding. Make it feel like the next episode or a fresh twist on it, not a copy and not a different subject. Its title, description, tags and hashtags must fit that same theme.
 ` : ''}
@@ -261,7 +273,7 @@ The creator's channel topic (one channel, one topic): "${c0.chan}". Upload sched
 Follow this growth method exactly. It decides whether views stall after 48 hours:
 1. TREND INSIDE THE NICHE: tie the idea to something people in this niche care about RIGHT NOW. Use trendingNow (fastest-growing videos from the last few weeks) and breakouts as evidence. Set trendTag to "TREND" and in "trend" say which current thing it rides, quoting a title or number from the data. Use "EVERGREEN" only if nothing current fits, and say why.
 2. ONE CHANNEL, ONE TOPIC: the idea must sit inside "${c0.chan}" in every signal: what's on screen, what's said, the title, the thumbnail text and the description. Set onNiche (true/false) and nicheNote (one line). Never drift to another topic to chase a trend.
-3. PACKAGING: exactly 3 titles, each under 70 characters: the pain point or curiosity, a concrete number or timeframe, and a promise; one word in CAPS; the promise can go in parentheses. 1-2 thumbnail concepts: a proof visual of the key moment, the channel's own character pointing at it, 2-3 big words, one bold icon such as a red arrow, a hand-drawn arrow to the exact spot, plain dark background. The thumbnail SHOWS and the title EXPLAINS: thumbText (2-3 words) must not repeat words from the titles.
+3. PACKAGING: exactly 3 titles, each under 70 characters: the pain point or curiosity, a concrete number or timeframe, and a promise; one word in CAPS; the promise can go in parentheses. 1-2 thumbnail concepts: a proof visual of the key moment, ${film ? 'the creator\'s face reacting to it or pointing at it' : 'the channel\'s own character pointing at it'}, 2-3 big words, one bold icon such as a red arrow, a hand-drawn arrow to the exact spot, plain dark background. The thumbnail SHOWS and the title EXPLAINS: thumbText (2-3 words) must not repeat words from the titles.
 4. HOOK: hookPlan is the opening, step by step. Longform (first 60 seconds): show the payoff first, the relatable struggle, a mirror for the viewer, a reframe ("it was never about A, it's B"), the promise of what they'll see by the end, and a tease of one moment held back. Shorts (first 3 seconds): payoff-first visual in the first second, on-screen text that teases, the struggle.
 5. STRUCTURE: beats with timings (seconds for Shorts, minutes for longform), one idea per chapter, fast pace, short lines. Every beat except the last ends with an open loop into the next ("but that wasn't the worst part…").
 6. END: endScreen names one related follow-up video to send viewers to. No long outro.
@@ -272,6 +284,74 @@ Follow this growth method exactly. It decides whether views stall after 48 hours
 
 Return ONLY JSON matching the schema, one pack per format in the research.`;
   }
+  /* ---------- idea research: trend ideas for a niche, or the creator's own idea checked against live data ---------- */
+  const IDEA_ITEM = { type: 'OBJECT', required: ['title', 'format', 'angle', 'hook', 'why', 'trendTag'], properties: { title: STR, format: { type: 'STRING', enum: ['short', 'long'] }, angle: STR, hook: STR, why: STR, trendTag: { type: 'STRING', enum: ['TREND', 'EVERGREEN'] } } };
+  const IDEAS_SCHEMA = { type: 'OBJECT', required: ['ideas'], properties: { verdict: { type: 'STRING', enum: ['strong', 'promising', 'weak', 'none'] }, summary: STR, evidence: STRS, risks: STRS, ideas: { type: 'ARRAY', items: IDEA_ITEM } } };
+  function ideasPrompt(ctxs, { idea = '', past = [] } = {}) {
+    const c0 = ctxs[0], film = isFilm(c0), Y = YEAR(), mine = String(idea || '').trim().slice(0, 600);
+    const style = c0.style === 'custom' ? (c0.custom || 'custom') : STYLE[c0.style] && c0.style !== 'match' ? STYLE[c0.style] : 'Match what works in this niche.';
+    return `You are a YouTube strategist. The creator ${film ? 'films, voices or records their own videos (no AI-generated footage), so every idea must be practical to shoot with a phone or camera and simple editing' : 'makes videos with AI and animation tools'}. Channel topic (one channel, one topic): "${c0.chan || c0.niche}". Style: ${style}. Today is ${new Date().toDateString()}.
+
+Live YouTube research for the "${c0.niche}" niche (breakouts are videos far above their channel's size; trendingNow are the fastest-growing recent videos):
+${JSON.stringify(ctxs.map(research))}
+${past.length ? `\nDo NOT repeat these earlier ideas: ${JSON.stringify(past.slice(0, 15))}\n` : ''}
+${mine ? `The creator wants to make this video: "${mine}"
+
+Judge it against the research honestly:
+- verdict: "strong" (already rides something working now), "promising" (good core, needs a sharper angle or packaging) or "weak" (nothing in the data supports it, or it drifts off the channel topic).
+- summary: one or two plain sentences on why.
+- evidence: 2-4 points, each quoting a real title, view count, speed or keyword from the research that supports or undercuts it.
+- risks: 1-3 short points (saturation, off-topic drift, too slow a payoff, hard to film, etc).
+- ideas: exactly 3. The FIRST is the creator's own idea, sharpened: keep what they asked for, make the title, angle and hook ride what the data shows. The other two are alternative angles on the same idea.` : `Suggest exactly 5 ORIGINAL video ideas that ride what is working in this niche right now, without copying any video. Mix formats where the data supports it. Set verdict to "none" and leave summary, evidence and risks empty.`}
+
+For every idea: title under 70 characters in the style the top videos use (a concrete number or stake, one word in CAPS when it fits); format "short" or "long"; angle: one sentence on what happens in the video; hook: the first line or the first 2 seconds; why: one sentence of evidence quoting a title, number or keyword from the research; trendTag "TREND" if it rides something current, else "EVERGREEN". Year-stamp nothing except where ${Y} is natural. No other creators' names or copyrighted characters.`;
+  }
+  function readIdeas(v) {
+    const s = x => typeof x === 'string' ? x.replace(/[<>]/g, '').trim() : '', a = x => Array.isArray(x) ? x.map(s).filter(Boolean) : [];
+    v = v || {};
+    return {
+      verdict: ['strong', 'promising', 'weak'].includes(v.verdict) ? v.verdict : '', summary: s(v.summary).slice(0, 400),
+      evidence: a(v.evidence).slice(0, 4), risks: a(v.risks).slice(0, 3),
+      ideas: (Array.isArray(v.ideas) ? v.ideas : []).filter(x => x && s(x.title)).slice(0, 5).map(x => ({ title: s(x.title).slice(0, 100), format: x.format === 'long' ? 'long' : 'short', angle: s(x.angle).slice(0, 300), hook: s(x.hook).slice(0, 200), why: s(x.why).slice(0, 300), trendTag: x.trendTag === 'EVERGREEN' ? 'EVERGREEN' : 'TREND' }))
+    };
+  }
+
+  /* ---------- scripts: words to read, what to show, and a shot list ---------- */
+  const SCRIPT_SCHEMA = { type: 'OBJECT', required: ['length', 'sections', 'shots', 'tips'], properties: {
+    length: STR, sections: { type: 'ARRAY', items: { type: 'OBJECT', required: ['part', 'time', 'say', 'show'], properties: { part: STR, time: STR, say: STR, show: STR, text: STR } } },
+    cta: STR, shots: STRS, tips: STRS } };
+  function scriptPrompt(p) {
+    const film = isFilm(p), long = p.fmt === 'long';
+    const style = STYLE[p.style] && p.style !== 'match' ? STYLE[p.style] : 'Match what works in the niche.';
+    return `Write the full script for this YouTube ${long ? 'longform video (8-10 minutes)' : 'Short (30-45 seconds, vertical)'} in the "${String(p.niche).slice(0, 80)}" niche. The creator ${film ? 'films, voices or records it themselves' : 'makes it with AI and animation tools and needs narration or dialogue to voice'}. Style: ${style}
+
+Video plan:
+${JSON.stringify({ idea: p.idea, firstSeconds: p.hookPlan, titles: (p.titles || []).slice(0, 3), endScreen: p.endScreen, channelTopic: p.chan })}
+
+Rules:
+- "say" is exactly what the creator reads out loud: natural spoken English, short sentences, contractions, no stage directions inside it.
+- ${long ? 'The first 60 seconds: show the payoff first, the relatable struggle, a reframe, the promise of what they will see by the end, and a tease of one moment held back. Then one section per beat with plain chapter labels. Total 1,100-1,500 spoken words.' : 'The first 2 seconds must stop the scroll with the payoff or the strongest line. Total 90-130 spoken words. The last line should loop back into the first.'}
+- Every section except the last ends with an open loop into the next ("but that wasn't the worst part").
+- "time" is the section's timestamp range (${long ? 'm:ss' : 'seconds'}). "show" is what is on screen: ${film ? 'the shot, camera angle, B-roll or screen capture to film' : 'the visuals or scene to generate'}. "text" is short on-screen text when it helps, otherwise empty.
+- cta: one closing line that sends viewers to the end-screen video (no "smash that like button").
+- shots: ${film ? 'the shot list in filming order, grouped by location or setup so it is quick to shoot' : 'the list of scenes or clips to generate, in order'}.
+- tips: 3 short ${film ? 'filming and delivery' : 'voice-over and pacing'} tips specific to this video.
+Return ONLY JSON matching the schema.`;
+  }
+  function readScript(v) {
+    const s = x => typeof x === 'string' ? x.replace(/[<>]/g, '').trim() : '', a = x => Array.isArray(x) ? x.map(s).filter(Boolean) : [];
+    v = v || {};
+    return { length: s(v.length).slice(0, 60), cta: s(v.cta).slice(0, 300), shots: a(v.shots).slice(0, 40), tips: a(v.tips).slice(0, 5),
+      sections: (Array.isArray(v.sections) ? v.sections : []).filter(x => x && s(x.say)).slice(0, 40).map(x => ({ part: s(x.part).slice(0, 60), time: s(x.time).slice(0, 20), say: s(x.say).slice(0, 4000), show: s(x.show).slice(0, 600), text: s(x.text).slice(0, 120) })) };
+  }
+  /* A script outline from the plan alone, for when AI isn't available. */
+  function outlineScript(p) {
+    const long = p.fmt === 'long', beats = (p.idea && p.idea.beats) || [];
+    const sections = [{ part: 'Hook', time: long ? '0:00' : '0-2s', say: p.idea.hook, show: (p.hookPlan || [])[0] || 'Open on the payoff moment.', text: p.thumbText || '' }]
+      .concat(beats.map(b => { const m = /^([^·:]{1,16})[·:]\s*(.*)$/.exec(b); return { part: m ? m[2].split(/[.,]/)[0].slice(0, 40) : 'Beat', time: m ? m[1].trim() : '', say: '', show: m ? m[2] : b, text: '' }; }));
+    return { length: long ? '8-10 minutes' : '30-45 seconds', sections, cta: p.endScreen ? 'Watch this next: ' + p.endScreen : '', shots: [], tips: [], outline: true };
+  }
+
   /* Reads JSON even when a model wraps it in fences or sends more than one object. */
   function parseLoose(text) {
     const t = String(text || '').replace(/```(?:json)?/gi, '').trim();
@@ -308,7 +388,7 @@ Return ONLY JSON matching the schema, one pack per format in the research.`;
       bestPostTimes: A.F.all.heat.best.map(c => `${DAYS[c.d]} ${blk(c.b, true)} (${c.avg.toFixed(1)}x median speed)`) };
   }
   function briefPrompt(data) {
-    return `You are a sharp YouTube strategist. Read this live data about the "${String(data.niche).slice(0, 80)}" niche and brief a creator who makes animated videos. Be specific to these videos: name real patterns you see in the titles and numbers, not generic advice.
+    return `You are a sharp YouTube strategist. Read this live data about the "${String(data.niche).slice(0, 80)}" niche and brief a creator who makes videos in it. Be specific to these videos: name real patterns you see in the titles and numbers, not generic advice.
 
 Data:
 ${JSON.stringify(data)}
@@ -403,7 +483,8 @@ Description: ${(v.desc || '').slice(0, 300)}`;
     DAYS, DAYS_LONG, hr, blk, med, tcase, isoDur, clock, pct, YEAR, COST, CATS,
     norm, details, channelsInfo, scanKey, fetchScan, vidId, fetchVideoFull,
     STOP, GENERIC, tok, PATS, patterns, keywords, heat, analyze,
-    STYLE, FMT_SPEC, PACK_SCHEMA, BRIEF_SCHEMA, BREAK_SCHEMA, NICHE_SCHEMA, ANGLES,
+    STYLE, FILM_STYLES, isFilm, FMT_SPEC, PACK_SCHEMA, BRIEF_SCHEMA, BREAK_SCHEMA, NICHE_SCHEMA, ANGLES,
+    IDEAS_SCHEMA, ideasPrompt, readIdeas, SCRIPT_SCHEMA, scriptPrompt, readScript, outlineScript,
     research, scanContext, packPrompt, parseLoose, readPacks, briefData, briefPrompt, breakdownData, breakdownPrompt, nichePrompt,
     num, fx, ago, subjectOf, buildPrompt, vidBrief, summarize
   };
