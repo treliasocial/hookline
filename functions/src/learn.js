@@ -233,10 +233,16 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
   const rec = v => { const at = Date.parse(v.publishedAt || v.publishAt || '') || null, kw = new Set(at ? kwAt(at) : []); return { title: v.title, tags: v.tags || [], at, isShort: v.isShort, dur: v.dur, pillar: pIdx(v), trend: [...Model.words(v.title), ...Model.words((v.tags || []).join(' '))].some(w => kw.has(w)) }; };
   // The model: ridge regression on age-adjusted views, strength picked by cross-validation (model.js).
   const model = adj ? Model.train(live.map(v => ({ x: rec(v), y: Math.log(Math.max(0.02, adj.get(v.id))), w: wOf(v) })), { tz, pillars: pills, trend: hot.length ? hot : kwAt(now) }) : null;
-  // Best windows from the channel's own results (weekday x 3-hour block, 2+ videos).
-  const win = new Map();
-  for (const v of live) { const { d, h } = localParts(Date.parse(v.publishedAt), tz), k = d * 8 + Math.floor(h / 3); if (!win.has(k)) win.set(k, []); win.get(k).push([mult(v), wOf(v)]); }
-  const best = [...win.entries()].filter(([, a]) => a.length >= 2).map(([k, a]) => ({ d: Math.floor(k / 8), b: k % 8, mult: r1(wmedian(a.map(x => x[0]), a.map(x => x[1]))), n: a.length })).sort((a, b) => b.mult - a.mult || b.n - a.n).slice(0, 3);
+  // Best windows from the channel's own results, separately for Shorts and longform (they find their audience at
+  // different times): weekday x 3-hour block, 2+ videos of that format in the window, 6+ of that format overall.
+  const winsFor = isS => {
+    const vs = live.filter(v => v.isShort === isS); if (vs.length < 6) return [];
+    const win = new Map();
+    for (const v of vs) { const { d, h } = localParts(Date.parse(v.publishedAt), tz), k = d * 8 + Math.floor(h / 3); if (!win.has(k)) win.set(k, []); win.get(k).push([mult(v), wOf(v)]); }
+    return [...win.entries()].filter(([, a]) => a.length >= 2).map(([k, a]) => ({ d: Math.floor(k / 8), b: k % 8, mult: r1(wmedian(a.map(x => x[0]), a.map(x => x[1]))), n: a.length, fmt: isS ? 'short' : 'long' })).sort((a, b) => b.mult - a.mult || b.n - a.n).slice(0, 3);
+  };
+  const bestBy = { short: winsFor(true), long: winsFor(false) };
+  const best = live.filter(v => v.isShort).length >= live.filter(v => !v.isShort).length ? bestBy.short : bestBy.long; // older app versions read this
   const fmt = isS => { const vs = live.filter(v => v.isShort === isS), ret = vs.map(v => stats[v.id] && stats[v.id].retention).filter(Boolean); return { n: vs.length, medViews: Math.round(median(vs.map(v => v.views))), retention: ret.length ? Math.round(median(ret)) : null }; };
   const pubs = videos.filter(v => v.publishedAt && v.privacy === 'public').map(v => Date.parse(v.publishedAt)).sort((a, b) => b - a);
   const gaps = pubs.slice(0, 11).map((t, i, a) => i ? (a[i - 1] - t) / 864e5 : null).filter(x => x != null);
@@ -251,7 +257,7 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
     drivers: Model.effects(model), fit: model ? model.fit : null, confidence: live.length >= 30 ? 'high' : live.length >= 12 ? 'medium' : 'low',
     model, cat: Object.entries(cats).sort((a, b) => b[1] - a[1]).map(x => x[0])[0] || null, trends,
     recent: tracked.recent, track: tracked.track, accHist: [...((old && old.accHist) || []).filter(h => h.d !== today), ...(tracked.track.checked ? [{ d: today, checked: tracked.track.checked, hits: tracked.track.hits }] : [])].slice(-28),
-    best, formats: { short: fmt(true), long: fmt(false) },
+    best, bestBy, formats: { short: fmt(true), long: fmt(false) },
     cadence: { perWeek: gaps.length ? r1(7 / Math.max(0.5, median(gaps))) : null, daysSinceLast: pubs.length ? r1((now - pubs[0]) / 864e5) : null, nextScheduled: scheduled[0] || null },
     breakouts: live.map(v => ({ id: v.id, title: v.title, thumb: v.thumb, views: v.views, mult: r1(mult(v)), isShort: v.isShort, publishedAt: v.publishedAt })).filter(v => v.mult >= 1.5).sort((a, b) => b.mult - a.mult).slice(0, 4),
     history
@@ -327,8 +333,18 @@ function playbook(profile) {
   else if (strong(ev, -1)) rules.push(`Posting 5 to 10 PM gets ${pc(ev.effect)} fewer views here. Schedule outside that window.`);
   if (strong(we, 1)) rules.push(`Weekend uploads get ${pc(we.effect)} more views. Favor Saturday and Sunday.`);
   else if (strong(we, -1)) rules.push(`Weekend uploads get ${pc(we.effect)} fewer views. Favor weekdays.`);
-  const windows = (profile.best || []).filter(b => b.mult >= 1.1).map(b => ({ day: DAYS_LONG[b.d], d: b.d, from: hr12(b.b * 3), to: hr12(b.b * 3 + 3), startHour: b.b * 3, mult: b.mult, videos: b.n }));
-  if (windows.length) rules.push(`Best posting windows from this channel's own uploads${profile.tz ? ' (' + profile.tz + ')' : ''}: ${windows.map(w => `${w.day} ${w.from} to ${w.to} (${w.mult}x typical, ${w.videos} videos)`).join('; ')}.${windows.every(w => w.videos < 4) ? ' Each rests on only a few videos, so use them as a strong hint, and always check the calendar for a free slot.' : ''}`);
+  // Posting windows per format. Profiles from before the split only have pooled windows, so they say so.
+  const by = profile.bestBy || null, tzs = profile.tz ? ' (' + profile.tz + ')' : '';
+  const win = (b, fmt) => ({ format: fmt, day: DAYS_LONG[b.d], d: b.d, from: hr12(b.b * 3), to: hr12(b.b * 3 + 3), startHour: b.b * 3, mult: b.mult, videos: b.n });
+  const windows = by ? ['short', 'long'].flatMap(k => (by[k] || []).filter(b => b.mult >= 1.1).map(b => win(b, k))) : (profile.best || []).filter(b => b.mult >= 1.1).map(b => win(b, 'all'));
+  for (const [k, name, plural] of [['short', 'Shorts', 'Shorts'], ['long', 'longform', 'longform videos']]) {
+    if (!by) break;
+    const ws = windows.filter(w => w.format === k), n = (f[k] || {}).n || 0;
+    if (ws.length) rules.push(`Best ${name} windows from this channel's own ${plural}${tzs}: ${ws.map(w => `${w.day} ${w.from} to ${w.to} (${w.mult}x typical, ${w.videos} ${plural})`).join('; ')}.${ws.every(w => w.videos < 4) ? ' Each rests on only a few videos, so treat it as a strong hint and always check the calendar for a free slot.' : ''}`);
+    else if (n && n < 6) rules.push(`${name === 'Shorts' ? 'Shorts' : 'Longform'}: only ${n} public ${n === 1 ? (k === 'short' ? 'Short' : 'longform video') : plural} so far, too few to learn its own posting times. Use HookLine's niche windows for ${name} (get_best_post_times with format ${k}) until there are more.`);
+    else if (n) rules.push(`${name === 'Shorts' ? 'Shorts' : 'Longform'}: no posting time stands out yet (no day and time has 2 or more ${plural} doing better than usual). Use HookLine's niche windows for ${name} (get_best_post_times with format ${k}).`);
+  }
+  if (!by && windows.length) rules.push(`Best posting windows from this channel's own uploads, Shorts and longform together${tzs}: ${windows.map(w => `${w.day} ${w.from} to ${w.to} (${w.mult}x typical, ${w.videos} videos)`).join('; ')}. Relearn to split them by format.`);
   const c = profile.cadence || {};
   if (c.daysSinceLast != null && c.perWeek && c.daysSinceLast > Math.max(2, 14 / c.perWeek)) rules.push(`The last upload was ${Math.round(c.daysSinceLast)} days ago and the usual rhythm is about ${c.perWeek >= 1 ? Math.round(c.perWeek) : c.perWeek} a week. Get the next one out soon.`);
   const mix = pills.length ? mixPlan(pills) : [];
@@ -400,7 +416,7 @@ async function writeIdeas(deps, user, profile, { past = [] } = {}) {
     channel: ch.title, niche: profile.niche, focus: profile.focus, videosStudied: profile.n,
     pillars: profile.pillars.map(p => ({ name: p.name, shareOfUploads: p.share + '%', typicalViewsVsChannel: p.mult + 'x', retention: p.retention, bestTitles: p.top })),
     whatDrivesViews: profile.drivers.map(d => `${d.label}: ${d.effect > 0 ? '+' : ''}${d.effect}% views (${d.on} videos)`),
-    bestWindows: profile.best.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`),
+    bestWindows: profile.bestBy ? { shorts: profile.bestBy.short.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`), longform: profile.bestBy.long.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`) } : profile.best.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`),
     formats: profile.formats, breakouts: profile.breakouts.map(b => `${b.title} (${b.mult}x)`),
     rhythm: profile.cadence
   };

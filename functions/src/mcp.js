@@ -84,7 +84,7 @@ const TOOLS = [
     description: 'For one linked channel: the last 28 days (views, watch time, subscribers gained and lost, average view length, views per day) and the 20 most recent uploads, including scheduled ones with their post time.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, refresh: { type: 'boolean', description: 'Skip the 3-hour cache.' } }), annotations: RO },
   { name: 'get_channel_insights', title: 'What HookLine learned about a channel, and today\'s ideas',
-    description: 'Start here before planning, writing or scheduling for a linked channel. Returns the playbook HookLine learned from the channel\'s own results: rules to follow (which pillars to lean into, title length, tag count, posting windows, a mix for the next 5 uploads with one test slot), how its recent uploads did on real metrics (worked or not, why, against the model\'s forecast), the model\'s accuracy, and what works across the niche from public data. Also the raw profile (pillars with rising or cooling trends, drivers, best windows, formats, rhythm, breakouts) and today\'s 3 ideas with view forecasts. The channel\'s learning is private to this account.',
+    description: 'Start here before planning, writing or scheduling for a linked channel. Returns the playbook HookLine learned from the channel\'s own results: rules to follow (which pillars to lean into, title length, tag count, posting windows learned separately for Shorts and longform (each window has a format), a mix for the next 5 uploads with one test slot), how its recent uploads did on real metrics (worked or not, why, against the model\'s forecast), the model\'s accuracy, and what works across the niche from public data. Also the raw profile (pillars with rising or cooling trends, drivers, best windows, formats, rhythm, breakouts) and today\'s 3 ideas with view forecasts. The channel\'s learning is private to this account.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, relearn: { type: 'boolean', description: 'Re-read the channel now (latest uploads and analytics) and retrain before answering. HookLine also relearns every channel daily.' } }), annotations: RO },
   { name: 'check_channel_setup', title: 'Check a channel\'s settings and playlists for gaps',
     description: 'Runs (or returns today\'s) HookLine channel setup check for a linked channel: a score, what is missing in the channel settings, playlists and uploads, and the fixes HookLine wrote. Fixes are applied from the HookLine app. A new check uses one AI brief.',
@@ -192,11 +192,13 @@ const HANDLERS = {
     const r = await AI.packs(deps, user, { ctxs, past, channel: a.channel_id });
     const at = deps.now || Date.now(), out = [];
     // The channel's own best windows (learned from its uploads, in its time zone) come before the niche's.
-    let own = [];
-    if (r.learned && r.learned.channelId) { try { const pr = await deps.store.get(Learn.pkey(user.uid, r.learned.channelId)); const otz = (pr && pr.tz) || user.tz || tz, ooff = tzOffset(otz) || 0;
-      own = ((pr && pr.best) || []).filter(b => b.mult >= 1.1).map(b => ({ d: b.d, b: b.b, avg: b.mult, n: b.n, mine: true, at: nextAt(b.d, b.b * 3, ooff, at) })); } catch (e) { own = []; } }
+    let pr = null;
+    if (r.learned && r.learned.channelId) { try { pr = await deps.store.get(Learn.pkey(user.uid, r.learned.channelId)); } catch (e) { pr = null; } }
     for (const c of ctxs) {
       const g = r.packs.find(p => p.format === c.fmt) || r.packs[ctxs.indexOf(c)] || r.packs[0];
+      // The channel's own windows for THIS format come first (older profiles without the split only add niche windows).
+      const ooff = tzOffset((pr && pr.tz) || user.tz || tz) || 0;
+      const own = ((pr && pr.bestBy && pr.bestBy[c.fmt]) || []).filter(b => b.mult >= 1.1).map(b => ({ d: b.d, b: b.b, avg: b.mult, n: b.n, mine: true, at: nextAt(b.d, b.b * 3, ooff, at) }));
       const slots = [...own, ...c.slots.map(s => ({ ...s, at: nextAt(s.d, s.b * 3, off, at) }))].slice(0, 5);
       const best = slots.map(s => ({ label: `${HLE.DAYS[s.d]} ${HLE.blk(s.b, true)}${s.mine ? ' (your channel)' : ''}`, next: fmtLocal(s.at, tz), avg: s.avg, n: s.n, source: s.mine ? 'channel' : 'niche' }));
       const first = slots[0];

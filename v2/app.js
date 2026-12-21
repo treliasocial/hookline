@@ -1383,8 +1383,15 @@ function learnedHTML(ch, d, busy) {
     ${pb.model ? `<p class="note" style="margin:8px 0 0">${esc(pb.model.summary)}</p>` : ''}</div>` : '';
   const rules = pb && pb.rules.length ? `<div class="lr-sec"><h5>What HookLine follows when it writes for you</h5><ul class="lr-rules">${pb.rules.filter(r => !/^Recent uploads/.test(r)).slice(0, 6).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
     <p class="note" style="margin:6px 0 0">Packs, ideas, titles and descriptions follow these. Your channel's learning stays in your account.</p></div>` : '';
-  const wins = p.best.filter(b => b.mult >= 1.1);
-  const best = wins.length ? `<div class="lr-sec"><h5>Your best posting times</h5>${wins.map(b => `<div class="lr-kv"><span>${esc(slotTxt(b))}</span><span class="v${b.mult >= 1.2 ? ' up' : ''}">${esc(xUsual(b.mult))}</span></div>`).join('')}<p class="note" style="margin:6px 0 0">From your own videos, in your time zone (${esc(TZ)}).</p></div>` : '';
+  // Shorts and longform find their audience at different times, so each gets its own windows.
+  const rows = ws => ws.map(b => `<div class="lr-kv"><span>${esc(slotTxt(b))}${b.n ? ` <span class="note">(${b.n} videos)</span>` : ''}</span><span class="v${b.mult >= 1.2 ? ' up' : ''}">${esc(xUsual(b.mult))}</span></div>`).join('');
+  const fmtWins = (k, label) => { const ws = (p.bestBy[k] || []).filter(b => b.mult >= 1.1), n = p.formats[k].n;
+    const kind = label === 'Shorts' ? 'Shorts' : 'longform';
+    const why = n < 6 ? `Only ${n} ${label === 'Shorts' ? (n === 1 ? 'Short' : 'Shorts') : 'longform video' + (n === 1 ? '' : 's')} so far, too few to tell. HookLine uses the niche's ${kind} times until it has 6.`
+      : `No time stands out yet: no day and time has 2 or more of your ${label === 'Shorts' ? 'Shorts' : 'longform videos'} doing better than usual. HookLine uses the niche's ${kind} times for now.`;
+    return ws.length ? `<p class="lr-sub">${label}</p>${rows(ws)}` : n ? `<p class="lr-sub">${label}</p><p class="note" style="margin:2px 0 4px">${why}</p>` : ''; };
+  const winHTML = p.bestBy ? fmtWins('short', 'Shorts') + fmtWins('long', 'Longform') : rows(p.best.filter(b => b.mult >= 1.1));
+  const best = winHTML ? `<div class="lr-sec"><h5>Your best posting times</h5>${winHTML}<p class="note" style="margin:6px 0 0">From your own videos, in your time zone (${esc(TZ)})${p.bestBy ? '' : ', Shorts and longform together. Press Relearn to split them'}.</p></div>` : '';
   const f = p.formats, fl = (k, l) => f[k].n ? `<div class="lr-kv"><span>${l} <span class="note">(${f[k].n} videos)</span></span><span class="v">${esc(num(f[k].medViews))} typical views${f[k].retention ? `, ${f[k].retention}% viewed` : ''}</span></div>` : '';
   const fm = f.short.n || f.long.n ? `<div class="lr-sec"><h5>Shorts and longform</h5>${fl('short', 'Shorts')}${fl('long', 'Longform')}</div>` : '';
   const c = p.cadence, rh = [c.perWeek ? `About ${c.perWeek >= 1 ? Math.round(c.perWeek) : c.perWeek} upload${c.perWeek >= 1.5 ? 's' : ''} a week` : '', c.daysSinceLast != null ? `last one ${c.daysSinceLast < 1 ? 'today' : Math.round(c.daysSinceLast) + ' day' + (Math.round(c.daysSinceLast) === 1 ? '' : 's') + ' ago'}` : '', c.nextScheduled ? `next scheduled ${fmtWhen(c.nextScheduled)}` : 'nothing scheduled on YouTube'].filter(Boolean).join(', ');
@@ -1438,7 +1445,7 @@ async function planIdea(i, btn) {
   try {
     const scan = SCAN && SCAN.q.toLowerCase() === niche.toLowerCase() && Date.now() - SCAN.at < 6 * 36e5 ? SCAN : await getScan(niche, 30, false);
     const p = prof(), A = analyze(scan);
-    const own = d.profile.best.filter(b => b.mult >= 1.1), best = own.length ? own : (A.F[x.format] || A.F.all).heat.best;
+    const own = (d.profile.bestBy ? d.profile.bestBy[x.format] || [] : []).filter(b => b.mult >= 1.1), best = own.length ? own : (A.F[x.format] || A.F.all).heat.best;
     const sl = planSlots({ days: p.days, hour: p.hour ?? 18, span: 21, best, fmt: x.format })[0];
     if (!sl) { toast('Every slot in the next 3 weeks is taken. Open the calendar to make room.'); return; }
     const c = { ...context(scan, x.format, niche), days: p.days, hour: p.hour ?? 18, chan: p.chan || d.profile.channel.title };
