@@ -1,7 +1,9 @@
 /* HookLine Cloud Functions entry. One HTTPS function, "api", serves the web app API, OAuth,
-   the Stripe webhook and the MCP connector. Setup steps: docs/LAUNCH.md. */
+   the Stripe webhook and the MCP connector; "relearn" retrains every linked channel's learning daily.
+   Setup steps: docs/LAUNCH.md. */
 'use strict';
 const { onRequest } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -18,7 +20,7 @@ const GOOGLE_CLIENT_SECRET = defineSecret('GOOGLE_CLIENT_SECRET');
 const TOKEN_KEY = defineSecret('TOKEN_KEY');
 
 let app;
-function build() {
+function deps() {
   const sk = STRIPE_SECRET_KEY.value();
   const stripe = /^(sk|rk)_(live|test)_/.test(sk || '') ? new (require('stripe'))(sk) : null;
   const env = {
@@ -31,8 +33,13 @@ function build() {
     PRICE_CREATOR_MONTH: process.env.PRICE_CREATOR_MONTH, PRICE_CREATOR_YEAR: process.env.PRICE_CREATOR_YEAR,
     PRICE_STUDIO_MONTH: process.env.PRICE_STUDIO_MONTH, PRICE_STUDIO_YEAR: process.env.PRICE_STUDIO_YEAR
   };
-  return createApp({ env, stripe, store: new FirestoreStore(getFirestore()), verifyIdToken: t => getAuth().verifyIdToken(t), fetch: globalThis.fetch });
+  return { env, stripe, store: new FirestoreStore(getFirestore()), verifyIdToken: t => getAuth().verifyIdToken(t), fetch: globalThis.fetch };
 }
 
 exports.api = onRequest({ region: 'us-central1', secrets: [YOUTUBE_API_KEY, GEMINI_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, GOOGLE_CLIENT_SECRET, TOKEN_KEY], memory: '512MiB', timeoutSeconds: 540, concurrency: 40, invoker: 'public' },
-  (req, res) => { app = app || build(); return app(req, res); });
+  (req, res) => { app = app || createApp(deps()); return app(req, res); });
+
+// Daily relearn: every linked channel is re-read and its model retrained overnight, so the learning follows the
+// channel even when nobody opens the app. It only reads niche scans already made (no new YouTube searches).
+exports.relearn = onSchedule({ schedule: 'every day 03:17', timeZone: 'America/Chicago', region: 'us-central1', secrets: [YOUTUBE_API_KEY, GEMINI_API_KEY, GOOGLE_CLIENT_SECRET, TOKEN_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET], memory: '512MiB', timeoutSeconds: 540 },
+  async () => { const r = await require('./src/learn').relearnAll(deps()); console.log('relearn', JSON.stringify(r)); });

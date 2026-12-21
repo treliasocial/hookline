@@ -199,7 +199,7 @@ async function list(deps, user) {
 
 async function dropLink(deps, uid, id) {
   ACCESS.delete(uid + '|' + id);
-  for (const k of [chPath(uid, id), `ytcache/${uid}_${id}`, `chprofiles/${uid}_${id}`, `chdaily/${uid}_${id}`, `chaudits/${uid}_${id}`]) await deps.store.del(k);
+  for (const k of [chPath(uid, id), `ytcache/${uid}_${id}`, `chprofiles/${uid}_${id}`, `chdaily/${uid}_${id}`, `chaudits/${uid}_${id}`, `chvids/${uid}_${id}`]) await deps.store.del(k);
 }
 async function disconnect(deps, user, id) {
   const c = await deps.store.get(chPath(user.uid, id));
@@ -335,6 +335,8 @@ async function finishUpload(deps, user, uploadId, { videoId }) {
   if (!v || (v.snippet && v.snippet.channelId && v.snippet.channelId !== ch.id)) throw new ApiError(404, 'notfound', 'YouTube doesn\'t show that video on this channel.');
   await store.set(path, { status: 'done', videoId, doneAt: now, session: null }, { merge: true });
   await store.del(`ytcache/${user.uid}_${ch.id}`);
+  // A new upload: relearn on next use so it gets its forecast and joins the channel's results.
+  const pk = `chprofiles/${user.uid}_${String(ch.id).replace(/[^\w-]/g, '')}`; if (await store.get(pk)) await store.set(pk, { dirty: true }, { merge: true });
   return { videoId, channelId: ch.id, url: 'https://youtu.be/' + videoId, studioUrl: `https://studio.youtube.com/video/${videoId}/edit`, privacy: (v.status || {}).privacyStatus || u.privacy, publishAt: (v.status || {}).publishAt || u.publishAt };
 }
 
@@ -451,9 +453,11 @@ async function optimize(deps, user, id, videoId, { niche } = {}) {
     q = String(r.value.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || video.title.slice(0, 40);
   }
   const { scan } = await scanNiche(deps, user, { q, days: 30 });
+  const L = await require('./ai').learning(deps, user, { channel: ch.id, niche: q });
   await charge(deps.store, user, 'insights', 1, { now: deps.now });
   try {
     const fmt = video.isShort ? 'short' : 'long', research = HLE.research(HLE.scanContext(scan, fmt, { niche: q, chan: ch.title }));
+    const tMax = L.pb ? L.pb.titleMax : 70, tg = L.pb && L.pb.tags ? L.pb.tags : { min: 12, max: 20 };
     const Y = new Date(deps.now || Date.now()).getFullYear();
     const prompt = `You are a YouTube packaging strategist. Improve the title, description, tags and category of one EXISTING video on the channel "${ch.title}" so more of the right viewers click it, using the live research from its niche ("${q}") below. Keep it truthful to what the video actually is: never promise anything the current title and description don't support. Original wording only; never copy another video's title.
 
@@ -462,15 +466,17 @@ ${JSON.stringify({ title: video.title, description: video.description.slice(0, 3
 
 Niche research (live YouTube data: breakouts, fast-rising videos, frequent keywords, title patterns):
 ${JSON.stringify(research)}
-
+${HLE.learnedBlock(L.pb)}${L.extra}
 Return:
 - niche: the niche in 2-4 words.
-- titles: exactly 3 options, each under 70 characters, each using a pattern that is working in the research (curiosity or a concrete stake, a number or timeframe where it fits, one word in CAPS at most). "why" names the research signal it follows, in one short sentence.
+- titles: exactly ${L.usable ? 5 : 3} options${L.usable ? ' (HookLine scores them against this channel\'s results and keeps the best 3)' : ''}, each under ${tMax} characters, each using a pattern that is working in the research (curiosity or a concrete stake, a number or timeframe where it fits, one word in CAPS at most). "why" names the research signal it follows, in one short sentence.
 - description: ${video.isShort ? 'one or two short lines with the main keyword, then the hashtags' : 'a CTA line first, then 3-4 short paragraphs with natural keyword phrases (include ' + Y + ' once), keep any chapters/timestamps from the current description exactly as they are, then the hashtags'}. Under 4,500 characters.
-- tags: 12-20 lowercase tags from the research keywords that truly fit this video, under 450 characters total.
+- tags: ${tg.min}-${tg.max} lowercase tags from the research keywords that truly fit this video, under 450 characters total.
 - hashtags: exactly 3, each starting with #.
 - categoryId: the best YouTube category id as a string, one of ${JSON.stringify(CATEGORY_IDS)}. categoryWhy: one short sentence.
-- notes: 2-4 short, specific tips about this video's packaging (thumbnail text, first line, pinned comment), based on the research.`;
+- notes: 2-4 short, specific tips about this video's packaging (thumbnail text, first line, pinned comment), based on the research.
+
+${HLE.VOICE}`;
     const r = await geminiJSON(deps, { prompt, schema: OPT_SCHEMA, temp: 0.8, tier: user.role === 'admin' ? 'flash' : require('../shared/plans.js').planOf(user.plan).model });
     const v = r.value;
     const out = {
@@ -484,6 +490,13 @@ Return:
       research: { breakouts: research.breakouts ? research.breakouts.slice(0, 3) : undefined }
     };
     if (!out.titles.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
+    const pm = await require('./voice').polish(deps, [...out.titles.map((t, i) => ({ id: 't' + i, text: t.title, kind: 'title' })), { id: 'd', text: out.description }], { titleMax: tMax, channel: ch.title });
+    out.titles.forEach((t, i) => { t.title = pm.get('t' + i) || t.title; }); if (pm.has('d')) out.description = pm.get('d');
+    const rank = require('./ai').rank;
+    out.titles = out.titles.map((t, i) => { const k = rank(L, { title: t.title, tags: out.tags, isShort: video.isShort, dur: video.dur }); return { ...t, i, s: k.score, forecast: k.forecast ? k.forecast.mult : undefined }; })
+      .sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 3).map(({ i, s, ...t }) => t);
+    if (L.pb && L.pb.tags) out.tags = out.tags.slice(0, L.pb.tags.max);
+    out.learned = L.pb ? { channel: L.pb.channel, rules: L.pb.rules.slice(0, 4) } : null;
     return out;
   } catch (e) { await refund(deps.store, user, 'insights', 1, deps.now); throw e; }
 }

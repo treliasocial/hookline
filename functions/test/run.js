@@ -239,6 +239,7 @@ const YouTube = require('../src/youtube');
   const numEff = prof.drivers.find(d => d.key === 'num'); assert.ok(numEff && numEff.effect > 50, JSON.stringify(prof.drivers)); ok('the regression learns that number titles win on this channel');
   assert.ok(prof.breakouts.length >= 1 && prof.breakouts[0].mult >= 1.5); assert.equal(prof.formats.short.n + prof.formats.long.n, 23); assert.ok(prof.cadence.perWeek > 0); assert.equal(prof.history.length, 1); ok('breakouts, formats, rhythm and history are learned');
   assert.equal(r.json.daily.ideas.length, 3); assert.ok(r.json.daily.focus); ok('today\'s 3 ideas come with a focus');
+  { const rid = r.json.daily.ideas.find(x => x.rides); assert.ok(rid && rid.rides.views > 0 && rid.rides.url.includes(rid.rides.id) && !rid.rides.id.startsWith('own'), JSON.stringify(r.json.daily.ideas)); assert.ok(r.json.daily.ideas.filter(x => x.rides).length === 1); ok('an idea that rides a trend names a real video from the niche scan, with its views and age'); }
   const insB = (await call('GET', '/api/me', { token: 'tokA' })).json.used;
   const gemB = counts().geminiCalls; r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.equal(counts().geminiCalls, gemB); ok('profile and ideas are cached for the day');
   { const at0 = r.json.profile.at; await new Promise(res => setTimeout(res, 5));
@@ -247,6 +248,52 @@ const YouTube = require('../src/youtube');
     ok('Relearn re-reads the channel, and topics use every public and scheduled video'); }
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/ideas', { token: 'tokA', body: {} }); assert.equal(r.json.daily.ideas.length, 3);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.insights, insB.insights + 1); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.scans, insB.scans); ok('new ideas use one brief and no scans');
+  // The learning loop: a cross-validated model, forecasts, grades on real results, the playbook, and the
+  // niche learning that only ever sees public scan data.
+  {
+    const Learn = require('../src/learn'), Model = require('../src/model'), Global = require('../src/globalml'), Voice = require('../src/voice'), MCPm = require('../src/mcp'), HLE = require('../shared/engine.js');
+    const noNested = (o, path = '') => { if (Array.isArray(o)) o.forEach((x, i) => { assert.ok(!Array.isArray(x), 'nested array at ' + path); noNested(x, path + '.' + i); }); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) noNested(v, path + '.' + k); };
+    const pb0 = r.json.playbook;
+    const pr = await store.get('chprofiles/alice_' + G.channel);
+    assert.ok(pr.model && pr.model.n === 23 && typeof pr.model.cvR2 === 'number' && pr.model.lambda > 0); ok('the channel model trains with a cross-validated ridge strength');
+    assert.ok(pr.model.cvR2 > 30, 'cvR2 ' + pr.model.cvR2); ok('the model predicts views on uploads it has not seen (held-out accuracy ' + pr.model.cvR2 + '%)');
+    const led = await store.get('chvids/alice_' + G.channel);
+    assert.ok(led && led.v.own5vvvvvvv.snaps.length >= 1 && led.v.own0vvvvvvv.pred && led.v.own0vvvvvvv.pred.m > 0); ok('uploads get view snapshots, and the scheduled one a forecast before its results exist');
+    assert.ok(pr.recent.length >= 5 && pr.recent.every(g => ['worked', 'as usual', 'underperformed'].includes(g.result) && Array.isArray(g.why) && Array.isArray(g.quality))); ok('recent uploads are graded on real results, with why');
+    noNested(pr); noNested(led); ok('stored learning has no nested arrays, so Firestore can store it');
+    assert.ok(pb0 && pb0.rules.length >= 3 && pb0.mix.some(m => m.pillar === 'New angle') && pb0.mix.reduce((a, m) => a + m.uploads, 0) === 5, JSON.stringify(pb0 && pb0.mix)); ok('the playbook turns the learning into rules and a 5-upload mix with one test slot');
+    assert.ok(pb0.rules.some(x => /number/i.test(x)), JSON.stringify(pb0.rules)); assert.ok(pb0.model && pb0.model.summary); ok('the playbook carries what the model found and how far to trust it');
+    const fNum = Model.predict(pr.model, { title: 'Stickman robot fight 9 rounds', isShort: true }), fNo = Model.predict(pr.model, { title: 'Stickman robot fight tour', isShort: true });
+    assert.ok(fNum.mult > fNo.mult * 1.5, JSON.stringify([fNum, fNo])); ok('forecasts follow what the channel\'s results show');
+    const mi = await MCPm.HANDLERS.get_channel_insights({ store, env: ENV, fetch: fakeFetch }, { uid: 'alice', plan: 'free', role: 'user' }, {});
+    assert.ok(mi.playbook && mi.playbook.rules.length && mi.nicheLearning && !mi.model && !mi.history && mi.today.ideas.length === 3); ok('the connector returns the playbook first, without the raw model');
+    { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0, packs: 0 }; await store.set('usage/alice', u); }
+    const ctxP = { niche: 'stickman animation', fmt: 'short', chan: 'stickman animation', days: [], hour: 18, style: 'stickman', kws: [], pats: [], bo: [], trend: [] };
+    let rp = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'pack', ctxs: [ctxP] } }); assert.equal(rp.status, 200, rp.text);
+    const pk = rp.json.packs[0];
+    assert.equal(pk.learned && pk.learned.channel, 'RedLion Animations'); assert.equal(pk.titles.length, 3); ok('packs in the channel\'s niche follow its learning');
+    assert.ok(pk.forecast && pk.forecast.mult > 0 && /\d/.test(pk.titles[0]), JSON.stringify([pk.titles, pk.forecast])); ok('pack titles are ranked by the channel model\'s forecast');
+    assert.equal(HLE.voiceCheck(pk.description).length, 0, pk.description); assert.ok(pk.description.includes('#a') && !pk.titles.some(t => /get ready/i.test(t))); ok('AI-sounding phrases are rewritten, hashtags kept');
+    assert.ok(pk.titles.every(t => [...t].length <= pk.learned.titleMax)); ok('titles fit the learned length');
+    rp = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'pack', ctxs: [{ ...ctxP, niche: 'pasta cooking', chan: 'pasta cooking' }] } }); assert.equal(rp.json.packs[0].learned, null); ok('a niche that is not the channel\'s gets no channel learning');
+    const vm = await Voice.polish({ store, env: ENV, fetch: fakeFetch }, [{ id: 'a', text: 'Get ready to dive into an epic journey — wow!!' }, { id: 'b', text: 'I made my stickman fight 10 robots.' }]);
+    assert.equal(HLE.voiceCheck(vm.get('a')).length, 0, vm.get('a')); assert.equal(vm.get('b'), 'I made my stickman fight 10 robots.'); ok('the writing check rewrites AI-sounding lines and leaves natural ones alone');
+    const gdocs = await store.list('globalml', { limit: 50 });
+    assert.ok(gdocs.some(d => d.key === 'niche_stickman-animation') && gdocs.some(d => /^cat_\d+$/.test(d.key))); ok('fresh public scans feed niche and category learning');
+    assert.ok(gdocs.every(d => Object.keys(d.s || {}).every(id => !id.startsWith('own')))); ok('niche learning never contains a linked channel\'s videos');
+    assert.ok(gdocs.every(d => Object.values(d.s || {}).every(x => Object.keys(x).every(k => ['t', 'sh', 'd', 'sub', 'v', 'a', 'tg', 'c', 'at', 'q'].includes(k))))); ok('niche learning stores public numbers only');
+    const synth = [...Array(120)].map((_, i) => ({ t: (i % 2 ? 'Top 10 ' : '') + 'cat video ' + (i % 3 ? 'funny' : 'cute'), sh: i % 4 ? 1 : 0, d: 40, sub: 1000 + i * 10, v: (i % 2 ? 3000 : 1000) * (1 + (i % 5) / 10), a: 48 + i, tg: 5 }));
+    const gm = Global.train(synth, ['cat']); assert.ok(gm && gm.effects.some(e => e.key === 'num' && e.effect > 100), JSON.stringify(gm && gm.effects)); ok('the niche model learns what works across creators');
+    await store.set('globalml/niche_old-test', { key: 'niche_old-test', s: { old1: { t: 'x', sh: 1, d: 30, sub: 1, v: 1, a: 1, tg: 0, at: Date.now() - 40 * 864e5 } } });
+    await Global.absorb({ store, now: Date.now() }, { q: 'old test', videos: [1, 2, 3].map(i => ({ id: 'pub' + i, title: 'Video ' + i, views: 10, subs: 5, ageH: 30, dur: 30, isShort: true, tags: [], cat: '1' })) });
+    const od = await store.get('globalml/niche_old-test'); assert.ok(!od.s.old1 && od.s.pub1); ok('niche samples older than 30 days are dropped');
+    const at1 = (await store.get('chprofiles/alice_' + G.channel)).at; await new Promise(res => setTimeout(res, 5));
+    await store.set('chprofiles/alice_' + G.channel, { dirty: true }, { merge: true });
+    r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.ok(r.json.profile.at > at1 && !r.json.profile.dirty); ok('a finished upload makes the next visit relearn');
+    await store.set('chprofiles/alice_' + G.channel, { at: Date.now() - 13 * 36e5 }, { merge: true });
+    const rr = await Learn.relearnAll({ store, env: ENV, fetch: fakeFetch, now: Date.now() }); assert.ok(rr.learned >= 1, JSON.stringify(rr)); ok('the daily job relearns linked channels');
+    const rr2 = await Learn.relearnAll({ store, env: ENV, fetch: fakeFetch, now: Date.now() }); assert.equal(rr2.learned, 0); ok('channels learned in the last 12 hours are skipped');
+  }
   // Studio: trend ideas, the creator's own idea checked, and a script.
   const ctxI = { niche: 'stickman animation', fmt: 'short', chan: 'stickman animation', days: [], hour: 18, style: 'talking', make: 'film', kws: ['robot'], pats: [], bo: [{ title: 'Stickman vs Giant Robot', views: 2100000, ratio: 40, ageH: 48 }], trend: [], n: 30 };
   { const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0, packs: 0 }; await store.set('usage/alice', u); }
@@ -259,7 +306,7 @@ const YouTube = require('../src/youtube');
   r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
-  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
   { const cn = (await call('GET', '/api/connections', { token: 'tokA' })).json; assert.equal(cn.tools.length, require('../src/mcp').TOOLS.length); assert.ok(cn.tools.some(t => t.name === 'upload_video')); ok('AI connections lists every tool the server has'); }
   // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
   { const rev0 = G.revoked.length;
@@ -332,7 +379,7 @@ const YouTube = require('../src/youtube');
   assert.equal((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels[0].status, 'reauth'); ok('revoked access asks to reconnect');
   G.dead.delete(G.channel);
   r = await call('DELETE', '/api/youtube/channels/' + G.channel, { token: 'tokA' }); assert.equal(r.json.ok, true);
-  assert.deepEqual((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels, []); assert.ok(G.revoked.includes('1//r.' + G.channel)); assert.equal(await store.get('ytcache/alice_' + G.channel), null); ok('disconnect revokes Google access and deletes the data');
+  assert.deepEqual((await call('GET', '/api/youtube/channels', { token: 'tokA' })).json.channels, []); assert.ok(G.revoked.includes('1//r.' + G.channel)); assert.equal(await store.get('ytcache/alice_' + G.channel), null); assert.equal(await store.get('chvids/alice_' + G.channel), null); assert.equal(await store.get('chprofiles/alice_' + G.channel), null); ok('disconnect revokes Google access and deletes the data, learning included');
   await assert.rejects(YouTube.connect({ env: { PUBLIC_URL: B }, store }, { uid: 'x', plan: 'free' }), e => e.code === 'config'); ok('missing Google setup gives a clear error');
 
   // Sample checkout (no Stripe yet): pay with a test card, plan switches on, ends after 7 days or when switched off

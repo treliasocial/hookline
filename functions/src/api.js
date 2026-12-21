@@ -14,7 +14,7 @@ const { ApiError, HLPlans } = core;
 
 const VERSION = '2.0.0';
 // What this server can do. The app only shows a feature once the live server lists it, so the app can ship before a deploy.
-const FEATURES = ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3'];
+const FEATURES = ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2'];
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function createApp(deps) {

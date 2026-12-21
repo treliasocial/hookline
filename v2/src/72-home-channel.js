@@ -62,6 +62,8 @@ function todayHTML(ch, d, busy, err) {
       <h4>${esc(x.title)}</h4>
       ${x.hook ? `<p class="hi-hook">Opening: “${esc(x.hook)}”</p>` : ''}
       <p class="hi-why">${esc(x.why)}</p>
+      ${x.rides ? `<p class="hi-rides">Rides <a href="${esc(x.rides.url)}" target="_blank" rel="noopener">“${esc(x.rides.title)}”</a>: ${esc(num(x.rides.views))} views, ${esc(x.rides.ageDays < 1 ? 'today' : Math.round(x.rides.ageDays) + ' day' + (Math.round(x.rides.ageDays) === 1 ? '' : 's') + ' old')}${x.rides.timesSubs ? `, ${esc(fx(x.rides.timesSubs))} its channel's subscribers` : ''}</p>` : ''}
+      ${x.forecast ? `<p class="hi-fc">Forecast: ${x.forecast >= 0.9 && x.forecast <= 1.1 ? 'about your typical views' : `about ${esc(fx(x.forecast))} your typical views`}${(x.forecastWhy || []).length ? `, from ${esc(x.forecastWhy.join(' and '))}` : ''}</p>` : ''}
       <div class="row">${x.planned ? `<a class="btn sm" href="#calendar">${ic('cal')}Planned for ${esc(fmtWhen(x.planned))}</a>` : `<button class="btn sm pri" data-act="hi-write" data-i="${i}">${ic('studio')}Write pack</button><button class="btn sm" data-act="hi-plan" data-i="${i}">${ic('cal')}Plan it</button>`}</div></li>`).join('')}</ul>
     <p class="note fine-dark">New ideas arrive every morning, built from ${esc(ch.title)}'s own results${y.trending ? ' and what\'s breaking out in “' + esc(y.niche) + '” right now' : ''}.</p></div>`;
 }
@@ -69,10 +71,17 @@ function todayHTML(ch, d, busy, err) {
 function learnedHTML(ch, d, busy) {
   if (!d) return '';
   const p = d.profile, ago = since((Date.now() - p.at) / 36e5);
-  const pills = p.pillars.length > 1 ? `<div class="lr-sec"><h5>Content pillars</h5>${p.pillars.map(x => `<div class="pill-row"><span class="pr-nm">${esc(x.name)}</span><span class="pr-bar" role="img" aria-label="${x.share}% of uploads"><i style="width:${Math.max(4, x.share)}%"></i></span><span class="pr-m${x.mult >= 1.2 ? ' up' : x.mult <= 0.8 ? ' down' : ''}">${esc(xUsual(x.mult))}</span></div>`).join('')}
+  const pills = p.pillars.length > 1 ? `<div class="lr-sec"><h5>Content pillars</h5>${p.pillars.map(x => `<div class="pill-row"><span class="pr-nm">${esc(x.name)}</span><span class="pr-bar" role="img" aria-label="${x.share}% of uploads"><i style="width:${Math.max(4, x.share)}%"></i></span><span class="pr-m${x.mult >= 1.2 ? ' up' : x.mult <= 0.8 ? ' down' : ''}">${esc(xUsual(x.mult))}</span>${x.trend === 'rising' || x.trend === 'cooling' ? `<span class="pr-tr ${x.trend === 'rising' ? 'up' : 'down'}">${x.trend === 'rising' ? 'Rising lately' : 'Cooling lately'}${x.recent ? `: newest uploads ${esc(xUsual(x.recent))}` : ''}</span>` : ''}</div>`).join('')}
     <p class="note" style="margin:6px 0 0">Bar: share of your uploads. Right: typical views against your usual for the same format.</p></div>` : '';
   const drv = `<div class="lr-sec"><h5>What gets views on this channel</h5>${p.drivers.length ? p.drivers.map(x => `<div class="lr-kv"><span>${esc(x.label)} <span class="note">(${x.on} videos)</span></span><span class="v ${x.effect > 0 ? 'up' : 'down'}">${x.effect > 0 ? '+' : '−'}${Math.abs(x.effect)}% views</span></div>`).join('')
     : `<p class="note" style="margin:0">${p.n < 8 ? `HookLine needs at least 8 public videos older than 2 days to tell what drives views. It has ${p.n} so far.` : 'No signal stands out yet: your videos do about the same with or without each one. This fills in as you post.'}</p>`}</div>`;
+  const pb = hasFeat('learn2') && d.playbook;
+  const res = { worked: ['Worked', 'up'], 'as usual': ['As usual', ''], underperformed: ['Below usual', 'down'] };
+  const recent = pb && (pb.recent || []).length ? `<div class="lr-sec"><h5>How your latest uploads did</h5>${pb.recent.slice(0, 5).map(g => `<div class="lr-res"><div class="lr-kv"><span class="t">${esc(g.title)}</span><span class="v ${res[g.result][1]}">${res[g.result][0]}, ${esc(xUsual(g.actual))}</span></div>
+      <p class="note">${[g.predicted ? `Forecast ${esc(fx(g.predicted))}, ${esc(g.vsForecast)}` : '', g.why.length ? esc(g.why.slice(0, 2).join(', ')) : '', g.stall ? esc(g.stall) : '', (g.quality || []).length ? esc(g.quality[0]) : ''].filter(Boolean).join('. ')}</p></div>`).join('')}
+    ${pb.model ? `<p class="note" style="margin:8px 0 0">${esc(pb.model.summary)}</p>` : ''}</div>` : '';
+  const rules = pb && pb.rules.length ? `<div class="lr-sec"><h5>What HookLine follows when it writes for you</h5><ul class="lr-rules">${pb.rules.filter(r => !/^Recent uploads/.test(r)).slice(0, 6).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    <p class="note" style="margin:6px 0 0">Packs, ideas, titles and descriptions follow these. Your channel's learning stays in your account.</p></div>` : '';
   const wins = p.best.filter(b => b.mult >= 1.1);
   const best = wins.length ? `<div class="lr-sec"><h5>Your best posting times</h5>${wins.map(b => `<div class="lr-kv"><span>${esc(slotTxt(b))}</span><span class="v${b.mult >= 1.2 ? ' up' : ''}">${esc(xUsual(b.mult))}</span></div>`).join('')}<p class="note" style="margin:6px 0 0">From your own videos, in your time zone (${esc(TZ)}).</p></div>` : '';
   const f = p.formats, fl = (k, l) => f[k].n ? `<div class="lr-kv"><span>${l} <span class="note">(${f[k].n} videos)</span></span><span class="v">${esc(num(f[k].medViews))} typical views${f[k].retention ? `, ${f[k].retention}% viewed` : ''}</span></div>` : '';
@@ -80,7 +89,7 @@ function learnedHTML(ch, d, busy) {
   const c = p.cadence, rh = [c.perWeek ? `About ${c.perWeek >= 1 ? Math.round(c.perWeek) : c.perWeek} upload${c.perWeek >= 1.5 ? 's' : ''} a week` : '', c.daysSinceLast != null ? `last one ${c.daysSinceLast < 1 ? 'today' : Math.round(c.daysSinceLast) + ' day' + (Math.round(c.daysSinceLast) === 1 ? '' : 's') + ' ago'}` : '', c.nextScheduled ? `next scheduled ${fmtWhen(c.nextScheduled)}` : 'nothing scheduled on YouTube'].filter(Boolean).join(', ');
   return `<div class="panel learned"><div class="panel-h"><span>What HookLine learned</span><span class="num">From ${p.studied || p.n} videos</span></div>
     <div class="lr-sec"><p class="lr-niche">${esc(p.niche || 'Niche not clear yet')}</p>${p.focus ? `<p class="note" style="margin:4px 0 0">${esc(p.focus)}</p>` : ''}${p.niche ? `<button class="btn sm" style="margin-top:10px" data-act="q" data-q="${esc(p.niche)}">${ic('scan')}Scan this niche</button>` : ''}</div>
-    ${pills}${drv}${best}${fm}
+    ${pills}${rules}${recent}${drv}${best}${fm}
     <div class="lr-sec"><h5>Upload rhythm</h5><p style="margin:0;font-size:13px">${esc(rh.charAt(0).toUpperCase() + rh.slice(1))}.</p></div>
     <div class="lr-foot"><span class="note">${p.confidence === 'high' ? 'Plenty of videos to learn from.' : p.confidence === 'medium' ? 'Good start. It gets sharper with every upload.' : 'Early read: only a few videos so far.'} Updated ${esc(ago)}.</span>${busy === 'refresh' ? '<button class="btn sm" disabled><span class="spin"></span>Relearning…</button>' : `<button class="btn sm ghost" data-act="hi-refresh" title="Re-reads the channel's latest 50 videos and its analytics">${ic('refresh')}Relearn</button>`}</div></div>`;
 }
@@ -115,7 +124,7 @@ function renderHomeChannel(o, chs) {
 }
 
 /* ---------- acting on an idea ---------- */
-const ideaAngle = x => `Make this exact video idea: "${x.title}". Opening line: "${x.hook}". Keep the title close to this one.`;
+const ideaAngle = x => `Make this exact video idea: "${x.title}". Opening line: "${x.hook}". Keep the title close to this one.${x.rides ? ` It rides what's working in "${x.rides.title}" (${x.rides.views} views, ${x.rides.ageDays} days old): take its format or hook, never its characters or title.` : ''}`;
 function writeIdea(i) {
   const d = HI.data[HI.ch], x = d && d.daily.ideas[+i]; if (!x) return;
   ST.niche = d.profile.niche || ST.niche; ST.fmt = x.format; ST.angle = ideaAngle(x); ST.ideaTitle = x.title;
@@ -134,7 +143,7 @@ async function planIdea(i, btn) {
     const c = { ...context(scan, x.format, niche), days: p.days, hour: p.hour ?? 18, chan: p.chan || d.profile.channel.title };
     let base = null, mode = 'formula';
     if (aiReady() && (unlimited() || left('packs') > 0)) {
-      try { const r = await aiPacks([c], [], ideaAngle(x)); base = r.find(y => y.format === x.format) || r[0]; if (base && base.titles.length && base.idea.name) mode = 'ai'; else base = null; }
+      try { const r = await aiPacks([c], [], ideaAngle(x), HI.ch); base = r.find(y => y.format === x.format) || r[0]; if (base && base.titles.length && base.idea.name) mode = 'ai'; else base = null; }
       catch (e) { if (e.status !== 402) toast(`${aiName()} couldn't write it, so the template engine was used`); }
     }
     if (!base) base = formula(c);

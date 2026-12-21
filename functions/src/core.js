@@ -114,7 +114,7 @@ async function quotaUsed(store, now = Date.now()) { return (await quotaDay(store
 // Scan with the shared 6-hour cache. Returns { scan, cached }.
 // The first scan of a niche each day uses one of the person's scans; other time ranges, regions and
 // refreshes of that niche are free. A refresh within 15 minutes of the last fetch shows that fetch.
-async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en', force = false, free = false }) {
+async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en', force = false, free = false, cachedOnly = false }) {
   const { store, env, fetch, now = Date.now() } = deps;
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!q) throw new ApiError(400, 'input', 'Type a niche to scan.');
@@ -124,6 +124,8 @@ async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en',
   const hit = await store.get(path);
   const age = hit ? now - hit.at : Infinity;
   const useCache = hit && (force ? age < 15 * 6e4 : age < SCAN_TTL);
+  // Background jobs only read scans someone already made (no new YouTube searches), up to 3 days old.
+  if (cachedOnly) { if (hit && age < 3 * 864e5) return { scan: hit.scan, cached: true }; throw new ApiError(404, 'nocache', 'No recent scan of this niche.'); }
   if (!free) await charge(store, user, 'scans', 1, { niche: q, now });
   if (useCache) return { scan: hit.scan, cached: true };
   const qd = await quotaDay(store, now);
@@ -136,6 +138,8 @@ async function scanNiche(deps, user, { q, days = 30, region = 'US', lang = 'en',
   try {
     const scan = await HLE.fetchScan(ytCaller({ key: env.YOUTUBE_API_KEY, fetch, counter }), q, days, region, lang);
     await store.set(path, { key, at: scan.at, scan });
+    // Niche learning absorbs fresh public scans only (globalml.js). It never sees linked-channel data.
+    try { await require('./globalml').absorb(deps, scan); } catch (e) { /* learning must never break a scan */ }
     return { scan, cached: false };
   } catch (e) {
     if (!free) await refund(store, user, 'scans', 1, now, q);

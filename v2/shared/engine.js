@@ -250,7 +250,61 @@
       days: opts.days || [], hour: opts.hour == null ? 18 : opts.hour, tool: opts.tool || 'claude', scanAt: scan ? scan.at : null
     };
   }
-  function packPrompt(ctxs, { past = [], angle } = {}) {
+
+  /* ---------- natural writing ----------
+     Words and shapes that make YouTube text read as AI-written. Every prompt carries VOICE, the server
+     rewrites any line that still has one (functions/src/voice.js), and deslop() fixes the mechanical
+     ones (dashes, emoji strings, stacked !!) everywhere, including packs written with the creator's own key. */
+  const AI_TELLS = ['dive into', 'dive in', 'deep dive', 'delve', 'embark', 'journey', 'unleash', 'unlock the', 'elevate', 'game-changer', 'game changer',
+    'mind-blowing', 'mind blowing', 'jaw-dropping', 'jaw dropping', 'buckle up', 'get ready', "you won't believe", 'look no further', "in today's video",
+    'in this video, we', 'in this video we', "whether you're", 'testament to', 'tapestry', 'realm', 'ever-evolving', 'cutting-edge', 'seamless', 'next level',
+    'like never before', 'rollercoaster', 'roller coaster', 'thrilling', 'captivating', 'masterpiece', 'spine-chilling', 'heart-pounding', 'edge of your seat',
+    'stay tuned', 'smash that', 'hit that subscribe', "don't forget to like", 'showcase', 'showcasing', 'witness', 'behold', 'prepare to be', 'unforgettable',
+    'must-watch', 'explore the world of', 'fascinating', 'intricate', 'vibrant', 'bustling', 'navigate the', 'foster', 'leverage', 'harness', 'meticulous',
+    'embrace', 'symphony', 'whimsical', 'enchanting', 'breathtaking', 'awe-inspiring', 'nail-biting', 'action-packed', 'laugh-out-loud', 'join us as',
+    'ever wondered', 'are you ready', "let's dive", 'epic adventure', 'thrill ride', 'wild ride', 'hilarious adventure', 'level up your', "we've got you covered",
+    'sit back and', 'grab your popcorn', 'like and subscribe for more', 'unravel', 'uncover the secrets', 'the stakes have never been higher', 'chaos ensues'];
+  const esc_ = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]");
+  const TELL_RE = AI_TELLS.map(w => [w, new RegExp('(^|[^\\p{L}])' + esc_(w) + '(?![\\p{L}])', 'iu')]);
+  const SHAPES = [
+    ['"not just X, it\'s Y"', /\bnot (just|only) [^.!?\n]{1,60}?,? (it['’]s|but|it is)\b/i],
+    ['"it\'s not about X, it\'s about Y"', /\bit['’]?s not (just |really )?about\b[^.!?\n]{1,60}\bit['’]?s about\b/i],
+    ['a rhetorical opener', /(^|\n)\s*(ever wondered|have you ever wondered|what if i told you|are you ready|imagine a world)/i],
+    ['"In this video"', /(^|\n)\s*in (this|today['’]s) (video|short|episode)\b/i]
+  ];
+  const EMOJI_RUN = /(?:\p{Extended_Pictographic}\uFE0F?\s*){3,}/gu;
+  // What still reads as AI-written in a piece of text: phrase names, for the rewrite step and the tests.
+  function voiceCheck(text) {
+    const t = String(text || ''), out = [];
+    for (const [w, re] of TELL_RE) if (re.test(t)) out.push(w);
+    for (const [name, re] of SHAPES) if (re.test(t)) out.push(name);
+    if (/[—–]/.test(t)) out.push('dashes');
+    if (/!{2,}/.test(t) || (t.match(/!/g) || []).length > 2) out.push('too many !');
+    if ((t.match(/\p{Extended_Pictographic}/gu) || []).length > 3 || EMOJI_RUN.test(t)) out.push('emoji strings');
+    EMOJI_RUN.lastIndex = 0;
+    return out;
+  }
+  // Mechanical fixes that never change meaning: dashes, stacked !!, emoji strings, doubled spaces.
+  function deslop(text) {
+    if (typeof text !== 'string') return text;
+    return text
+      .replace(/\s*[—–]\s*(?=\d)/g, '-')
+      .replace(/(\p{L})\s*[—–]\s*(\p{L})/gu, '$1, $2').replace(/\s*[—–]\s*/g, ', ')
+      .replace(/!{2,}/g, '!').replace(/\?{2,}/g, '?')
+      .replace(EMOJI_RUN, m => (m.match(/\p{Extended_Pictographic}\uFE0F?/u) || [''])[0] + ' ')
+      .replace(/, ,/g, ',').replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim();
+  }
+  const VOICE = `HOW TO WRITE (titles, descriptions, loglines, hooks, captions, anything a viewer reads or hears): write like the creator talking to a friend, not like an ad or an AI. Plain everyday words, contractions, short sentences. Say what actually happens with concrete details (who, what, the number, the twist) instead of hype adjectives. First person ("I made...", "my stickman...") where the creator would say it. At most one exclamation mark, no strings of emoji, no em dashes. Never use these words or phrases: ${AI_TELLS.slice(0, 64).map(w => '"' + w + '"').join(', ')}. Never write "not just X, it's Y", "it's not about X, it's about Y", rhetorical openers like "Ever wondered" or "Are you ready", "In this video we", or three adjectives in a row. Read each line out loud in your head: if a real person wouldn't say it, rewrite it.`;
+  /* What HookLine learned from the creator's own channel, as prompt rules. `pb` is the playbook the server
+     builds from the learned profile (functions/src/learn.js playbook()); without it the prompts stay generic. */
+  function learnedBlock(pb) {
+    if (!pb || !(pb.rules || []).length) return '';
+    return `
+WHAT WORKS ON THIS CHANNEL ("${pb.channel}", learned by HookLine from its own ${pb.videos} videos, confidence ${pb.confidence}). This comes from the creator's real results, so it beats general niche advice whenever they disagree:
+${pb.rules.map(r => '- ' + r).join('\n')}
+${(pb.pillars || []).length ? `Content pillars, best first: ${pb.pillars.map(p => `${p.name} (${p.score}x typical views${p.trend !== 'steady' ? ', ' + p.trend : ''})`).join('; ')}. Put the idea inside one of the stronger pillars unless the creator's notes or a source video say otherwise.\n` : ''}`;
+  }
+  function packPrompt(ctxs, { past = [], angle, learned, extra = '', titleCount = 3 } = {}) {
     const c0 = ctxs[0], Y = YEAR();
     angle = angle || ANGLES[Math.floor(Math.random() * ANGLES.length)];
     const style = c0.style === 'custom' ? (c0.custom || 'custom') : c0.style === 'match' && !c0.seed ? 'Match the look of the top videos in this niche.' : STYLE[c0.style] || STYLE.match;
@@ -267,34 +321,36 @@ ${past.length ? `Do NOT repeat or lightly reword these earlier ideas: ${JSON.str
 ` : ''}
 Research (live YouTube data):
 ${JSON.stringify(ctxs.map(research))}
-
+${learnedBlock(learned)}${extra || ''}
 The creator's channel topic (one channel, one topic): "${c0.chan}". Upload schedule: ${c0.days.length ? c0.days.map(d => DAYS[d]).join(', ') + ' at ' + hr(c0.hour, true) : 'not set yet'}.
 
 Follow this growth method exactly. It decides whether views stall after 48 hours:
 1. TREND INSIDE THE NICHE: tie the idea to something people in this niche care about RIGHT NOW. Use trendingNow (fastest-growing videos from the last few weeks) and breakouts as evidence. Set trendTag to "TREND" and in "trend" say which current thing it rides, quoting a title or number from the data. Use "EVERGREEN" only if nothing current fits, and say why.
 2. ONE CHANNEL, ONE TOPIC: the idea must sit inside "${c0.chan}" in every signal: what's on screen, what's said, the title, the thumbnail text and the description. Set onNiche (true/false) and nicheNote (one line). Never drift to another topic to chase a trend.
-3. PACKAGING: exactly 3 titles, each under 70 characters: the pain point or curiosity, a concrete number or timeframe, and a promise; one word in CAPS; the promise can go in parentheses. 1-2 thumbnail concepts: a proof visual of the key moment, ${film ? 'the creator\'s face reacting to it or pointing at it' : 'the channel\'s own character pointing at it'}, 2-3 big words, one bold icon such as a red arrow, a hand-drawn arrow to the exact spot, plain dark background. The thumbnail SHOWS and the title EXPLAINS: thumbText (2-3 words) must not repeat words from the titles.
+3. PACKAGING: exactly ${titleCount} titles${titleCount > 3 ? ' (all different angles; HookLine scores them against this channel\'s results and keeps the best 3)' : ''}, each under ${(learned && learned.titleMax) || 70} characters: the pain point or curiosity, a concrete number or timeframe, and a promise; one word in CAPS; the promise can go in parentheses. 1-2 thumbnail concepts: a proof visual of the key moment, ${film ? 'the creator\'s face reacting to it or pointing at it' : 'the channel\'s own character pointing at it'}, 2-3 big words, one bold icon such as a red arrow, a hand-drawn arrow to the exact spot, plain dark background. The thumbnail SHOWS and the title EXPLAINS: thumbText (2-3 words) must not repeat words from the titles.
 4. HOOK: hookPlan is the opening, step by step. Longform (first 60 seconds): show the payoff first, the relatable struggle, a mirror for the viewer, a reframe ("it was never about A, it's B"), the promise of what they'll see by the end, and a tease of one moment held back. Shorts (first 3 seconds): payoff-first visual in the first second, on-screen text that teases, the struggle.
 5. STRUCTURE: beats with timings (seconds for Shorts, minutes for longform), one idea per chapter, fast pace, short lines. Every beat except the last ends with an open loop into the next ("but that wasn't the worst part…").
 6. END: endScreen names one related follow-up video to send viewers to. No long outro.
 7. DESCRIPTION: Longform: one CTA line first (watch the follow-up / subscribe), then 4-5 short paragraphs restating the hook and promise with natural keyword phrases that include ${Y}, then chapters every 60-90 seconds with plain labels, then the hashtags. Shorts: 2-3 short lines with one natural ${Y} keyword phrase, then the hashtags.
-8. TAGS: 15-25 lowercase tags, year-stamped keyword variants such as "${c0.niche} ${Y}", under 480 characters total. Never other creators' names unless genuinely relevant.${hasSeed ? ' Start from the source video\'s tags.' : ''}
+8. TAGS: ${learned && learned.tags ? `${learned.tags.min}-${learned.tags.max} lowercase tags (this channel's own results favor that count)` : '15-25 lowercase tags'}, year-stamped keyword variants such as "${c0.niche} ${Y}", under 480 characters total. Never other creators' names unless genuinely relevant.${hasSeed ? ' Start from the source video\'s tags.' : ''}
 9. HASHTAGS: exactly 3.${hasSeed ? ' Use the source video\'s hashtags.' : ''}
 10. CONSISTENCY: for longform, shortsCuts lists 3 Shorts to cut from it (the moment and why it works alone). For Shorts, shortsCuts is an empty list.
+
+${VOICE}
 
 Return ONLY JSON matching the schema, one pack per format in the research.`;
   }
   /* ---------- idea research: trend ideas for a niche, or the creator's own idea checked against live data ---------- */
   const IDEA_ITEM = { type: 'OBJECT', required: ['title', 'format', 'angle', 'hook', 'why', 'trendTag'], properties: { title: STR, format: { type: 'STRING', enum: ['short', 'long'] }, angle: STR, hook: STR, why: STR, trendTag: { type: 'STRING', enum: ['TREND', 'EVERGREEN'] } } };
   const IDEAS_SCHEMA = { type: 'OBJECT', required: ['ideas'], properties: { verdict: { type: 'STRING', enum: ['strong', 'promising', 'weak', 'none'] }, summary: STR, evidence: STRS, risks: STRS, ideas: { type: 'ARRAY', items: IDEA_ITEM } } };
-  function ideasPrompt(ctxs, { idea = '', past = [] } = {}) {
+  function ideasPrompt(ctxs, { idea = '', past = [], learned, extra = '' } = {}) {
     const c0 = ctxs[0], film = isFilm(c0), Y = YEAR(), mine = String(idea || '').trim().slice(0, 600);
     const style = c0.style === 'custom' ? (c0.custom || 'custom') : STYLE[c0.style] && c0.style !== 'match' ? STYLE[c0.style] : 'Match what works in this niche.';
     return `You are a YouTube strategist. The creator ${film ? 'films, voices or records their own videos (no AI-generated footage), so every idea must be practical to shoot with a phone or camera and simple editing' : 'makes videos with AI and animation tools'}. Channel topic (one channel, one topic): "${c0.chan || c0.niche}". Style: ${style}. Today is ${new Date().toDateString()}.
 
 Live YouTube research for the "${c0.niche}" niche (breakouts are videos far above their channel's size; trendingNow are the fastest-growing recent videos):
 ${JSON.stringify(ctxs.map(research))}
-${past.length ? `\nDo NOT repeat these earlier ideas: ${JSON.stringify(past.slice(0, 15))}\n` : ''}
+${learnedBlock(learned)}${extra || ''}${past.length ? `\nDo NOT repeat these earlier ideas: ${JSON.stringify(past.slice(0, 15))}\n` : ''}
 ${mine ? `The creator wants to make this video: "${mine}"
 
 Judge it against the research honestly:
@@ -304,7 +360,9 @@ Judge it against the research honestly:
 - risks: 1-3 short points (saturation, off-topic drift, too slow a payoff, hard to film, etc).
 - ideas: exactly 3. The FIRST is the creator's own idea, sharpened: keep what they asked for, make the title, angle and hook ride what the data shows. The other two are alternative angles on the same idea.` : `Suggest exactly 5 ORIGINAL video ideas that ride what is working in this niche right now, without copying any video. Mix formats where the data supports it. Set verdict to "none" and leave summary, evidence and risks empty.`}
 
-For every idea: title under 70 characters in the style the top videos use (a concrete number or stake, one word in CAPS when it fits); format "short" or "long"; angle: one sentence on what happens in the video; hook: the first line or the first 2 seconds; why: one sentence of evidence quoting a title, number or keyword from the research; trendTag "TREND" if it rides something current, else "EVERGREEN". Year-stamp nothing except where ${Y} is natural. No other creators' names or copyrighted characters.`;
+For every idea: title under ${(learned && learned.titleMax) || 70} characters in the style ${learned ? 'that works on this channel' : 'the top videos use'} (a concrete number or stake, one word in CAPS when it fits); format "short" or "long"; angle: one sentence on what happens in the video; hook: the first line or the first 2 seconds; why: one sentence of evidence quoting a title, number or keyword from the research; trendTag "TREND" if it rides something current, else "EVERGREEN". Year-stamp nothing except where ${Y} is natural. No other creators' names or copyrighted characters.
+
+${VOICE}`;
   }
   function readIdeas(v) {
     const s = x => typeof x === 'string' ? x.replace(/[<>]/g, '').trim() : '', a = x => Array.isArray(x) ? x.map(s).filter(Boolean) : [];
@@ -336,6 +394,8 @@ Rules:
 - cta: one closing line that sends viewers to the end-screen video (no "smash that like button").
 - shots: ${film ? 'the shot list in filming order, grouped by location or setup so it is quick to shoot' : 'the list of scenes or clips to generate, in order'}.
 - tips: 3 short ${film ? 'filming and delivery' : 'voice-over and pacing'} tips specific to this video.
+
+${VOICE}
 Return ONLY JSON matching the schema.`;
   }
   function readScript(v) {
@@ -371,8 +431,8 @@ Return ONLY JSON matching the schema.`;
     const packs = vals.flatMap(v => Array.isArray(v) ? v : v && Array.isArray(v.packs) ? v.packs : v && (v.idea || v.titles) ? [v] : []).filter(p => p && typeof p === 'object');
     const s = x => typeof x === 'string' ? x : '', a = x => Array.isArray(x) ? x.filter(y => typeof y === 'string') : [];
     return packs.map(p => ({
-      format: s(p.format), idea: { name: s(p.idea && p.idea.name), logline: s(p.idea && p.idea.logline), hook: s(p.idea && p.idea.hook), beats: a(p.idea && p.idea.beats) },
-      titles: a(p.titles).slice(0, 3), description: s(p.description), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: s(p.thumbText),
+      format: s(p.format), idea: { name: deslop(s(p.idea && p.idea.name)), logline: deslop(s(p.idea && p.idea.logline)), hook: deslop(s(p.idea && p.idea.hook)), beats: a(p.idea && p.idea.beats).map(deslop) },
+      titles: a(p.titles).slice(0, 6).map(deslop), description: deslop(s(p.description)), tags: a(p.tags).slice(0, 30), hashtags: a(p.hashtags).slice(0, 3), thumbText: deslop(s(p.thumbText)),
       trendTag: /evergreen/i.test(s(p.trendTag)) ? 'EVERGREEN' : 'TREND', trend: s(p.trend), onNiche: p.onNiche !== false, nicheNote: s(p.nicheNote),
       hookPlan: a(p.hookPlan).slice(0, 8), thumbs: (Array.isArray(p.thumbnails) ? p.thumbnails : []).filter(t => t && typeof t === 'object').slice(0, 2).map(t => ({ visual: s(t.visual), text: s(t.text) })),
       endScreen: s(p.endScreen), shortsCuts: a(p.shortsCuts).slice(0, 3)
@@ -402,7 +462,9 @@ Write:
 - longform: one sentence on what wins in longform here.
 - titleFormulas: 3-4 reusable title formulas the winners use, like "Which X Is the Y? 1, 2 or 3?".
 - gaps: 2-3 openings nobody is covering well yet.
-- ideas: 4 original video ideas (a mix of "short" and "long") that ride a current trend INSIDE this niche (one channel, one topic: never drift to another topic), each with a title (pain point or curiosity + a number or timeframe + a promise, one word in CAPS), format, a one-line hook and trendTag ("TREND" or "EVERGREEN"). Most should be TREND. Original characters only, never another creator's characters or channel name.`;
+- ideas: 4 original video ideas (a mix of "short" and "long") that ride a current trend INSIDE this niche (one channel, one topic: never drift to another topic), each with a title (pain point or curiosity + a number or timeframe + a promise, one word in CAPS), format, a one-line hook and trendTag ("TREND" or "EVERGREEN"). Most should be TREND. Original characters only, never another creator's characters or channel name.
+
+Write every line in plain words a creator would say out loud, with no hype words ("epic", "unleash", "dive into", "mind-blowing") and no em dashes.`;
   }
   const clock = s => { s = Math.round(s); const h = s / 3600 | 0, m = (s % 3600) / 60 | 0, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
   const pct = n => (n * 100).toFixed(n < 0.1 ? 1 : 0) + '%';
@@ -485,6 +547,7 @@ Description: ${(v.desc || '').slice(0, 300)}`;
     STOP, GENERIC, tok, PATS, patterns, keywords, heat, analyze,
     STYLE, FILM_STYLES, isFilm, FMT_SPEC, PACK_SCHEMA, BRIEF_SCHEMA, BREAK_SCHEMA, NICHE_SCHEMA, ANGLES,
     IDEAS_SCHEMA, ideasPrompt, readIdeas, SCRIPT_SCHEMA, scriptPrompt, readScript, outlineScript,
+    AI_TELLS, VOICE, voiceCheck, deslop, learnedBlock,
     research, scanContext, packPrompt, parseLoose, readPacks, briefData, briefPrompt, breakdownData, breakdownPrompt, nichePrompt,
     num, fx, ago, subjectOf, buildPrompt, vidBrief, summarize
   };

@@ -329,10 +329,22 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 .lr-kv{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:12.5px;padding:5px 0}
 .lr-kv .note{font-size:11.5px}
 .lr-kv .v{white-space:normal;max-width:62%}
+.pill-row .pr-tr{grid-column:1/-1;margin-top:-2px;font-size:11.5px;font-weight:600}
+.pill-row .pr-tr.up{color:var(--good)}.pill-row .pr-tr.down{color:var(--bad)}
+.lr-rules{margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.lr-rules li+li{margin-top:5px}
+.lr-res{padding:6px 0}.lr-res+.lr-res{border-top:1px solid var(--line)}
+.lr-res .lr-kv{padding:0}.lr-res .lr-kv .t{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-res .note{margin:3px 0 0;font-size:11.5px;line-height:1.45}
+.hi-idea .hi-rides{margin:0;font-size:12px;line-height:1.45;color:var(--on-dark-2)}
+.hi-idea .hi-rides a{color:#fff;text-decoration:underline;text-underline-offset:2px}
+.hi-idea .hi-fc{margin:0;font-size:12px;font-weight:600;color:#cfe0ff}
+.learnline{margin:8px 0 0;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
 .pill-row .pr-m.up,.lr-kv .v.up{color:var(--good)}
 .pill-row .pr-m.down,.lr-kv .v.down{color:var(--bad)}
 .lr-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
 .lr-foot .note{margin:0}
+.lr-foot .btn{flex:none}
 /* Studio: ideas and scripts */
 .st-sug{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:-4px}
 .st-sug .note{flex:1 1 180px}
@@ -532,7 +544,8 @@ button.cell{cursor:pointer}
 .blk.idea{background:linear-gradient(180deg,#262d58,#1b2149);border-color:rgba(255,255,255,.1);color:#eef1ff;box-shadow:0 18px 40px rgba(10,15,50,.35)}
 .blk.idea > header h3{color:rgba(222,230,255,.85)}
 .blk.idea h2{font-size:28px;line-height:1.15;letter-spacing:-.025em;margin:6px 0 8px;color:#fff}
-.blk.idea .log,.blk.idea .note,.blk.idea .trendline{color:rgba(222,230,255,.82)}
+.blk.idea .log,.blk.idea .note,.blk.idea .trendline,.blk.idea .learnline{color:rgba(222,230,255,.82)}
+.blk.idea .learnline b{color:#fff}
 .blk.idea .trendline b,.blk.idea .sub{color:#fff}
 .blk.idea .hook{background:rgba(255,255,255,.08);border-left-color:var(--acc-hi);color:#fff}
 .blk.idea .beats li::marker{color:rgba(222,230,255,.6)}

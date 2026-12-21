@@ -147,3 +147,8 @@ Change limits or prices in `v2/shared/plans.js` (the server copies it on deploy)
 
 - App: edit `v2/src/*.js`, then `sh v2/build.sh` to rebuild `v2/app.js`. Tokens and rules for the look are in `v2/DESIGN.md`.
 - Server: `cd functions && npm test`. `node test/devserver.js 8790` runs a local API with fake YouTube, Gemini, Stripe and Google sign-in.
+
+## Learning (Dec 21 2026)
+- The deploy adds a second function, `relearn`, a daily scheduled job (3:17 AM Central) that retrains every linked channel's learning. It uses Cloud Scheduler: if `firebase deploy` asks to enable the Cloud Scheduler API, say yes (Blaze plan, free tier covers it).
+- Channel learning lives in `chprofiles/`, `chdaily/` and `chvids/` (per account and channel; deleted on unlink). Niche learning lives in `globalml/` and only ever holds public scan data, kept 30 days at most.
+- Forecasts, "typical views" multiples and grades are derived metrics. Before a wide launch, YouTube's API compliance audit should cover them (developer policies: derived metrics, "Analytics & Reporting" use case).

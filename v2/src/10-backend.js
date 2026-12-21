@@ -127,8 +127,9 @@ async function getVideo(id) {
   if (S.mode === 'server') { const r = await api('/api/video', { id }); refreshMe(); return r.video; }
   return HLE.fetchVideoFull(yt, id);
 }
-async function aiPacks(ctxs, past, angle) {
-  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'pack', ctxs: ctxs.map(slimCtx), past, angle }); refreshMe(); return r.packs; }
+// channel: a linked channel id, so the server applies that channel's learning (it also matches by niche).
+async function aiPacks(ctxs, past, angle, channel) {
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'pack', ctxs: ctxs.map(slimCtx), past, angle, channel }); refreshMe(); return r.packs; }
   const prompt = HLE.packPrompt(ctxs, { past, angle });
   const text = cfg.gkey ? await geminiText(prompt, HLE.PACK_SCHEMA) : await claudeText(prompt + '\n\nJSON schema: ' + JSON.stringify(HLE.PACK_SCHEMA));
   return HLE.readPacks(text);

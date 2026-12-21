@@ -118,7 +118,8 @@ function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id 
     trendTag: base.trendTag, trend: base.trend, onNiche: base.onNiche, nicheNote: base.nicheNote, hookPlan: base.hookPlan || [], thumbs: base.thumbs || [],
     endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
     times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
-    slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ
+    slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ,
+    learned: base.learned || null, forecast: base.forecast || null, nicheLearning: base.nicheLearning || null
   };
   p.prompt = HLE.buildPrompt(p, c);
   const nk = 'names:' + c.niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
@@ -163,8 +164,9 @@ async function generate() {
     ST.packs = ctxs.map(c => {
       const g = (ai && (ai.find(p => p.format === c.fmt) || ai[ctxs.indexOf(c)])) || null;
       let base = g && g.titles.length && g.idea.name ? g : formula(c);
+      const byAi = !!g && base === g; // decided before the idea's title is pinned, which copies the object
       if (ideaTitle) base = { ...base, titles: [ideaTitle, ...base.titles.filter(t => t !== ideaTitle)].slice(0, 5) };
-      return buildPack(c, base, { mode: base === g ? mode : 'formula', at, slot: bookSlot(c), warn, id: at + '-' + c.fmt });
+      return buildPack(c, base, { mode: byAi ? mode : 'formula', at, slot: bookSlot(c), warn, id: at + '-' + c.fmt });
     });
     ST.view = Math.min(prevLen === fmts.length ? prevView : 0, fmts.length - 1); LS.set('packs', ST.packs);
     renderPacks(true);
@@ -198,6 +200,12 @@ function checklistItems(p) {
   ];
 }
 const STATUS = [['idea', 'Idea'], ['scripted', 'Scripted'], ['made', 'Made'], ['scheduled', 'Scheduled'], ['posted', 'Posted']];
+// What the pack was built from: this account's channel learning and the niche learning from public videos.
+function learnedNote(p) {
+  const l = p.learned, nl = p.nicheLearning; if (!l && !nl) return '';
+  const lim = l ? [`titles under ${l.titleMax} characters`, l.tags ? `${l.tags.min} to ${l.tags.max} tags` : ''].filter(Boolean).join(', ') : '';
+  return `<p class="learnline">${l ? `Built from what HookLine learned from <b>${esc(l.channel)}</b> (${esc(lim)})` : ''}${l && nl ? ' and ' : nl ? 'Built from ' : ''}${nl ? `what works across ${esc(nl.label)} (${esc(num(nl.videos))} public videos)` : ''}.${p.forecast ? ` Forecast: about <b>${esc(fx(p.forecast.mult))}</b> your typical views${(p.forecast.why || []).length ? `, mostly from ${esc(p.forecast.why.slice(0, 2).join(' and '))}` : ''}.` : ''}</p>`;
+}
 function packHTML(p, saved) {
   const blk2 = (title, body, copyText, extra = '') => `<section class="blk"><header><h3>${title}</h3>${extra}${copyText != null ? `<button class="btn sm" data-act="copy" data-c="${clip(copyText)}">${ic('copy')}Copy</button>` : ''}</header>${body}</section>`;
   const tagStr = p.tags.join(', '), isSaved = saved || SAVED.some(x => x.id === p.id);
@@ -210,6 +218,7 @@ function packHTML(p, saved) {
       ${p.mode === 'formula' ? `<p class="note" style="margin:0 0 6px">Built from templates filled with the niche's hot topics, not AI.</p>` : ''}
       ${p.trendTag ? `<div class="badges"><span class="badge ${p.trendTag === 'EVERGREEN' ? '' : 'trend'}">${p.trendTag === 'EVERGREEN' ? 'Evergreen' : 'Trend'}</span><span class="badge ${p.onNiche === false ? 'off' : 'on'}">${p.onNiche === false ? 'Off topic' : 'On topic'}</span>${p.chan ? `<span class="badge">${esc(p.chan)}</span>` : ''}</div>` : ''}
       <h2>${esc(p.idea.name)}</h2><p class="log">${esc(p.idea.logline)}</p>
+      ${learnedNote(p)}
       ${p.trend ? `<p class="trendline"><b>Why now:</b> ${esc(p.trend)}</p>` : ''}
       <div class="hook"><b>Hook:</b> ${esc(p.idea.hook)}</div>
       ${(p.hookPlan || []).length ? `<h3 class="sub">${p.fmt === 'short' ? 'First 3 seconds' : 'First 60 seconds'}</h3><ol class="beats">${p.hookPlan.map(b => `<li>${esc(b)}</li>`).join('')}</ol>` : ''}

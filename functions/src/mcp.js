@@ -58,8 +58,9 @@ const TOOLS = [
     description: 'Gemini briefs a niche from a live scan: the biggest finding, what\'s trending now with evidence, the themes driving views, title formulas, gaps nobody owns, and 4 ideas. Uses one AI insight (plus a scan if this niche wasn\'t scanned in the last 6 hours).',
     inputSchema: S({ niche, days }, ['niche']), annotations: RO },
   { name: 'generate_content_pack', title: 'Write a content pack',
-    description: 'Write a ready-to-post YouTube pack from live niche data: idea, hook, first 3 or 60 seconds, beats, 3 titles, description, tags, hashtags, thumbnail text, post time and a build prompt for an AI video tool. Uses one AI content pack per format. Saved to the HookLine library unless save is false.',
+    description: 'Write a ready-to-post YouTube pack from live niche data: idea, hook, first 3 or 60 seconds, beats, 3 titles, description, tags, hashtags, thumbnail text, post time and a build prompt for an AI video tool. It follows what HookLine learned: the linked channel\'s own results (pillars, title length, tag count, posting windows; pass channel_id, or it matches the niche to a linked channel) and what works across the niche from public data. Titles come ranked by the channel model\'s view forecast, and post times use the channel\'s own best windows when it has them. Writing is checked for AI-sounding phrases. Uses one AI content pack per format. Saved to the HookLine library unless save is false.',
     inputSchema: S({ niche, format: { type: 'string', enum: ['short', 'long', 'both'], description: 'Default short.' },
+      channel_id: { type: 'string', description: 'The linked channel this video is for (from list_channels), so its own learning is applied. Optional.' },
       channel_topic: { type: 'string', maxLength: 120, description: 'The channel\'s one topic, so the idea stays on it.' },
       angle: { type: 'string', maxLength: 1500, description: 'The creator\'s angle or notes: characters, a twist, things to avoid, or "this video is already made, write metadata for it: ...".' },
       style: { type: 'string', enum: ['match', 'stickman', '3d', 'aivideo', 'voxel', 'asmr', 'faceless'], description: 'Visual style. Default match the niche.' },
@@ -83,8 +84,8 @@ const TOOLS = [
     description: 'For one linked channel: the last 28 days (views, watch time, subscribers gained and lost, average view length, views per day) and the 20 most recent uploads, including scheduled ones with their post time.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, refresh: { type: 'boolean', description: 'Skip the 3-hour cache.' } }), annotations: RO },
   { name: 'get_channel_insights', title: 'What HookLine learned about a channel, and today\'s ideas',
-    description: 'For a linked channel: its niche and content focus, content pillars with how each performs, what drives views on this channel (learned from its own videos), best posting windows, Shorts vs longform, upload rhythm, breakout videos, and today\'s 3 video ideas with the evidence behind each.',
-    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' } }), annotations: RO },
+    description: 'Start here before planning, writing or scheduling for a linked channel. Returns the playbook HookLine learned from the channel\'s own results: rules to follow (which pillars to lean into, title length, tag count, posting windows, a mix for the next 5 uploads with one test slot), how its recent uploads did on real metrics (worked or not, why, against the model\'s forecast), the model\'s accuracy, and what works across the niche from public data. Also the raw profile (pillars with rising or cooling trends, drivers, best windows, formats, rhythm, breakouts) and today\'s 3 ideas with view forecasts. The channel\'s learning is private to this account.',
+    inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' }, relearn: { type: 'boolean', description: 'Re-read the channel now (latest uploads and analytics) and retrain before answering. HookLine also relearns every channel daily.' } }), annotations: RO },
   { name: 'check_channel_setup', title: 'Check a channel\'s settings and playlists for gaps',
     description: 'Runs (or returns today\'s) HookLine channel setup check for a linked channel: a score, what is missing in the channel settings, playlists and uploads, and the fixes HookLine wrote. Fixes are applied from the HookLine app. A new check uses one AI brief.',
     inputSchema: S({ channel_id: { type: 'string', description: 'From list_channels. Leave out to use the first linked channel.' } }), annotations: RO },
@@ -188,18 +189,23 @@ const HANDLERS = {
     const ctxs = fmts.map(f => HLE.scanContext(scan, f, opts));
     const pastDocs = deps.store.list('userdata/' + user.uid + '/packs', { limit: 15, orderBy: ['at', 'desc'] });
     const past = (await pastDocs).filter(p => (p.niche || '').toLowerCase() === scan.q.toLowerCase()).map(p => p.idea && p.idea.name).filter(Boolean);
-    const r = await AI.packs(deps, user, { ctxs, past });
+    const r = await AI.packs(deps, user, { ctxs, past, channel: a.channel_id });
     const at = deps.now || Date.now(), out = [];
+    // The channel's own best windows (learned from its uploads, in its time zone) come before the niche's.
+    let own = [];
+    if (r.learned && r.learned.channelId) { try { const pr = await deps.store.get(Learn.pkey(user.uid, r.learned.channelId)); const otz = (pr && pr.tz) || user.tz || tz, ooff = tzOffset(otz) || 0;
+      own = ((pr && pr.best) || []).filter(b => b.mult >= 1.1).map(b => ({ d: b.d, b: b.b, avg: b.mult, n: b.n, mine: true, at: nextAt(b.d, b.b * 3, ooff, at) })); } catch (e) { own = []; } }
     for (const c of ctxs) {
       const g = r.packs.find(p => p.format === c.fmt) || r.packs[ctxs.indexOf(c)] || r.packs[0];
-      const best = c.slots.map(s => ({ label: `${HLE.DAYS[s.d]} ${HLE.blk(s.b, true)}`, next: fmtLocal(nextAt(s.d, s.b * 3, off, at), tz), avg: s.avg, n: s.n }));
-      const first = c.slots[0];
+      const slots = [...own, ...c.slots.map(s => ({ ...s, at: nextAt(s.d, s.b * 3, off, at) }))].slice(0, 5);
+      const best = slots.map(s => ({ label: `${HLE.DAYS[s.d]} ${HLE.blk(s.b, true)}${s.mine ? ' (your channel)' : ''}`, next: fmtLocal(s.at, tz), avg: s.avg, n: s.n, source: s.mine ? 'channel' : 'niche' }));
+      const first = slots[0];
       const p = { id: at + '-' + c.fmt + '-' + rand(3), at, niche: scan.q, fmt: c.fmt, style: c.style, tool: 'claude', mode: 'gemini', model: r.model,
         seed: seed ? { id: seed.id, title: seed.title, ch: seed.ch, thumb: seed.thumb } : null, chan: c.chan, n: c.n, tz,
         idea: g.idea, titles: g.titles, description: g.description, tags: g.tags, hashtags: g.hashtags, thumbText: g.thumbText, trendTag: g.trendTag, trend: g.trend,
         onNiche: g.onNiche, nicheNote: g.nicheNote, hookPlan: g.hookPlan, thumbs: g.thumbs, endScreen: g.endScreen, shortsCuts: c.fmt === 'long' ? g.shortsCuts : [],
-        times: best, slot: first ? { when: fmtLocal(nextAt(first.d, first.b * 3, off, at), tz), label: `${HLE.DAYS[first.d]} ${HLE.blk(first.b, true)}`, avg: first.avg, n: first.n } : null,
-        postAt: first ? nextAt(first.d, first.b * 3, off, at) : null, status: 'idea', source: 'connector' };
+        times: best, slot: first ? { when: fmtLocal(first.at, tz), label: `${HLE.DAYS[first.d]} ${HLE.blk(first.b, true)}`, avg: first.avg, n: first.n, source: first.mine ? 'channel' : 'niche' } : null,
+        postAt: first ? first.at : null, status: 'idea', source: 'connector', forecast: g.forecast || null, learned: g.learned || null, nicheLearning: g.nicheLearning || null };
       p.prompt = HLE.buildPrompt(p, c);
       if (a.save !== false) await deps.store.set(`userdata/${user.uid}/packs/${p.id}`, p);
       out.push(packFull(p));
@@ -239,8 +245,11 @@ const HANDLERS = {
   async get_channel_insights(deps, user, a) {
     let id = a.channel_id;
     if (!id) { const r = await YouTube.list(deps, user); if (!r.channels.length) throw new ApiError(404, 'notfound', `No YouTube channel is linked yet. Link one at ${deps.env.APP_URL}#channels`); id = r.channels[0].id; }
-    const { profile, daily } = await Learn.insights(deps, user, id);
-    return { ...profile, history: undefined, today: { focus: daily.focus, ideas: daily.ideas } };
+    const { profile, daily, playbook } = await Learn.insights(deps, user, id, { refresh: !!a.relearn });
+    const g = await require('./globalml').forNiche(deps, { niche: profile.niche, cat: profile.cat });
+    const { history, model, trends, accHist, recent, track, ...rest } = profile;
+    return { playbook, nicheLearning: { niche: g.niche, category: g.cat, note: 'Learned from public YouTube videos by all creators in the last 30 days. No channel data from any account goes into it.' },
+      ...rest, learnedAt: new Date(profile.at).toISOString(), timeZone: profile.tz || user.tz || null, today: { focus: daily.focus, ideas: daily.ideas } };
   },
   async check_channel_setup(deps, user, a) {
     let id = a.channel_id;

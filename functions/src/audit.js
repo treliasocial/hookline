@@ -148,16 +148,23 @@ Return:
 - language: the channel's main language as a code from this list: ${LANGS.join(', ')}.
 - playlists: ONLY if problemsFound mentions playlists or videos not in a playlist. Up to 4 playlists to CREATE, one per main topic or series that has no playlist yet; never one whose topic an existing playlist already covers (check every existing title), never a catch-all like "unsorted" or "misc", and only with at least 2 videos. Each with a clear title viewers would search (under 60 characters), a 2-line description with the topic's keywords, and videoIds taken ONLY from videosNotInAnyPlaylist that belong in it. Also, for videos that belong in an EXISTING playlist, add an entry with existingId set to that playlist's id, its current title, an empty description, and those videoIds. Never invent video ids.
 - playlistDescriptions: for each existing playlist with a missing or very short description, its id and a 2-line description.
-- trailer: the id of the best video from topVideos to play for new visitors (prefer a strong longform under 3 minutes, else the best Short), and trailerWhy in one line. Empty if none fit.`;
+- trailer: the id of the best video from topVideos to play for new visitors (prefer a strong longform under 3 minutes, else the best Short), and trailerWhy in one line. Empty if none fit.
+
+${HLE.VOICE}`;
   const r = await geminiJSON(deps, { prompt, schema: AUDIT_SCHEMA, temp: 0.4, tier: user.role === 'admin' ? 'flash' : HLPlans.planOf(user.plan).model });
   const v = r.value || {}, ids = new Set(videos.map(x => x.id)), plIds = new Set(playlists.map(p => p.id)), orphanIds = new Set(res.orphans.map(x => x.id));
   const plans = (Array.isArray(v.playlists) ? v.playlists : []).map(p => ({
     title: clean(p.title, 150), description: clean(p.description, 1000), existingId: plIds.has(p.existingId) ? p.existingId : '',
     videoIds: [...new Set((p.videoIds || []).filter(id => ids.has(id) && orphanIds.has(id)))].slice(0, MAX_ADD)
   })).filter(p => p.title && (p.existingId ? p.videoIds.length : true)).slice(0, 6);
+  // Everything a viewer will read goes through the natural-writing check.
+  const pm = await require('./voice').polish(deps, [{ id: 'desc', text: clean(v.description, 1000) }, ...plans.map((p, i) => ({ id: 'p' + i, text: p.description })),
+    ...(Array.isArray(v.playlistDescriptions) ? v.playlistDescriptions : []).map((p, i) => ({ id: 'q' + i, text: clean(p.description, 1000) }))]);
+  plans.forEach((p, i) => { if (pm.has('p' + i)) p.description = pm.get('p' + i); });
+  if (Array.isArray(v.playlistDescriptions)) v.playlistDescriptions.forEach((p, i) => { if (pm.has('q' + i)) p.description = pm.get('q' + i); });
   return {
     summary: clean(v.summary, 400),
-    description: clean(v.description, 1000),
+    description: pm.get('desc') || clean(v.description, 1000),
     keywords: kwString(Array.isArray(v.keywords) ? v.keywords : []),
     language: LANGS.includes(v.language) ? v.language : '',
     playlists: plans,
@@ -272,6 +279,8 @@ async function aiFix(deps, user, chId, kind) {
   if (!doc || !doc.targets) throw new ApiError(404, 'notfound', 'Run the channel check again first.');
   const vids = doc.targets[kind];
   if (!vids.length) throw new ApiError(400, 'input', 'No videos need this.');
+  const L = await require('./ai').learning(deps, user, { channel: ch.id });
+  const tg = L.pb && L.pb.tags ? L.pb.tags : { min: 12, max: 18 };
   await charge(deps.store, user, 'insights', 1, { now });
   try {
     const niche = await nicheFor(deps, doc);
@@ -280,7 +289,7 @@ async function aiFix(deps, user, chId, kind) {
     const list = vids.map(v => ({ id: v.id, title: v.title, format: v.isShort ? 'short' : 'long', currentTags: v.tags, description: v.description.slice(0, kind === 'vtags' ? 400 : 1500) }));
     const Y = new Date(now).getUTCFullYear();
     const prompt = kind === 'vtags'
-      ? `You are a YouTube SEO specialist. For each video below, choose 12-18 tags that match what THIS video is about and what people in its niche actually search for, using the live niche research (hot keywords, breakout titles). Lowercase, no hashtags, no other creators' names, mix broad niche terms, specific topic phrases and a couple of "${Y}" variants. Keep any current tags that still fit. Under 450 characters per video.
+      ? `You are a YouTube SEO specialist. For each video below, choose ${tg.min}-${tg.max} tags${L.pb && L.pb.tags ? ' (this channel\'s own results favor that count)' : ''} that match what THIS video is about and what people in its niche actually search for, using the live niche research (hot keywords, breakout titles). Lowercase, no hashtags, no other creators' names, mix broad niche terms, specific topic phrases and a couple of "${Y}" variants. Keep any current tags that still fit. Under 450 characters per video.
 
 Channel: "${doc.channel.title}". Niche research from live YouTube data: ${JSON.stringify(research)}
 Videos: ${JSON.stringify(list)}
@@ -288,14 +297,17 @@ Return one entry per video id.`
       : `You are a YouTube SEO copywriter. Each video below has almost no description. Write one for each that fits THIS video: ${'Shorts: 2-3 short lines with the main keyword phrase, then 3 hashtags. Longform: a one-line hook, 2-3 short paragraphs with natural keyword phrases, a line inviting viewers to the next video or to subscribe, then 3 hashtags'}. Keep any existing text, links or timestamps from the current description at the top, unchanged. Plain text, no emoji spam, no made-up facts, no other creators' names. Under 1,200 characters each.
 
 Channel: "${doc.channel.title}". Niche research from live YouTube data: ${JSON.stringify(research)}
-Videos: ${JSON.stringify(list)}
-Return one entry per video id.`;
+${HLE.learnedBlock(L.pb)}Videos: ${JSON.stringify(list)}
+Return one entry per video id.
+
+${HLE.VOICE}`;
     const r = await geminiJSON(deps, { prompt, schema: kind === 'vtags' ? VTAGS_SCHEMA : VDESC_SCHEMA, temp: 0.5, tier: user.role === 'admin' ? 'flash' : HLPlans.planOf(user.plan).model });
     const byId = new Map(vids.map(v => [v.id, v]));
     const items = (r.value.videos || []).filter(x => byId.has(x.id)).map(x => {
       const v = byId.get(x.id);
-      return kind === 'vtags' ? { id: v.id, title: v.title, thumb: v.thumb, before: v.tags, tags: tagsOk([...(x.tags || [])]) } : { id: v.id, title: v.title, thumb: v.thumb, before: v.description, value: clean(x.description, 4800) };
+      return kind === 'vtags' ? { id: v.id, title: v.title, thumb: v.thumb, before: v.tags, tags: tagsOk([...(x.tags || [])]).slice(0, tg.max) } : { id: v.id, title: v.title, thumb: v.thumb, before: v.description, value: clean(x.description, 4800) };
     }).filter(x => kind === 'vtags' ? x.tags.length >= 5 : x.value.length > 40);
+    if (kind === 'vdesc') { const pm = await require('./voice').polish(deps, items.map(x => ({ id: x.id, text: x.value })), { channel: doc.channel.title }); items.forEach(x => { if (pm.has(x.id)) x.value = pm.get(x.id); }); }
     if (!items.length) throw new ApiError(502, 'ai', 'Gemini returned an answer HookLine couldn\'t read.');
     const fix = { id: kind === 'vtags' ? 'vtags_ai' : 'vdesc_ai', kind, label: kind === 'vtags' ? `New tags for ${items.length} video${items.length === 1 ? '' : 's'}` : `Descriptions for ${items.length} video${items.length === 1 ? '' : 's'}`, items, units: 1 + 50 * items.length, niche };
     doc.fixes = [...doc.fixes.filter(f => f.id !== fix.id), fix];

@@ -62,3 +62,8 @@ Emoji as icons, made-up testimonials, logos, ratings or user counts, filler copy
 ## Video analyzer actions
 - Button row under the player: Generate idea (primary), Copy pack, Scan this niche, Open on YouTube. Copy pack copies the whole video as Markdown (video, channel, exact performance numbers, title, description, tags, hashtags, thumbnail link, and the AI breakdown when one exists) for pasting into any AI tool; the toast says "Pack copied. Paste it into any AI tool".
 - Videos on the person's own linked channel get a note with "Download from YouTube Studio". HookLine never downloads YouTube videos itself.
+
+## Learning on Home, ideas and packs
+- "What HookLine learned" adds, after the pillars: "What HookLine follows when it writes for you" (the playbook rules as a plain list, 12.5px, the "recent uploads" lines left out because the next section shows them) and "How your latest uploads did" (title, Worked / As usual / Below usual with the multiple in green, ink or red, then one 11.5px line with the forecast, why, the 48-hour test and one quality note), ending with the model's accuracy sentence. Pillars that are rising or cooling get one 11.5px line under the row ("Rising lately: newest uploads 2.1x usual"). Text always states the result, so colour is never the only signal.
+- Today ideas: a "Rides" line linking the real niche video the idea builds on (views, age, times its channel's subscribers) and a "Forecast" line (about Nx your typical views, or "about your typical views" between 0.9x and 1.1x).
+- Packs: one line under the logline on the dark idea card (rgba(222,230,255,.82), bold parts white) naming the channel learning and niche learning it was built from and the forecast.
