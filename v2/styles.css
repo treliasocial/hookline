@@ -520,6 +520,8 @@ button.cell{cursor:pointer}
 .seed.off span{color:var(--warn)}
 .blk .redo{margin-top:10px}
 .test-note.leak{margin-bottom:14px;align-items:center}
+.test-note.own-dl{margin:12px 0 0;align-items:center;flex-wrap:wrap}
+.test-note.own-dl p{flex:1 1 260px}
 .test-note.leak p{flex:1}
 .seed b{display:block;font-weight:700;font-size:12.5px;line-height:17px}
 .seed span{display:block;font-size:11px;color:var(--faint)}

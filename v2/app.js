@@ -1079,8 +1079,12 @@ async function analyzeVideo(input) {
 function renderAnRecent() {
   $('#anRecent').innerHTML = LS.get('anRecent', []).map(x => `<button class="chip" data-act="an-recent" data-id="${esc(x.id)}">${esc(x.title.length > 34 ? x.title.slice(0, 33) + '…' : x.title)}</button>`).join('');
 }
+// Only a channel's owner can download its videos, through YouTube Studio (YouTube's terms don't allow apps to
+// download videos), so the button shows for videos on a channel linked to this HookLine account.
+const ownVideo = v => S.mode === 'server' && v && v.chId && (CH.list || []).some(c => c.id === v.chId);
 function renderAnalyzer() {
   const v = AV, o = $('#anOut');
+  if (v && S.mode === 'server' && !CH.list) loadChannels().then(() => { if (location.hash.startsWith('#analyzer') && CH.list && CH.list.some(c => c.id === v.chId)) renderAnalyzer(); });
   if (!v) { o.innerHTML = '<div class="empty"><h3>Read any video in seconds</h3><p>See its stats, copy its title, description and tags, save the thumbnail, and get an AI breakdown of why it worked. One tap turns it into a new idea.</p></div>'; return; }
   const hashes = [...new Set((v.desc.match(/#[\p{L}\p{N}_]+/gu) || []))];
   const pats = PATS.filter(([, re]) => re.test(v.title)).map(p => p[2]);
@@ -1089,6 +1093,7 @@ function renderAnalyzer() {
   o.innerHTML = `<div class="an2"><div>
     <div class="player${v.isShort ? ' v' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v.id)}?playsinline=1&rel=0" title="${esc(v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
     <h2>${esc(v.title)}</h2><p class="note">${esc(v.ch)}, ${esc(num(v.subs))} subscribers, ${esc(num(v.chVids))} videos</p>
+    ${ownVideo(v) ? `<div class="test-note own-dl">${ic('play')}<p>This video is on your channel <b>${esc(v.ch)}</b>. YouTube lets owners download their own videos from YouTube Studio: open it, then choose Download in the ⋮ menu.</p><a class="btn sm pri" href="https://studio.youtube.com/video/${esc(v.id)}/edit" target="_blank" rel="noopener">${ic('ext')}Download from YouTube Studio</a></div>` : ''}
     <div class="row" style="margin:12px 0"><button class="btn pri" data-act="an-gen">${ic('studio')}Generate idea from this video</button><button class="btn" data-act="an-scan">Scan this niche</button><a class="btn" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">${ic('ext')}Open on YouTube</a></div>
     <div class="mgrid">${m(num(v.views), 'views')}${m(num(v.likes), 'likes')}${m(num(v.comments), 'comments')}${m(pct(v.eng), 'engagement')}${m(num(v.vph), 'views per hour')}${m(v.ratio != null ? fx(v.ratio) : '–', 'views ÷ subscribers')}${m(clock(v.dur), v.isShort ? 'Short' : 'longform')}${m(ago(v.ageH), 'old')}${m(new Date(v.pub).toLocaleDateString([], { month: 'short', day: 'numeric' }), 'posted ' + new Date(v.pub).getFullYear() + ', ' + fmtTime(v.pub))}${m(HLE.CATS[v.cat] || '–', 'category')}${m((v.def || '–') + (v.caption ? ', CC' : ''), 'quality')}${m(v.kids ? 'Yes' : 'No', 'made for kids')}</div>
     ${(v.topics || []).length ? `<p class="note">Topics: ${esc(v.topics.join(', '))}</p>` : ''}
