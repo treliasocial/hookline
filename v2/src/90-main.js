@@ -253,6 +253,7 @@ document.addEventListener('click', async e => {
     ST.fmt = i.fmt; syncFmt(); saveST(); go('studio'); generate();
   }
   else if (a === 'an-gen') { if ($('#stGo').disabled) return; t.disabled = true; const nn = await nicheFor(AV); t.disabled = false; setSeed(AV); $('#stNiche').value = nn; ST.fmt = AV.isShort ? 'short' : 'long'; ST.style = 'match'; $('#stStyle').value = 'match'; $('#stCustomWrap').hidden = true; syncFmt(); saveST(); go('studio'); generate(); }
+  else if (a === 'an-pack') { if (AV) copy(anPack(AV), 'Pack copied. Paste it into any AI tool'); }
   else if (a === 'an-scan') { const nn = await nicheFor(AV); go('niche'); runScan(nn).catch(() => {}); }
   else if (a === 'thumb') saveThumb(d.u);
   else if (a === 'pack-tab') { ST.view = +d.i; renderPacks(); }

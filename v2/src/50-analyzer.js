@@ -31,7 +31,7 @@ function renderAnalyzer() {
     <div class="player${v.isShort ? ' v' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v.id)}?playsinline=1&rel=0" title="${esc(v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
     <h2>${esc(v.title)}</h2><p class="note">${esc(v.ch)}, ${esc(num(v.subs))} subscribers, ${esc(num(v.chVids))} videos</p>
     ${ownVideo(v) ? `<div class="test-note own-dl">${ic('play')}<p>This video is on your channel <b>${esc(v.ch)}</b>. YouTube lets owners download their own videos from YouTube Studio: open it, then choose Download in the ⋮ menu.</p><a class="btn sm pri" href="https://studio.youtube.com/video/${esc(v.id)}/edit" target="_blank" rel="noopener">${ic('ext')}Download from YouTube Studio</a></div>` : ''}
-    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="an-gen">${ic('studio')}Generate idea from this video</button><button class="btn" data-act="an-scan">Scan this niche</button><a class="btn" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">${ic('ext')}Open on YouTube</a></div>
+    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="an-gen">${ic('studio')}Generate idea from this video</button><button class="btn" data-act="an-pack" title="Copies everything about this video as text you can paste into any AI tool">${ic('copy')}Copy pack</button><button class="btn" data-act="an-scan">Scan this niche</button><a class="btn" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">${ic('ext')}Open on YouTube</a></div>
     <div class="mgrid">${m(num(v.views), 'views')}${m(num(v.likes), 'likes')}${m(num(v.comments), 'comments')}${m(pct(v.eng), 'engagement')}${m(num(v.vph), 'views per hour')}${m(v.ratio != null ? fx(v.ratio) : '–', 'views ÷ subscribers')}${m(clock(v.dur), v.isShort ? 'Short' : 'longform')}${m(ago(v.ageH), 'old')}${m(new Date(v.pub).toLocaleDateString([], { month: 'short', day: 'numeric' }), 'posted ' + new Date(v.pub).getFullYear() + ', ' + fmtTime(v.pub))}${m(HLE.CATS[v.cat] || '–', 'category')}${m((v.def || '–') + (v.caption ? ', CC' : ''), 'quality')}${m(v.kids ? 'Yes' : 'No', 'made for kids')}</div>
     ${(v.topics || []).length ? `<p class="note">Topics: ${esc(v.topics.join(', '))}</p>` : ''}
   </div><div class="pack">
@@ -43,6 +43,36 @@ function renderAnalyzer() {
     <section class="blk thumbbox"><header><h3>Thumbnail</h3></header><img src="${esc(best)}" alt="Thumbnail of ${esc(v.title)}"><div class="row">${(v.thumbs || []).map((t, i) => `<button class="btn sm${i === 0 ? ' pri' : ''}" data-act="thumb" data-u="${esc(t.url)}">${ic('download')}Save ${t.w}×${t.h}</button>`).join('')}</div></section>
   </div></div>`;
   fillBreakdown();
+}
+// Everything about the analyzed video as one plain-text block (Markdown) that any AI tool can read.
+// Exact numbers rather than 6.5K, plus the AI breakdown when one has been made for this video.
+function anPack(v) {
+  const n = x => Number(x || 0).toLocaleString('en-US'), L = [], line = (k, val) => { if (val !== '' && val != null) L.push(`- ${k}: ${val}`); };
+  const hashes = [...new Set((v.desc.match(/#[\p{L}\p{N}_]+/gu) || []))], pats = PATS.filter(([, re]) => re.test(v.title)).map(p => p[2]);
+  const pub = new Date(v.pub), days = (v.ageH / 24);
+  L.push(`# YouTube video: ${v.title}`, '', `Data pulled from YouTube by HookLine on ${new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`, '', '## Video');
+  line('Link', `https://www.youtube.com/watch?v=${v.id}`); line('Format', v.isShort ? 'Short' : 'Longform'); line('Length', clock(v.dur) + ` (${Math.round(v.dur)} seconds)`);
+  line('Posted', `${pub.toLocaleDateString('en-US', { dateStyle: 'medium' })}, ${fmtTime(v.pub)} (${days < 1 ? Math.round(v.ageH) + ' hours' : days.toFixed(days < 10 ? 1 : 0) + ' days'} ago)`);
+  line('Category', HLE.CATS[v.cat] || ''); line('Language', v.lang || ''); line('Quality', (v.def || '').toUpperCase()); line('Captions', v.caption ? 'Yes' : 'No'); line('Made for kids', v.kids ? 'Yes' : 'No');
+  if ((v.topics || []).length) line('Topics', v.topics.join(', '));
+  L.push('', '## Channel'); line('Name', v.ch); if (v.chId) line('Link', `https://www.youtube.com/channel/${v.chId}`); line('Subscribers', n(v.subs)); line('Videos', n(v.chVids));
+  L.push('', '## Performance'); line('Views', n(v.views)); line('Likes', n(v.likes)); line('Comments', n(v.comments)); line('Engagement (likes + comments ÷ views)', pct(v.eng));
+  line('Views per hour since posting', n(Math.round(v.vph))); if (v.ratio != null) line('Views ÷ channel subscribers', fx(v.ratio));
+  L.push('', `## Title (${[...v.title].length} characters)`, v.title); if (pats.length) L.push('', 'Title patterns: ' + pats.join(', '));
+  L.push('', `## Description (${v.desc.length} characters)`, v.desc || '(no description)');
+  L.push('', `## Tags (${v.tags.length})`, v.tags.length ? v.tags.join(', ') : '(no public tags)');
+  if (hashes.length) L.push('', '## Hashtags', hashes.join(' '));
+  L.push('', '## Thumbnail', (v.thumbs?.[0]?.url || v.thumb || ''));
+  const b = LS.get('break:' + v.id, null);
+  if (b) {
+    L.push('', '## AI breakdown', aS(b.verdict)); if (b.trendTag) line('Type', /evergreen/i.test(aS(b.trendTag)) ? 'Evergreen' : 'Trend'); if (b.trendNote) L.push(aS(b.trendNote));
+    const list = (h, a) => { a = aA(a); if (a.length) L.push('', `### ${h}`, ...a.map(x => '- ' + aS(x))); };
+    list('Why it worked', b.whyItWorked); if (b.stallCheck) L.push('', '48-hour check: ' + aS(b.stallCheck)); list('Lessons', b.lessons);
+    if (b.thumbnail) L.push('', `### Thumbnail, ${+b.thumbnail.score || 0}/10`, aS(b.thumbnail.notes));
+    if (b.title) { L.push('', `### Title, ${+b.title.score || 0}/10`, aS(b.title.notes)); list('Other titles', b.title.alternatives); }
+    list('SEO fixes', b.seo); const r = aA(b.remixIdeas); if (r.length) L.push('', '### Remix ideas', ...r.map(i => `- ${aS(i.title)}: ${aS(i.angle)}`));
+  }
+  return L.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 async function saveThumb(url) {
   const name = (AV ? AV.id : 'thumbnail') + '-thumbnail.jpg';

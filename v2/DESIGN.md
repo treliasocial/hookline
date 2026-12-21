@@ -58,3 +58,7 @@ White text only sits on the accent gradient or the dark navy surfaces.
 
 ## Never
 Emoji as icons, made-up testimonials, logos, ratings or user counts, filler copy, cards nested three deep, kanban boards for the library, grey text lowered with opacity, mixing in other style skills (glassmorphism V3, Aurora Glass) unless asked.
+
+## Video analyzer actions
+- Button row under the player: Generate idea (primary), Copy pack, Scan this niche, Open on YouTube. Copy pack copies the whole video as Markdown (video, channel, exact performance numbers, title, description, tags, hashtags, thumbnail link, and the AI breakdown when one exists) for pasting into any AI tool; the toast says "Pack copied. Paste it into any AI tool".
+- Videos on the person's own linked channel get a note with "Download from YouTube Studio". HookLine never downloads YouTube videos itself.
