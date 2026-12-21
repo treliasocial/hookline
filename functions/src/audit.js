@@ -10,7 +10,7 @@ const { ApiError, geminiJSON, charge, refund, addQuota, quotaUsed, unitsDaily, s
 const YT_ = () => require('./youtube')._x;
 const CATS = () => require('./youtube').CATEGORY_IDS;
 
-const AUDIT_TTL = 6 * 36e5, MAX_ADD = 20, PL_SCAN = 25, SEV_W = { high: 12, medium: 6, low: 2 };
+const AUDIT_TTL = 6 * 36e5, MAX_ADD = 20, PL_SCAN = 50, SEV_W = { high: 12, medium: 6, low: 2 };
 const akey = (uid, ch) => `chaudits/${uid}_${String(ch).replace(/[^\w-]/g, '')}`;
 const clean = (x, n) => String(x == null ? '' : x).replace(/[<>]/g, '').trim().slice(0, n);
 const words = s => String(s || '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
@@ -28,11 +28,24 @@ async function gather(deps, user, ch) {
   const item = (cj.items || []).find(x => x.id === ch.id) || (cj.items || [])[0];
   if (!item) throw new ApiError(404, 'notfound', 'YouTube didn\'t return this channel.');
   const uploadsId = item.contentDetails && item.contentDetails.relatedPlaylists && item.contentDetails.relatedPlaylists.uploads;
-  const pj = await get('playlists', { part: 'snippet,contentDetails,status', mine: 'true', maxResults: 50 });
-  const playlists = (pj.items || []).map(p => ({ id: p.id, title: (p.snippet || {}).title || '', description: (p.snippet || {}).description || '', count: (p.contentDetails || {}).itemCount || 0, privacy: (p.status || {}).privacyStatus || 'public', videos: [] }));
+  // Every playlist (up to 100) and every video in each one (up to 250 per playlist). Reading only the first
+  // page made videos deeper in a big playlist look like they were in no playlist at all.
+  const playlists = [];
+  let tok = '';
+  for (let pg = 0; pg < 2; pg++) {
+    const pj = await get('playlists', { part: 'snippet,contentDetails,status', mine: 'true', maxResults: 50, pageToken: tok || undefined });
+    for (const p of pj.items || []) playlists.push({ id: p.id, title: (p.snippet || {}).title || '', description: (p.snippet || {}).description || '', count: (p.contentDetails || {}).itemCount || 0, privacy: (p.status || {}).privacyStatus || 'public', videos: [] });
+    tok = pj.nextPageToken; if (!tok) break;
+  }
+  let budget = 120;
   await Promise.all(playlists.slice(0, PL_SCAN).filter(p => p.count).map(async p => {
-    const j = await get('playlistItems', { part: 'contentDetails', playlistId: p.id, maxResults: 50 });
-    p.videos = (j.items || []).map(x => x.contentDetails && x.contentDetails.videoId).filter(Boolean);
+    let t = '';
+    for (let pg = 0; pg < 5 && budget > 0; pg++) {
+      budget--;
+      const j = await get('playlistItems', { part: 'contentDetails', playlistId: p.id, maxResults: 50, pageToken: t || undefined });
+      p.videos.push(...(j.items || []).map(x => x.contentDetails && x.contentDetails.videoId).filter(Boolean));
+      t = j.nextPageToken; if (!t) break;
+    }
   }));
   let videos = [];
   if (uploadsId) {
@@ -85,11 +98,11 @@ function check({ item, playlists, videos }, profile) {
     if (gaps.length) add('pillars', 'playlists', 'medium', `No playlist for ${gaps.map(g => '“' + g.name + '”').join(', ')}`, 'This is one of the channel\'s main topics but it has no playlist of its own.', 'playlists');
     else if (profile && profile.pillars && profile.pillars.length > 1) pass('pillars', 'playlists', 'Main topics', 'Each main topic has a playlist');
   }
-  const noDesc = realLists.filter(p => p.description.trim().length < 40);
+  const noDesc = realLists.filter(p => p.privacy === 'public' && p.description.trim().length < 40);
   if (noDesc.length) add('pldesc', 'playlists', 'medium', `${noDesc.length} playlist${noDesc.length > 1 ? 's have' : ' has'} no description`, 'Playlist descriptions show in search and tell viewers why to binge it. Two lines with the topic\'s keywords is enough.', 'pldesc');
-  else if (realLists.length) pass('pldesc', 'playlists', 'Playlist descriptions', 'Every playlist has one');
+  else if (realLists.length) pass('pldesc', 'playlists', 'Playlist descriptions', 'Every public playlist has one');
   const privLists = realLists.filter(p => p.privacy !== 'public');
-  if (privLists.length) add('plprivate', 'playlists', 'low', `${privLists.length} playlist${privLists.length > 1 ? 's are' : ' is'} hidden`, `${privLists.map(p => '“' + p.title + '”').join(', ')} ${privLists.length > 1 ? 'are' : 'is'} private or unlisted, so viewers can't find ${privLists.length > 1 ? 'them' : 'it'}.`, 'plpublic');
+  if (privLists.length) add('plprivate', 'playlists', 'low', `${privLists.length} playlist${privLists.length > 1 ? 's are' : ' is'} hidden`, `${privLists.map(p => '“' + p.title + '”').join(', ')} ${privLists.length > 1 ? 'are' : 'is'} private or unlisted, so viewers can't find ${privLists.length > 1 ? 'them' : 'it'}. Leave ${privLists.length > 1 ? 'them' : 'it'} hidden if that's on purpose.`, 'plpublic');
   else if (realLists.length) pass('plprivate', 'playlists', 'Playlist visibility', 'All public');
   // Uploads
   const thinDesc = pub.filter(v => v.description.trim().length < 80), fewTags = pub.filter(v => (v.tags || []).length < 5);
@@ -129,11 +142,11 @@ Channel data:
 ${JSON.stringify(brief)}
 
 Return:
-- summary: 2 short sentences: the overall state of the channel setup and the single most important fix.
+- summary: 2 short sentences on the overall state of the setup and the most important fix, talking ONLY about the problems listed in problemsFound. If it is empty or only small things, say the setup is in good shape. Never mention a problem that isn't listed.
 - description: a new channel description, 600-900 characters, written in the creator's voice (first person). First line says what the channel is and who it's for, with the main search phrase. Then what viewers get and how often, then a line inviting them to subscribe. Plain text, no hashtags, no emoji, no links. Keep any facts from the current description that are still true.
 - keywords: 10-15 channel keywords and short phrases people actually search for in this niche, lowercase.
 - language: the channel's main language as a code from this list: ${LANGS.join(', ')}.
-- playlists: up to 4 playlists to CREATE, one per main topic or series that has no playlist yet. Each with a clear title viewers would search (under 60 characters), a 2-line description with the topic's keywords, and videoIds taken ONLY from videosNotInAnyPlaylist that belong in it. Also, for videos that belong in an EXISTING playlist, add an entry with existingId set to that playlist's id, its current title, an empty description, and those videoIds. Never invent video ids.
+- playlists: ONLY if problemsFound mentions playlists or videos not in a playlist. Up to 4 playlists to CREATE, one per main topic or series that has no playlist yet; never one whose topic an existing playlist already covers (check every existing title), never a catch-all like "unsorted" or "misc", and only with at least 2 videos. Each with a clear title viewers would search (under 60 characters), a 2-line description with the topic's keywords, and videoIds taken ONLY from videosNotInAnyPlaylist that belong in it. Also, for videos that belong in an EXISTING playlist, add an entry with existingId set to that playlist's id, its current title, an empty description, and those videoIds. Never invent video ids.
 - playlistDescriptions: for each existing playlist with a missing or very short description, its id and a 2-line description.
 - trailer: the id of the best video from topVideos to play for new visitors (prefer a strong longform under 3 minutes, else the best Short), and trailerWhy in one line. Empty if none fit.`;
   const r = await geminiJSON(deps, { prompt, schema: AUDIT_SCHEMA, temp: 0.4, tier: user.role === 'admin' ? 'flash' : HLPlans.planOf(user.plan).model });
@@ -154,6 +167,22 @@ Return:
 }
 
 // Builds the list of fixes the app shows, each with what it will change and its quota cost.
+const normT = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+const slug = t => normT(t).replace(/ /g, '-').slice(0, 60);
+const CATCHALL = /\b(unsorted|misc|miscellaneous|others?|random|uncategori[sz]ed|everything|all videos)\b/i;
+const FILLER = new Set(['the', 'and', 'video', 'videos', 'short', 'shorts', 'playlist', 'series', 'all', 'best', 'with', 'for', 'from', 'my', 'our']);
+const tw = t => new Set(normT(t).split(' ').filter(w => w.length > 2 && !FILLER.has(w)));
+// An existing playlist that covers the same thing as a suggested title, if any.
+function sameList(playlists, title) {
+  const b = normT(title), B = tw(title);
+  return playlists.find(p => {
+    const a = normT(p.title); if (!a || !b) return false;
+    if (a === b || a.includes(b) || b.includes(a)) return true;
+    const A = tw(p.title); if (!A.size || !B.size) return false;
+    let n = 0; B.forEach(w => { if (A.has(w)) n++; });
+    return n / Math.min(A.size, B.size) >= 0.6;
+  }) || null;
+}
 function fixesFor(data, res, ai) {
   const { item, playlists, videos } = data, b = (item.brandingSettings || {}).channel || {}, byId = new Map(videos.map(v => [v.id, v])), plById = new Map(playlists.map(p => [p.id, p]));
   const has = id => res.findings.some(f => f.id === id), X = [];
@@ -162,13 +191,29 @@ function fixesFor(data, res, ai) {
   if (has('language')) X.push({ id: 'language', kind: 'channel', label: 'Channel language', field: 'defaultLanguage', value: ai.language || 'en', options: LANGS, units: 52 });
   if (has('country')) X.push({ id: 'country', kind: 'channel', label: 'Channel country', field: 'country', value: '', input: 'country', units: 52 });
   if (has('trailer') && ai.trailer) { const v = byId.get(ai.trailer); X.push({ id: 'trailer', kind: 'channel', label: 'Trailer for new visitors', field: 'unsubscribedTrailer', value: ai.trailer, video: v ? { id: v.id, title: v.title, thumb: v.thumb } : null, why: ai.trailerWhy, units: 52 }); }
-  ai.playlists.forEach((p, i) => {
-    const vids = p.videoIds.map(id => byId.get(id)).filter(Boolean).map(v => ({ id: v.id, title: v.title }));
-    if (p.existingId) { if (vids.length) X.push({ id: 'pladd' + i, kind: 'pladd', label: `Add ${vids.length} video${vids.length > 1 ? 's' : ''} to “${(plById.get(p.existingId) || {}).title || p.title}”`, playlistId: p.existingId, videos: vids, units: 50 * vids.length }); }
-    else X.push({ id: 'plnew' + i, kind: 'plnew', label: `Create the playlist “${p.title}”${vids.length ? ` with ${vids.length} video${vids.length > 1 ? 's' : ''}` : ''}`, title: p.title, description: p.description, videos: vids, units: 50 + 50 * vids.length });
-  });
-  ai.playlistDescriptions.forEach(p => { const pl = plById.get(p.id); if (pl) X.push({ id: 'pldesc_' + p.id, kind: 'pldesc', label: `Description for “${pl.title}”`, playlistId: p.id, title: pl.title, privacy: pl.privacy, value: p.description, before: pl.description, units: 50 }); });
-  playlists.filter(p => p.count > 0 && p.privacy !== 'public').forEach(p => X.push({ id: 'plpub_' + p.id, kind: 'plpublic', label: `Make “${p.title}” public`, playlistId: p.id, title: p.title, description: p.description, units: 50 }));
+  // Playlist fixes only when the check found a playlist problem. A suggested playlist that matches one the
+  // channel already has becomes "add these videos to it", never a second copy; catch-alls and 1-video
+  // playlists are dropped.
+  if (has('playlists') || has('orphans') || has('pillars')) {
+    const adds = new Map(), seen = new Set();
+    for (const p of ai.playlists) {
+      const target = p.existingId ? plById.get(p.existingId) : sameList(playlists, p.title);
+      const vids = p.videoIds.filter(id => byId.has(id));
+      if (target) { const have = new Set(target.videos), set = adds.get(target.id) || new Set(); vids.filter(id => !have.has(id)).forEach(id => set.add(id)); adds.set(target.id, set); continue; }
+      const key = slug(p.title);
+      if (!key || seen.has(key) || CATCHALL.test(p.title) || vids.length < 2) continue;
+      seen.add(key);
+      const list = vids.slice(0, MAX_ADD).map(id => ({ id, title: byId.get(id).title }));
+      X.push({ id: 'plnew_' + key, kind: 'plnew', label: `Create the playlist “${p.title}” with ${list.length} videos`, title: p.title, description: p.description, videos: list, units: 50 + 50 * list.length });
+    }
+    for (const [pid, set] of adds) {
+      if (!set.size) continue;
+      const pl = plById.get(pid), list = [...set].slice(0, MAX_ADD).map(id => ({ id, title: byId.get(id).title }));
+      X.push({ id: 'pladd_' + pid, kind: 'pladd', label: `Add ${list.length} video${list.length > 1 ? 's' : ''} to “${pl.title}”`, playlistId: pid, videos: list, units: 50 * list.length });
+    }
+  }
+  if (has('pldesc')) ai.playlistDescriptions.forEach(p => { const pl = plById.get(p.id); if (pl && pl.privacy === 'public' && pl.description.trim().length < 40) X.push({ id: 'pldesc_' + p.id, kind: 'pldesc', label: `Description for “${pl.title}”`, playlistId: p.id, title: pl.title, privacy: pl.privacy, value: p.description, before: pl.description, units: 50 }); });
+  if (has('plprivate')) playlists.filter(p => p.count > 0 && p.privacy !== 'public').forEach(p => X.push({ id: 'plpub_' + p.id, kind: 'plpublic', label: `Make “${p.title}” public`, playlistId: p.id, title: p.title, description: p.description, units: 50 }));
   if (has('vcats') && res.mainCat) {
     const off = videos.filter(v => v.privacy === 'public' && String(v.categoryId) !== res.mainCat).slice(0, MAX_ADD);
     if (off.length) X.push({ id: 'vcat', kind: 'vcat', label: `Move ${off.length} video${off.length === 1 ? '' : 's'} to one category`, value: res.mainCat, options: Object.entries(CATS()).map(([id, name]) => [id, name]), videos: off.map(v => ({ id: v.id, title: v.title, from: CATS()[v.categoryId] || '' })), units: 1 + 50 * off.length });
@@ -184,6 +229,12 @@ async function audit(deps, user, chId, { fresh, cachedOnly } = {}) {
   if (fresh || !cur) await charge(deps.store, user, 'insights', 1, { now });
   try {
     const data = await gather(deps, user, ch), profile = await deps.store.get(`chprofiles/${user.uid}_${ch.id}`);
+    for (const c of (cur && cur.created) || []) {
+      if (now - c.at > 36e5) continue;
+      const have = data.playlists.find(p => p.id === c.id);
+      if (!have) data.playlists.push({ id: c.id, title: c.title, description: c.description || '', count: c.videos.length, privacy: 'public', videos: [...c.videos] });
+      else c.videos.forEach(v => { if (!have.videos.includes(v)) have.videos.push(v); });
+    }
     const res = check(data, profile);
     const ai = res.findings.length ? await write(deps, user, data, res, profile) : { summary: 'Everything HookLine checks is set up well.', description: '', keywords: '', language: '', playlists: [], playlistDescriptions: [], trailer: '' };
     const fixes = fixesFor(data, res, ai);
@@ -195,7 +246,7 @@ async function audit(deps, user, chId, { fresh, cachedOnly } = {}) {
     const score = Math.max(10, 100 - findings.reduce((s, f) => s + SEV_W[f.sev], 0));
     const target = v => ({ id: v.id, title: v.title, thumb: v.thumb, isShort: v.isShort, tags: (v.tags || []).slice(0, 30), description: v.description.slice(0, 1500) });
     const pending = Object.keys(recent).filter(id => fixes.some(f => f.id === id || (id === 'vtags_ai' && f.id === 'vtags_ai') || (id === 'vdesc_ai' && f.id === 'vdesc_ai')));
-    const doc = { at: now, scanned: { videos: data.videos.length, playlists: data.playlists.length }, pending, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', niche: (profile && profile.niche) || '', passed: res.passed,
+    const doc = { created: ((cur && cur.created) || []).filter(c => now - c.at < 36e5), at: now, scanned: { videos: data.videos.length, playlists: data.playlists.length }, pending, channel: { id: ch.id, title: (data.item.snippet || {}).title }, lang: ai.language || '', niche: (profile && profile.niche) || '', passed: res.passed,
       targets: { vtags: res.fewTags.slice(0, MAX_ADD).map(target), vdesc: res.thinDesc.slice(0, MAX_ADD).map(target) }, score, summary: ai.summary, findings, fixes, applied: Object.fromEntries(pending.map(id => [id, recent[id]])),
       videos: { thinDesc: res.thinDesc.slice(0, 6).map(v => ({ id: v.id, title: v.title, thumb: v.thumb })), fewTags: res.fewTags.length },
       counts: { playlists: data.playlists.length, videos: data.videos.length, orphans: res.orphans.length } };
@@ -281,6 +332,7 @@ async function apply(deps, user, chId, fixId, edits = {}) {
     if (!title) throw new ApiError(400, 'input', 'The playlist needs a title.');
     const pl = await send('playlists', { part: 'snippet,status' }, 'POST', { snippet: { title, description }, status: { privacyStatus: 'public' } }); units += 50;
     for (const v of f.videos.slice(0, MAX_ADD)) { await send('playlistItems', { part: 'snippet' }, 'POST', { snippet: { playlistId: pl.id, resourceId: { kind: 'youtube#video', videoId: v.id } } }); units += 50; }
+    doc.created = [...(doc.created || []).filter(c => now - c.at < 36e5), { id: pl.id, title, description, videos: f.videos.slice(0, MAX_ADD).map(v => v.id), at: now }];
   } else if (f.kind === 'pladd') {
     for (const v of f.videos.slice(0, MAX_ADD)) { await send('playlistItems', { part: 'snippet' }, 'POST', { snippet: { playlistId: f.playlistId, resourceId: { kind: 'youtube#video', videoId: v.id } } }); units += 50; }
   } else if (f.kind === 'pldesc' || f.kind === 'plpublic') {
@@ -316,4 +368,4 @@ async function apply(deps, user, chId, fixId, edits = {}) {
   return { ok: true, audit: view(doc) };
 }
 
-module.exports = { audit, apply, aiFix, check, kwString, kwList };
+module.exports = { audit, apply, aiFix, check, fixesFor, sameList, kwString, kwList };

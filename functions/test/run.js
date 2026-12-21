@@ -308,6 +308,19 @@ const YouTube = require('../src/youtube');
   up0 = G.updates; r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'vtags_ai', videos: [vt.items[0].id], items: { [vt.items[0].id]: 'my tag, another tag, third, fourth, fifth' } } });
   assert.equal(r.status, 200, r.text); assert.equal(G.updates - up0, 1); assert.ok(r.json.audit.fixes.find(f => f.id === 'vtags_ai').done); ok('apply: tags saved to YouTube, with the creator\'s edits');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/ai', { token: 'tokA', body: { kind: 'vdesc' } }); assert.equal(r.status, 200, r.text); assert.ok(r.json.fixes.find(f => f.id === 'vdesc_ai').items[0].value.includes('#stickman')); ok('Fix with AI writes descriptions');
+  // A playlist HookLine just made is remembered, so YouTube's delay in listing it can't bring the same suggestion back.
+  { const made = G.lists.find(l => l.title === 'Stickman Robot Fights'); G.lists.splice(G.lists.indexOf(made), 1);
+    const u = (await store.get('usage/alice')) || {}, mk = new Date().toISOString().slice(0, 7); u[mk] = { ...(u[mk] || {}), insights: 0 }; await store.set('usage/alice', u);
+    const re = (await call('GET', '/api/youtube/channels/' + G.channel + '/audit?fresh=1', { token: 'tokA' })).json;
+    assert.ok(!re.fixes.some(f => f.kind === 'plnew' && /Stickman Robot Fights/.test(f.label)), re.fixes.map(f => f.label).join(' | '));
+    G.lists.push(made); ok('a just-created playlist is not suggested again while YouTube catches up'); }
+  { const Au = require('../src/audit'), V = id => ({ id, title: 'Video ' + id, privacy: 'public' });
+    const data = { item: { brandingSettings: { channel: {} } }, playlists: [{ id: 'PLa', title: 'Stickman Robot Fights', videos: ['v1'], count: 1, privacy: 'public', description: 'x'.repeat(60) }], videos: ['v1', 'v2', 'v3'].map(V) };
+    const ai = { playlists: [{ title: 'Stickman Robot Fights!', videoIds: ['v1', 'v2', 'v3'] }, { title: 'Unsorted Stickman Shorts', videoIds: ['v2', 'v3'] }, { title: 'Minecraft Builds', videoIds: ['v2'] }], playlistDescriptions: [{ id: 'PLa', description: 'new' }] };
+    let fx2 = Au.fixesFor(data, { findings: [{ id: 'orphans' }], desc: '' }, ai);
+    assert.deepEqual(fx2.map(f => f.id), ['pladd_PLa']); assert.deepEqual(fx2[0].videos.map(v => v.id), ['v2', 'v3']);
+    fx2 = Au.fixesFor(data, { findings: [], desc: '' }, ai); assert.equal(fx2.length, 0);
+    ok('suggestions never copy an existing playlist, skip catch-alls and 1-video lists, and only appear when there is a playlist problem'); }
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'plpub_PLshorts' } }); assert.equal(G.lists.find(l => l.id === 'PLshorts').privacy, 'public');
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'country', value: 'usa' } }); assert.equal(r.status, 400);
   r = await call('POST', '/api/youtube/channels/' + G.channel + '/audit/apply', { token: 'tokA', body: { fix: 'country', value: 'us' } }); assert.equal(r.status, 200, r.text); assert.equal(G.chPut.brandingSettings.channel.country, 'US');
