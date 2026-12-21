@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -113,7 +113,10 @@
     </form>
     <div class="cluster">
       <a class="usage-chip" id="usageChip" href="#plans" aria-label="Plan and usage"></a>
-      <a class="user" href="#account" aria-label="Account"><span class="av" id="avatar"></span><span class="who"><b id="userName"></b><span id="userPlan"></span></span></a>
+      <div class="umenu-wrap">
+        <button class="user" type="button" id="userBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenu" aria-label="Account menu"><span class="av" id="avatar"></span><span class="who"><b id="userName"></b><span id="userPlan"></span></span></button>
+        <div class="umenu" id="userMenu" role="menu" hidden></div>
+      </div>
     </div>
   </header>
   <main id="main" class="fpanel" tabindex="-1">
@@ -278,7 +281,7 @@
 <script src="config.js?v=1"></script>
 <script src="shared/plans.js?v=1"></script>
 <script src="shared/engine.js?v=1"></script>
-<script type="module" src="firebase.js?v=1"></script>
-<script src="app.js?v=16"></script>
+<script type="module" src="firebase.js?v=2"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

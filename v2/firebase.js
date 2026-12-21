@@ -9,7 +9,16 @@ async function boot() {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`)
   ]);
-  const app = initializeApp(cfg.config), auth = A.getAuth(app), db = F.getFirestore(app);
+  // Several accounts can stay signed in on one browser, each in its own Firebase app ("slot") with its own
+  // saved session. The list of accounts used here lives in localStorage; switching picks a slot and reloads.
+  const ACCTS = 'hl_accounts', ACTIVE = 'hl_active';
+  const readA = () => { try { return JSON.parse(localStorage.getItem(ACCTS) || '[]'); } catch { return []; } };
+  const writeA = l => { try { localStorage.setItem(ACCTS, JSON.stringify(l.slice(0, 8))); } catch {} };
+  const setActive = sl => { try { localStorage.setItem(ACTIVE, sl); } catch {} };
+  let slot = 'default'; try { slot = localStorage.getItem(ACTIVE) || 'default'; } catch {}
+  const appFor = sl => sl === 'default' ? initializeApp(cfg.config) : initializeApp(cfg.config, sl);
+  const app = appFor(slot), auth = A.getAuth(app), db = F.getFirestore(app);
+  const hintFor = () => (readA().find(a => a.slot === slot) || {}).email || '';
   const uid = () => auth.currentUser && auth.currentUser.uid;
   const packsCol = () => F.collection(db, 'userdata', uid(), 'packs');
   // Firestore rejects undefined values; drop them before writing.
@@ -20,8 +29,28 @@ async function boot() {
     signIn: (e, p) => A.signInWithEmailAndPassword(auth, e, p),
     signUp: async (e, p) => { const c = await A.createUserWithEmailAndPassword(auth, e, p); try { await A.sendEmailVerification(c.user); } catch {} return c; },
     reset: e => A.sendPasswordResetEmail(auth, e),
-    google: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
-    signOut: () => A.signOut(auth),
+    // Google always shows its account chooser, so a second HookLine account can use a different Google login.
+    google: () => { const g = new A.GoogleAuthProvider(), hint = hintFor(); g.setCustomParameters(hint ? { prompt: 'select_account', login_hint: hint } : { prompt: 'select_account' }); return A.signInWithPopup(auth, g); },
+    signOut: async () => { const id = uid(); writeA(readA().map(a => a.uid === id ? { ...a, out: true } : a)); await A.signOut(auth); },
+    slot, hint: hintFor,
+    accounts: () => readA(),
+    remember(u) {
+      const google = (u.providerData || []).some(x => x.providerId === 'google.com');
+      const rest = readA().filter(a => a.uid !== u.uid && !(a.slot === slot));
+      writeA([{ uid: u.uid, email: u.email || '', name: u.displayName || '', photo: u.photoURL || '', google, slot, at: Date.now(), out: false }, ...rest]);
+    },
+    // Point the next page load at another account's slot (or a fresh slot to add an account).
+    switchTo(id) { const a = readA().find(x => x.uid === id); if (!a) return null; setActive(a.slot); return a; },
+    addAccount() { const used = new Set(readA().map(a => a.slot)); let sl = ''; do { sl = 'a' + Math.random().toString(36).slice(2, 8); } while (used.has(sl)); setActive(sl); return sl; },
+    async forget(id) {
+      const a = readA().find(x => x.uid === id); if (!a) return;
+      if (a.slot === slot) await A.signOut(auth); else { try { await A.signOut(A.getAuth(appFor(a.slot))); } catch {} }
+      writeA(readA().filter(x => x.uid !== id));
+    },
+    async signOutAll() {
+      for (const a of readA()) { try { await A.signOut(a.slot === slot ? auth : A.getAuth(appFor(a.slot))); } catch {} }
+      writeA([]); setActive('default'); try { await A.signOut(auth); } catch {}
+    },
     resendVerify: () => auth.currentUser && A.sendEmailVerification(auth.currentUser),
     reload: async () => { await auth.currentUser?.reload(); await auth.currentUser?.getIdToken(true); return auth.currentUser; },
     token: (force = false) => auth.currentUser ? auth.currentUser.getIdToken(force) : Promise.resolve(null),

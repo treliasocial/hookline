@@ -10,6 +10,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const HLE = window.HLE, HLP = window.HLPlans;
 const { DAYS, DAYS_LONG, hr, blk, med, tcase, clock, pct, num, fx, ago, tok, STOP, GENERIC, PATS, patterns } = HLE;
 const ICONS = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   check: '<path d="M20 6 9 17l-5-5"/>', alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -2423,6 +2426,7 @@ function authSheet(state, msg = '') {
   const why = location.hash.startsWith('#connect/') ? '<p class="note">Sign in to connect your AI tool to HookLine.</p>' : '';
   if (state === 'login' || state === 'signup') b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">${state === 'login' ? 'Sign in' : 'Create your account'}</h2>${close}</div>${why}
     ${state === 'signup' ? '<p class="note">Free plan: 5 niche scans and 10 AI packs a month. No card needed.</p>' : ''}
+    ${state === 'login' ? knownAccountsHTML() : ''}
     <button class="btn wide" type="button" data-g="google">Continue with Google</button><div class="or">or with email</div>
     <form id="authForm" class="form" data-mode="${state}">
       <label>Email<input id="authEmail" type="email" autocomplete="email" autocapitalize="off" required></label>
@@ -2438,8 +2442,70 @@ function authSheet(state, msg = '') {
   else if (state === 'loading') b.innerHTML = `<p class="status" style="margin:0"><span class="spin"></span>${esc(msg || 'Signing you in…')}</p>`;
   else b.innerHTML = `<div class="sheet-hd"><h2 id="authTitle">Can't sign in right now</h2>${close}</div><p class="note">${esc(msg)}</p><button class="btn" data-g="retry">Try again</button>`;
   if (!d.open) d.showModal();
-  setTimeout(() => $('#authEmail')?.focus(), 60);
+  const hint = state === 'login' && FB.api && FB.api.hint ? FB.api.hint() : '';
+  if (hint && $('#authEmail')) $('#authEmail').value = hint;
+  setTimeout(() => (hint ? $('#authPass') : $('#authEmail'))?.focus(), 60);
 }
+// Other accounts used on this browser: still signed in ones open with one press, signed-out ones fill in the email.
+function knownAccountsHTML() {
+  const list = FB.api && FB.api.accounts ? FB.api.accounts().filter(a => a.slot !== FB.api.slot) : [];
+  if (!list.length) return '';
+  return `<div class="acc-list"><span class="lbl">Accounts on this browser</span>${list.map(a => `<button type="button" class="acc" data-g="acc" data-uid="${esc(a.uid)}">${accAvatar(a)}<span class="t"><b>${esc(a.name || a.email.split('@')[0])}</b><span>${esc(a.email)}</span></span><span class="st">${a.out ? 'Signed out' : 'Continue'}</span></button>`).join('')}</div>`;
+}
+const accAvatar = a => `<span class="av sm">${esc((a.name || a.email || '?')[0].toUpperCase())}</span>`;
+function switchAccount(id) {
+  const a = FB.api.switchTo && FB.api.switchTo(id); if (!a) return;
+  wipeAccountData();
+  try { if (!a.out) localStorage.setItem('hl_uid', a.uid); else sessionStorage.setItem('hl_open_auth', 'login'); } catch {}
+  location.hash = ''; location.reload();
+}
+function addAccount() {
+  FB.api.addAccount(); wipeAccountData();
+  try { sessionStorage.setItem('hl_open_auth', 'login'); } catch {}
+  location.hash = ''; location.reload();
+}
+async function signOutHere() { try { sessionStorage.setItem('hl_open_auth', 'login'); } catch {} location.hash = ''; await FB.api.signOut(); }
+
+/* ---------- account menu (avatar, top right) ---------- */
+function renderUserMenu() {
+  const m = $('#userMenu'); if (!m || !S.user) return;
+  const me = S.user, others = (FB.api.accounts ? FB.api.accounts() : []).filter(a => a.uid !== me.uid);
+  const plan = S.mode === 'server' && S.me ? (S.me.unlimited ? 'Admin, no limits' : planInfo().name + ' plan') : '';
+  m.innerHTML = `<div class="um-me">${accAvatar({ name: me.displayName, email: me.email })}<span class="t"><b>${esc(me.displayName || (me.email || '').split('@')[0])}</b><span>${esc(me.email || '')}</span>${plan ? `<span class="pl">${esc(plan)}</span>` : ''}</span></div>
+    ${others.length ? `<div class="um-sec"><span class="lbl">Switch account</span>${others.map(a => `<button type="button" role="menuitem" class="acc" data-act="um-switch" data-uid="${esc(a.uid)}">${accAvatar(a)}<span class="t"><b>${esc(a.name || a.email.split('@')[0])}</b><span>${esc(a.email)}</span></span><span class="st">${a.out ? 'Signed out' : ''}</span></button>`).join('')}</div>` : ''}
+    <div class="um-sec">
+      <button type="button" role="menuitem" class="um-i" data-act="um-add">${ic('plus')}Add another account</button>
+      <a role="menuitem" class="um-i" href="#account" data-act="um-close">${ic('user')}Account settings</a>
+      <a role="menuitem" class="um-i" href="#plans" data-act="um-close">${ic('card')}Plans and billing</a>
+    </div>
+    <div class="um-sec">
+      <button type="button" role="menuitem" class="um-i" data-act="um-signout">${ic('logout')}${others.length ? 'Sign out of this account' : 'Sign out'}</button>
+      ${others.length ? `<button type="button" role="menuitem" class="um-i ind" data-act="um-signout-all">Sign out of all accounts</button>` : ''}
+    </div>`;
+}
+function toggleUserMenu(open) {
+  const m = $('#userMenu'), b = $('#userBtn'); if (!m) return;
+  const show = open == null ? m.hidden : open;
+  if (show) renderUserMenu();
+  m.hidden = !show; b.setAttribute('aria-expanded', String(show));
+  if (show) setTimeout(() => m.querySelector('[role=menuitem]')?.focus(), 0);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#userBtn')) { toggleUserMenu(); return; }
+  const t = e.target.closest('[data-act^="um-"]');
+  if (!t) { if (!e.target.closest('#userMenu')) toggleUserMenu(false); return; }
+  const a = t.dataset.act;
+  if (a === 'um-switch') switchAccount(t.dataset.uid);
+  else if (a === 'um-add') addAccount();
+  else if (a === 'um-signout') signOutHere();
+  else if (a === 'um-signout-all') { if (confirm('Sign out of every HookLine account on this browser?')) { wipeAccountData(); FB.api.signOutAll().then(() => { location.hash = ''; location.reload(); }); } }
+  toggleUserMenu(false);
+});
+document.addEventListener('keydown', e => {
+  const m = $('#userMenu'); if (!m || m.hidden) return;
+  if (e.key === 'Escape') { toggleUserMenu(false); $('#userBtn').focus(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const items = [...m.querySelectorAll('[role=menuitem]')], i = items.indexOf(document.activeElement); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); e.preventDefault(); }
+});
 const closeAuth = () => { const d = $('#authSheet'); if (d.open) d.close(); };
 
 /* ---------- welcome ---------- */
@@ -2479,7 +2545,13 @@ async function onAuth(u) {
   }
   if (S.user && u && S.user.uid !== u.uid) { location.reload(); return; }
   S.user = u; S.prof = null; S.me = null; S.mode = null;
-  if (!u) { cfg.key = cfg.gkey = cfg.akey = ''; closeSheet(); showWelcome(); if (location.hash.startsWith('#connect/')) authSheet('login'); else closeAuth(); return; }
+  if (u && FB.api.remember) FB.api.remember(u);
+  if (!u) {
+    cfg.key = cfg.gkey = cfg.akey = ''; closeSheet(); showWelcome();
+    let again = ''; try { again = sessionStorage.getItem('hl_open_auth') || ''; sessionStorage.removeItem('hl_open_auth'); } catch {}
+    if (location.hash.startsWith('#connect/') || again) authSheet(again === 'signup' ? 'signup' : 'login'); else closeAuth();
+    return;
+  }
   const pw = (u.providerData || []).some(p => p.providerId === 'password');
   if (pw && !u.emailVerified) { showWelcome(); authSheet('verify'); return; }
   authSheet('loading');
@@ -2613,7 +2685,7 @@ document.addEventListener('click', async e => {
   else if (a === 'rm-app') { if (!confirm('Remove this app? It loses access to HookLine right away.')) return; try { await api('/api/connections/apps/' + encodeURIComponent(d.id), undefined, 'DELETE'); toast('Removed'); renderConnections(); } catch (x) { toast(x.message); } }
   else if (a === 'rm-token') { if (!confirm('Delete this token? Anything using it stops working.')) return; try { await api('/api/connections/tokens/' + encodeURIComponent(d.id), undefined, 'DELETE'); toast('Deleted'); renderConnections(); } catch (x) { toast(x.message); } }
   else if (a === 'consent') consent(d.id, d.allow === '1', t);
-  else if (a === 'signout') { FB.api.signOut(); location.hash = ''; }
+  else if (a === 'signout') signOutHere();
   else if (a === 'rm-profile') { if (ST.profiles.length < 2) return; ST.profiles = ST.profiles.filter(x => x.id !== d.id); if (ST.prof === d.id) ST.prof = ST.profiles[0].id; saveST(); syncStudioForm(); renderAccount(); }
   else if (a === 'keys-show') { const show = $('#fbYt').type === 'password'; ['#fbYt', '#fbGem'].forEach(x => $(x).type = show ? 'text' : 'password'); t.textContent = show ? 'Hide' : 'Show'; }
   else if (a === 'keys-save') {
@@ -2636,7 +2708,8 @@ $('#authSheet').addEventListener('click', async e => {
   else if (g === 'close') closeAuth();
   else if (g === 'google') { try { await FB.api.google(); } catch (x) { const m = authMsg(x); if (m) { const er = $('#authErr'); if (er) er.textContent = m; else toast(m); } } }
   else if (g === 'reset') { const em = ($('#authEmail')?.value || '').trim(); if (!em) { $('#authErr').textContent = 'Type your email above first.'; return; } try { await FB.api.reset(em); $('#authErr').style.color = 'var(--pos)'; $('#authErr').textContent = 'Reset link sent. Check your email.'; } catch (x) { $('#authErr').textContent = authMsg(x); } }
-  else if (g === 'signout') { closeAuth(); FB.api.signOut(); }
+  else if (g === 'signout') { closeAuth(); signOutHere(); }
+  else if (g === 'acc') switchAccount(b.dataset.uid);
   else if (g === 'resend') { try { await FB.api.resendVerify(); toast('Email sent'); } catch (x) { toast(authMsg(x)); } }
   else if (g === 'recheck') { authSheet('loading', 'Checking…'); try { onAuth(await FB.api.reload()); } catch (x) { authSheet('error', x.message); } }
   else if (g === 'retry') location.reload();
