@@ -91,6 +91,26 @@ const vState = v => {
   return `<span class="badge${v.privacy === 'public' ? ' on' : ''}">${{ public: 'Public', private: 'Private', unlisted: 'Unlisted' }[v.privacy] || esc(v.privacy)}</span>`;
 };
 
+// Uploads filter: which kinds show in "Recent and scheduled uploads". Unlisted is off by default; the choice is
+// remembered on this browser.
+const VKINDS = [['public', 'Public'], ['scheduled', 'Scheduled'], ['private', 'Private'], ['unlisted', 'Unlisted']];
+const vKind = v => v.publishAt && Date.parse(v.publishAt) > Date.now() ? 'scheduled' : v.privacy === 'public' || v.privacy === 'unlisted' ? v.privacy : 'private';
+const vFilter = () => ({ public: true, scheduled: true, private: true, unlisted: false, ...LS.get('vidFilter', {}) });
+function vidsHTML(id) {
+  const ov = CH.ov[id]; if (!ov) return '';
+  const now = Date.now(), f = vFilter();
+  const all = [...ov.videos].sort((x, y) => { const sx = x.publishAt && Date.parse(x.publishAt) > now, sy = y.publishAt && Date.parse(y.publishAt) > now; return sx !== sy ? (sx ? -1 : 1) : sx ? Date.parse(x.publishAt) - Date.parse(y.publishAt) : 0; });
+  if (!all.length) return `<p class="note">No uploads yet. Press Upload video to send your first one.</p>`;
+  const count = k => all.filter(v => vKind(v) === k).length, vids = all.filter(v => f[vKind(v)]);
+  const chips = VKINDS.filter(([k]) => count(k)).map(([k, l]) => `<button class="chip" data-act="vf" data-k="${k}" aria-pressed="${f[k] ? 'true' : 'false'}">${l}<small>${count(k)}</small></button>`).join('');
+  return `<div class="vfilter" role="group" aria-label="Show uploads">${chips}</div>
+    ${vids.length ? `<div class="ch-vids">${vids.map(v => `<div class="lrow">
+        <div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="d">${clock(v.dur)}</span></div>
+        <div><b>${esc(v.title)}</b><div class="meta">${vState(v)}<span>${v.isShort ? 'Short' : 'Long'}</span>${v.privacy === 'public' ? `<span class="num">${esc(num(v.views))} views</span><span>${esc(posted(v.publishedAt))}</span>` : ''}</div></div>
+        <div class="acts"><button class="btn sm" data-act="vid-edit" data-ch="${esc(id)}" data-id="${esc(v.id)}" aria-label="Edit ${esc(v.title)}">${ic('edit')}Edit</button>${v.privacy === 'public' ? `<button class="btn sm ghost" data-act="analyze" data-id="${esc(v.id)}">Analyze</button>` : ''}</div></div>`).join('')}</div>`
+      : `<p class="note" style="margin:10px 0 0">Nothing to show with these filters. Turn one on above.</p>`}`;
+}
+
 async function renderChannel(id, fresh) {
   const o = $('#chOut'), c = chById(id); if (!c) { CH.open = null; return renderChannels(); }
   const head = `<div class="ch-head"><button class="btn sm ghost" data-act="ch-back">${ic('back')}All channels</button></div>
@@ -107,7 +127,6 @@ async function renderChannel(id, fresh) {
     Object.assign(c, ov.channel);
   }
   const a = ov.analytics, now = Date.now();
-  const vids = [...ov.videos].sort((x, y) => { const sx = x.publishAt && Date.parse(x.publishAt) > now, sy = y.publishAt && Date.parse(y.publishAt) > now; return sx !== sy ? (sx ? -1 : 1) : sx ? Date.parse(x.publishAt) - Date.parse(y.publishAt) : 0; });
   const net = a ? a.subsGained - a.subsLost : 0;
   const kpis = a ? `<div class="kpis">
       <div class="kpi"><b>${esc(num(a.views))}</b><span>views, last 28 days</span></div>
@@ -119,11 +138,7 @@ async function renderChannel(id, fresh) {
   o.innerHTML = head + kpis + (hasFeat('audit') ? `<div id="chAudit" class="ch-audit">${auditHTML(id)}</div>` : '') + `<div class="ch-grid">
     <div class="panel"><div class="panel-h"><span>Views per day</span><span class="num">last 28 days</span></div>${a ? viewsChart(a.days) : '<p class="note">No analytics yet.</p>'}</div>
     <div class="panel"><div class="panel-h"><span>Recent and scheduled uploads</span><span class="num">${ov.cached ? 'updated ' + since((now - ov.at) / 36e5) : 'just updated'}</span></div>
-      ${vids.length ? `<div class="ch-vids">${vids.map(v => `<div class="lrow">
-        <div class="th"><img loading="lazy" src="${esc(v.thumb)}" alt=""><span class="d">${clock(v.dur)}</span></div>
-        <div><b>${esc(v.title)}</b><div class="meta">${vState(v)}<span>${v.isShort ? 'Short' : 'Long'}</span>${v.privacy === 'public' ? `<span class="num">${esc(num(v.views))} views</span><span>${esc(posted(v.publishedAt))}</span>` : ''}</div></div>
-        <div class="acts"><button class="btn sm" data-act="vid-edit" data-ch="${esc(id)}" data-id="${esc(v.id)}" aria-label="Edit ${esc(v.title)}">${ic('edit')}Edit</button>${v.privacy === 'public' ? `<button class="btn sm ghost" data-act="analyze" data-id="${esc(v.id)}">Analyze</button>` : ''}</div></div>`).join('')}</div>`
-      : `<p class="note">No uploads yet. Press Upload video to send your first one.</p>`}</div></div>`;
+      <div id="chVids">${vidsHTML(id)}</div></div></div>`;
 }
 
 /* ---------- linking ---------- */
@@ -411,6 +426,7 @@ document.addEventListener('click', e => {
   else if (a === 'ch-unlink') unlinkChannel(d.id);
   else if (a === 'ch-upload') uploadSheet({ channelId: d.id });
   else if (a === 'vid-edit') editSheet(d.ch, d.id);
+  else if (a === 'vf') { const f = vFilter(); f[d.k] = !f[d.k]; LS.set('vidFilter', f); if ($('#chVids') && CH.open) { $('#chVids').innerHTML = vidsHTML(CH.open); const b = $(`#chVids [data-act=vf][data-k="${d.k}"]`); if (b) b.focus(); } }
   else if (a === 'ed-ai') suggestVideo();
   else if (a === 'ed-use') useSuggestion(d.k, d.i);
   else if (a === 'ch-cal') go('calendar');

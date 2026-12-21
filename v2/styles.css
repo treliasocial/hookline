@@ -795,6 +795,9 @@ dialog.sheet.wide .sheet-foot .err{margin:0}
 .vchart{width:100%;height:auto;display:block}
 .vchart rect{fill:#b4c3f2}
 .vchart rect.pk{fill:var(--acc)}
+.vfilter{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.vfilter .chip[aria-pressed=true]{background:#10163a;border-color:#10163a;color:#fff}
+.vfilter .chip[aria-pressed=true] small{color:rgba(255,255,255,.7)}
 .ch-vids .lrow{grid-template-columns:112px minmax(0,1fr) auto}
 .ch-vids .lrow b{font-size:13.5px}
 .ch-vids .lrow .th .d{right:5px;bottom:5px}
