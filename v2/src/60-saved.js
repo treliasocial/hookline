@@ -42,8 +42,8 @@ async function deletePack(id) {
   SAVED = SAVED.filter(x => x.id !== id); cacheSaved();
   try { if (FB.api && FB.api.deletePack) await FB.api.deletePack(id); } catch {}
 }
-// Saved shows one channel at a time: the one picked on Home. SV.ch 'all' or 'none' overrides it for this visit.
-const svCh = () => homeChannels().length > 1 ? SV.ch || curCh().id : 'all';
+// Saved shows one channel at a time: the one picked in the header. SV.none shows the packs that have no channel yet.
+const svCh = () => homeChannels().length > 1 ? (SV.none ? 'none' : curCh().id) : 'all';
 const savedIn = k => k === 'all' ? SAVED : SAVED.filter(p => (packCh(p) || 'none') === k);
 function renderSavedCount() { const c = $('#savedCount'); if (c) { const n = savedIn(svCh()).length; c.hidden = !n; c.textContent = n; } }
 const statusLabel = s => (STATUS.find(x => x[0] === (s || 'idea')) || STATUS[0])[1];
@@ -53,11 +53,11 @@ function renderSaved() {
     $('#savedOut').innerHTML = '<p class="status"><span class="spin"></span>Loading your saved packs…</p>';
     loadChannels().then(() => { renderSavedCount(); if (location.hash.startsWith('#saved')) renderSaved(); }); return;
   }
-  if (SV.ch === 'none' && !savedIn('none').length) SV.ch = null;
+  if (SV.none && !savedIn('none').length) SV.none = false;
   const chs = homeChannels(), k = svCh(), cur = chs.find(c => c.id === k);
   LS.set('sv', { f: SV.f });
   const tools = $('#savedTools');
-  tools.innerHTML = `${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="svCh">${[...chs.map(c => [c.id, c.title]), ...(savedIn('none').length ? [['none', 'No channel yet']] : []), ['all', 'All channels']].map(([v, l]) => `<option value="${esc(v)}"${v === k ? ' selected' : ''}>${esc(l)} (${savedIn(v).length})</option>`).join('')}</select></label>` : ''}<button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
+  tools.innerHTML = `<button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
   const o = $('#savedOut');
   if (!SAVED.length) { o.innerHTML = `<div class="empty"><h3>Nothing saved yet</h3><p>Generate a pack in the Studio and press Save pack. It shows up here.</p><a class="btn pri" href="#studio">Open the Studio</a></div>`; return; }
   const cap = savedCap();
@@ -66,6 +66,9 @@ function renderSaved() {
     o.innerHTML = `<div class="saved-bar"><input id="savedQ" type="search" placeholder="Search saved packs" aria-label="Search saved packs" value="${esc(SV.q || '')}">
       <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${SV.f === k}" data-act="sv-f" data-k="${k}">${l}</button>`).join('')}</div></div><div id="savedList"></div>`;
   } else $$('[data-act=sv-f]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.k === SV.f)));
+  const un = chs.length > 1 ? savedIn('none').length : 0; let nt = $('#savedNone');
+  if (!nt) { nt = document.createElement('div'); nt.id = 'savedNone'; $('#savedList').before(nt); }
+  nt.innerHTML = un ? `<div class="test-note leak">${ic('info')}<p>${SV.none ? 'These packs have no channel yet. Pick one for each and it moves there.' : `<b>${un} pack${un === 1 ? ' has' : 's have'} no channel yet</b>, so ${un === 1 ? "it isn't" : "they aren't"} shown under any channel.`}</p><button class="btn sm" data-act="sv-none">${SV.none ? 'Back to ' + esc(curCh().title) : 'Show ' + (un === 1 ? 'it' : 'them')}</button></div>` : '';
   renderSavedList();
 }
 function renderSavedList() {
@@ -90,11 +93,9 @@ function exportCsv() {
 }
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'svCh') { // picking a channel here picks it on Home too
-    if (t.value === 'all' || t.value === 'none') SV.ch = t.value; else pickCh(t.value);
-    renderSavedCount(); renderSaved(); $('#svCh')?.focus();
-  } else if (t.classList.contains('sv-move') && t.value) {
+  if (t.classList.contains('sv-move') && t.value) {
     const c = homeChannels().find(x => x.id === t.value);
     updatePack(t.dataset.id, { ch: t.value }); renderSaved(); renderSavedCount(); toast(`Moved to ${c ? c.title : 'that channel'}`);
   }
 });
+document.addEventListener('click', e => { if (e.target.closest('[data-act=sv-none]')) { SV.none = !SV.none; renderSavedCount(); renderSaved(); } });

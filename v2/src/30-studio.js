@@ -144,7 +144,7 @@ async function generate() {
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
   ST.fromIdeas = !!(ST.angle && ST.fromIdeas);
-  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle, forCh = ST.forCh || undefined; ST.angle = ST.ideaTitle = ST.forCh = null; // set by a Home or Studio idea
+  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle, forCh = ST.forCh || (homeChannels().length > 1 ? curCh().id : undefined); ST.angle = ST.ideaTitle = ST.forCh = null; // set by a Home or Studio idea
   $$('[data-act=regen]').forEach(b => b.disabled = true);
   try {
     out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;

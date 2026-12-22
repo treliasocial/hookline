@@ -163,7 +163,7 @@ async function onAuth(u) {
     $('#userName').textContent = u.displayName || (u.email || '').split('@')[0];
     try { const m = await FB.api.meta(); if (m.profiles && m.profiles.length) { ST.profiles = m.profiles; ST.prof = m.prof || m.profiles[0].id; saveST(false); syncStudioForm(); } } catch {}
     renderUsage(); syncAiToggle(); renderPlans(); route();
-    loadSaved();
+    loadSaved(); loadChannels(); // the header's channel picker needs the channels on every page
     const intent = LS.get('intent', null); LS.del('intent');
     if (intent && intent !== 'free' && S.mode === 'server' && S.me && S.me.plan === 'free' && !S.me.unlimited) checkout(intent, BILL_IV);
     if (S.mode === 'direct' && isAdmin() && (!cfg.key || !cfg.gkey)) toast('Add the shared YouTube and Gemini keys under Account');

@@ -203,7 +203,7 @@ async function aiPacks(ctxs, past, angle, channel) {
   return HLE.readPacks(text);
 }
 async function aiIdeas(ctxs, idea, past) {
-  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'ideas', ctxs: ctxs.map(slimCtx), idea, past }); refreshMe(); return r; }
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'ideas', ctxs: ctxs.map(slimCtx), idea, past, channel: homeChannels().length > 1 ? curCh().id : undefined }); refreshMe(); return r; }
   return HLE.readIdeas(await directJSON(HLE.ideasPrompt(ctxs, { idea, past }), HLE.IDEAS_SCHEMA, [], idea ? 0.6 : 1.0));
 }
 async function aiScript(p) {
@@ -625,7 +625,7 @@ async function generate() {
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
   ST.fromIdeas = !!(ST.angle && ST.fromIdeas);
-  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle, forCh = ST.forCh || undefined; ST.angle = ST.ideaTitle = ST.forCh = null; // set by a Home or Studio idea
+  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle, forCh = ST.forCh || (homeChannels().length > 1 ? curCh().id : undefined); ST.angle = ST.ideaTitle = ST.forCh = null; // set by a Home or Studio idea
   $$('[data-act=regen]').forEach(b => b.disabled = true);
   try {
     out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;
@@ -1226,8 +1226,8 @@ async function deletePack(id) {
   SAVED = SAVED.filter(x => x.id !== id); cacheSaved();
   try { if (FB.api && FB.api.deletePack) await FB.api.deletePack(id); } catch {}
 }
-// Saved shows one channel at a time: the one picked on Home. SV.ch 'all' or 'none' overrides it for this visit.
-const svCh = () => homeChannels().length > 1 ? SV.ch || curCh().id : 'all';
+// Saved shows one channel at a time: the one picked in the header. SV.none shows the packs that have no channel yet.
+const svCh = () => homeChannels().length > 1 ? (SV.none ? 'none' : curCh().id) : 'all';
 const savedIn = k => k === 'all' ? SAVED : SAVED.filter(p => (packCh(p) || 'none') === k);
 function renderSavedCount() { const c = $('#savedCount'); if (c) { const n = savedIn(svCh()).length; c.hidden = !n; c.textContent = n; } }
 const statusLabel = s => (STATUS.find(x => x[0] === (s || 'idea')) || STATUS[0])[1];
@@ -1237,11 +1237,11 @@ function renderSaved() {
     $('#savedOut').innerHTML = '<p class="status"><span class="spin"></span>Loading your saved packs…</p>';
     loadChannels().then(() => { renderSavedCount(); if (location.hash.startsWith('#saved')) renderSaved(); }); return;
   }
-  if (SV.ch === 'none' && !savedIn('none').length) SV.ch = null;
+  if (SV.none && !savedIn('none').length) SV.none = false;
   const chs = homeChannels(), k = svCh(), cur = chs.find(c => c.id === k);
   LS.set('sv', { f: SV.f });
   const tools = $('#savedTools');
-  tools.innerHTML = `${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="svCh">${[...chs.map(c => [c.id, c.title]), ...(savedIn('none').length ? [['none', 'No channel yet']] : []), ['all', 'All channels']].map(([v, l]) => `<option value="${esc(v)}"${v === k ? ' selected' : ''}>${esc(l)} (${savedIn(v).length})</option>`).join('')}</select></label>` : ''}<button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
+  tools.innerHTML = `<button class="btn sm" data-act="export-csv">${ic('download')}Export CSV</button>`;
   const o = $('#savedOut');
   if (!SAVED.length) { o.innerHTML = `<div class="empty"><h3>Nothing saved yet</h3><p>Generate a pack in the Studio and press Save pack. It shows up here.</p><a class="btn pri" href="#studio">Open the Studio</a></div>`; return; }
   const cap = savedCap();
@@ -1250,6 +1250,9 @@ function renderSaved() {
     o.innerHTML = `<div class="saved-bar"><input id="savedQ" type="search" placeholder="Search saved packs" aria-label="Search saved packs" value="${esc(SV.q || '')}">
       <div class="seg" role="radiogroup" aria-label="Format">${[['all', 'All'], ['short', 'Shorts'], ['long', 'Longform']].map(([k, l]) => `<button role="radio" aria-checked="${SV.f === k}" data-act="sv-f" data-k="${k}">${l}</button>`).join('')}</div></div><div id="savedList"></div>`;
   } else $$('[data-act=sv-f]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.k === SV.f)));
+  const un = chs.length > 1 ? savedIn('none').length : 0; let nt = $('#savedNone');
+  if (!nt) { nt = document.createElement('div'); nt.id = 'savedNone'; $('#savedList').before(nt); }
+  nt.innerHTML = un ? `<div class="test-note leak">${ic('info')}<p>${SV.none ? 'These packs have no channel yet. Pick one for each and it moves there.' : `<b>${un} pack${un === 1 ? ' has' : 's have'} no channel yet</b>, so ${un === 1 ? "it isn't" : "they aren't"} shown under any channel.`}</p><button class="btn sm" data-act="sv-none">${SV.none ? 'Back to ' + esc(curCh().title) : 'Show ' + (un === 1 ? 'it' : 'them')}</button></div>` : '';
   renderSavedList();
 }
 function renderSavedList() {
@@ -1274,14 +1277,12 @@ function exportCsv() {
 }
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'svCh') { // picking a channel here picks it on Home too
-    if (t.value === 'all' || t.value === 'none') SV.ch = t.value; else pickCh(t.value);
-    renderSavedCount(); renderSaved(); $('#svCh')?.focus();
-  } else if (t.classList.contains('sv-move') && t.value) {
+  if (t.classList.contains('sv-move') && t.value) {
     const c = homeChannels().find(x => x.id === t.value);
     updatePack(t.dataset.id, { ch: t.value }); renderSaved(); renderSavedCount(); toast(`Moved to ${c ? c.title : 'that channel'}`);
   }
 });
+document.addEventListener('click', e => { if (e.target.closest('[data-act=sv-none]')) { SV.none = !SV.none; renderSavedCount(); renderSaved(); } });
 
 /* ---------- home ---------- */
 function renderHome() {
@@ -1447,7 +1448,43 @@ function packCh(p) {
   return by.length > 1 && by[1].connectedAt && p.at < by[1].connectedAt ? by[0].id : null;
 }
 // The channel picked on Home, shared with Saved.
-const pickCh = id => { HI.ch = id; LS.set('homeCh', id); SV.ch = CAL.ch = null; renderSavedCount(); };
+const learnedNiche = id => id ? ((HI.data[id] || LS.get('hi:' + id, null) || {}).profile || {}).niche || '' : '';
+// The one channel picker, in the header. Every page works on the picked channel.
+function pickCh(id) {
+  const was = (curCh() || {}).id; HI.ch = id; LS.set('homeCh', id); SV.none = false;
+  // A Studio niche that came from the last channel follows the switch; one the person typed stays.
+  if (was !== id && learnedNiche(id) && (!ST.niche || ST.niche === learnedNiche(was))) { ST.niche = learnedNiche(id); syncStudioForm(); }
+  renderChPick(); renderSavedCount();
+  const v = (location.hash.replace('#', '') || 'home').split(/[/?]/)[0];
+  if (v === 'home') renderHome(); else if (v === 'saved') renderSaved(); else if (v === 'calendar') renderCalendar();
+  else if (v === 'channels' && CH.open && CH.open !== id) { CH.open = id; renderChannels(); }
+}
+function renderChPick() {
+  const w = $('#chWrap'), chs = homeChannels(), c = curCh(); if (!w) return;
+  w.hidden = chs.length < 2; if (w.hidden) return;
+  $('#chBtn').setAttribute('aria-label', `Channel: ${c.title}. Switch channel`);
+  $('#chBtn').innerHTML = `${avatar(c, 32)}<b>${esc(c.title)}</b><span class="cv">${ic('chev')}</span>`;
+}
+function toggleChMenu(open) {
+  const m = $('#chMenu'), b = $('#chBtn'); if (!m) return;
+  const show = open == null ? m.hidden : open, cur = curCh();
+  if (show) m.innerHTML = `<div class="um-sec first"><span class="lbl">Channel</span>${homeChannels().map(c => `<button type="button" role="menuitemradio" class="acc" aria-checked="${c.id === cur.id}" data-pick="${esc(c.id)}">${avatar(c, 36)}<span class="t"><b>${esc(c.title)}</b><span>${esc(subsTxt(c))}</span></span>${c.id === cur.id ? ic('check') : ''}</button>`).join('')}</div>
+    <div class="um-sec"><a role="menuitem" class="acc" href="#channels" data-chall>${ic('user')}<span class="t"><b>Manage channels</b></span></a></div>`;
+  m.hidden = !show; b.setAttribute('aria-expanded', String(show));
+  if (show) setTimeout(() => (m.querySelector('[aria-checked=true]') || m.querySelector('button'))?.focus(), 0);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#chBtn')) { toggleChMenu(); return; }
+  const p = e.target.closest('[data-pick]');
+  if (p) { pickCh(p.dataset.pick); toggleChMenu(false); $('#chBtn').focus(); return; }
+  if (e.target.closest('[data-chall]')) CH.open = null;
+  if (!e.target.closest('#chMenu') || e.target.closest('[data-chall]')) toggleChMenu(false);
+});
+document.addEventListener('keydown', e => {
+  const m = $('#chMenu'); if (!m || m.hidden) return;
+  if (e.key === 'Escape') { toggleChMenu(false); $('#chBtn').focus(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const l = [...m.querySelectorAll('.acc')], i = l.indexOf(document.activeElement); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); e.preventDefault(); }
+});
 const curCh = () => { const chs = homeChannels(); return chs.find(c => c.id === HI.ch) || chs[0] || null; };
 function comingHTML(ch, chs) {
   // Only this channel's packs. Packs not tied to a channel show only when one channel is linked.
@@ -1467,12 +1504,10 @@ function renderHomeChannel(o, chs) {
   const need = hasFeat('learn4') ? 4 : hasFeat('learn3') ? 3 : 0, stale = d && (d.profile?.v || 0) < need;
   if (!busy && !err && (!d || stale || d.daily?.day !== today || Date.now() - (d.profile?.at || 0) > 20 * 36e5) && !HI.fetched?.[ch.id]) { (HI.fetched = HI.fetched || {})[ch.id] = 1; loadInsights(ch.id); }
   if (!CH.ov[ch.id]) loadOv(ch.id);
-  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div>
-    ${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="hiCh">${chs.map(c => `<option value="${esc(c.id)}"${c.id === ch.id ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>` : ''}</div>`;
+  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div></div>`;
   const usage = S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'Usage (admin, no limits)' : esc(planInfo().name) + ' plan usage'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>` : '';
   o.innerHTML = `${strip}<div class="home-grid"><div class="stack">${todayHTML(ch, d, busy, err)}${pulseHTML(ch)}${breakoutsHTML(ch, d)}</div>
     <div class="stack">${learnedHTML(ch, d, busy)}${comingHTML(ch, chs)}${usage}</div></div>`;
-  const sel = $('#hiCh'); if (sel) sel.addEventListener('change', () => { pickCh(sel.value); renderHome(); });
 }
 
 /* ---------- acting on an idea ---------- */
@@ -1699,7 +1734,7 @@ async function loadChannels(force) {
   if (S.mode !== 'server') return;
   if (CH.list && !force) return;
   try {
-    const r = await api('/api/youtube/channels'); CH.list = r.channels; renderSavedCount(); CH.max = r.max; CH.configured = r.configured; CH.err = '';
+    const r = await api('/api/youtube/channels'); CH.list = r.channels; renderChPick(); renderSavedCount(); CH.max = r.max; CH.configured = r.configured; CH.err = '';
     (r.removed || []).forEach(c => toast(`${c.title} was removed from this account: it's linked to a different HookLine account.`));
   }
   catch (e) { CH.err = e.message; CH.list = CH.list || []; }
@@ -1714,7 +1749,7 @@ function channelReturn(raw) {
   else {
     const id = p.get('ch'); CH.err = ''; CH.open = id; CH.list = null; delete CH.ov[id]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked');
     // Start learning the channel right away, and make it the one Home shows.
-    if (id) { HI.ch = id; LS.set('homeCh', id); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
+    if (id) { HI.ch = id; LS.set('homeCh', id); renderChPick(); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
   }
 }
 
@@ -1824,7 +1859,7 @@ async function linkChannel(btn, reconnect) {
 async function unlinkChannel(id) {
   const c = chById(id); if (!c) return;
   if (!confirm(`Unlink ${c.title}? HookLine loses access to it right away and deletes what it stored about it. Videos on YouTube stay as they are.`)) return;
-  try { await api('/api/youtube/channels/' + encodeURIComponent(id), undefined, 'DELETE'); CH.list = CH.list.filter(x => x.id !== id); delete CH.ov[id]; CH.open = null; toast('Unlinked'); renderChannels(); }
+  try { await api('/api/youtube/channels/' + encodeURIComponent(id), undefined, 'DELETE'); CH.list = CH.list.filter(x => x.id !== id); renderChPick(); renderSavedCount(); delete CH.ov[id]; CH.open = null; toast('Unlinked'); renderChannels(); }
   catch (e) { toast(e.message); }
 }
 
@@ -1833,7 +1868,7 @@ const nextHour = () => { const d = new Date(Date.now() + 2 * 36e5); d.setMinutes
 function uploadSheet({ channelId, pack } = {}) {
   const L = (CH.list || []).filter(c => c.status !== 'reauth');
   if (!L.length) { go('channels'); toast('Link a YouTube channel first'); return; }
-  const ch = chById(channelId) || L[0];
+  const own = pack && packCh(pack), ch = L.find(c => c.id === (channelId || own || (curCh() || {}).id)) || L[0];
   const at = pack && pack.postAt && pack.postAt > Date.now() + 15 * 6e4 ? pack.postAt : nextHour();
   const tagsOut = pack ? (pack.hashtags || []).filter(h => !String(pack.description || '').toLowerCase().includes(String(h).toLowerCase())) : [];
   const desc = pack ? [pack.description, tagsOut.join(' ')].filter(Boolean).join('\n\n') : '';
@@ -2094,7 +2129,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act, d = t.dataset;
   if (a === 'ch-link') linkChannel(t, d.re);
-  else if (a === 'ch-open') { CH.open = d.id; renderChannels(); window.scrollTo(0, 0); }
+  else if (a === 'ch-open') { CH.open = d.id; pickCh(d.id); renderChannels(); window.scrollTo(0, 0); }
   else if (a === 'ch-back') { CH.open = null; renderChannels(); }
   else if (a === 'ch-refresh') renderChannel(d.id, true);
   else if (a === 'ch-unlink') unlinkChannel(d.id);
@@ -2357,8 +2392,8 @@ async function loadCalendarData() {
     await Promise.all(todo.map(c => api('/api/youtube/channels/' + encodeURIComponent(c.id)).then(ov => { CH.ov[c.id] = ov; }).catch(() => {})));
   }
 }
-// One channel at a time, the one picked on Home. CAL.ch 'all' or 'none' overrides it for this visit.
-const calCh = () => homeChannels().length > 1 ? CAL.ch || curCh().id : 'all';
+// One channel at a time, the one picked in the header.
+const calCh = () => homeChannels().length > 1 ? curCh().id : 'all';
 const calIn = (items, k) => k === 'all' ? items : items.filter(it => (it.ch || 'none') === k);
 function calItems() {
   const now = Date.now(), out = [], byVid = new Map();
@@ -2390,7 +2425,7 @@ async function renderCalendar() {
     await loadCalendarData(); CAL.loading = false; CAL.loaded = true;
   }
   const every = calItems(), chs = homeChannels();
-  if (CAL.ch === 'none' && !calIn(every, 'none').length) CAL.ch = null;
+  const un = chs.length > 1 ? calIn(every, 'none').length : 0;
   const chk = calCh(), items = CAL.ITEMS = calIn(every, chk), m = CAL.m, today = new Date();
   const first = new Date(m), start = new Date(first); start.setDate(1 - (first.getDay() + 6) % 7);
   const last = new Date(m.getFullYear(), m.getMonth() + 1, 0), end = new Date(last); end.setDate(last.getDate() + (7 - (last.getDay() + 6) % 7 - 1));
@@ -2409,9 +2444,9 @@ async function renderCalendar() {
   o.innerHTML = (bad.length ? `<div class="test-note leak">${ic('info')}<p><b>${bad.length} planned pack${bad.length === 1 ? '' : 's'} picked up tags and hashtags from “${esc(ST.seed.title)}”</b>, a video from a different niche. HookLine can redo them from each pack's own niche.</p><button class="btn sm pri" data-act="leak-fix"${CAL.fixing ? ' disabled' : ''}>${CAL.fixing ? '<span class="spin"></span>Fixing…' : 'Fix them'}</button></div>` : '') + `<div class="cal-bar">
       <div class="cal-nav"><button class="ib" data-act="cal-prev" aria-label="Previous month">${ic('back')}</button><h3>${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</h3><button class="ib" data-act="cal-next" aria-label="Next month">${ic('chev')}</button>
         <button class="btn sm ghost" data-act="cal-today">Today</button></div>
-      <div class="row">${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="calCh">${[...chs.map(c => [c.id, c.title]), ...(calIn(every, 'none').length ? [['none', 'No channel yet']] : []), ['all', 'All channels']].map(([v, l]) => `<option value="${esc(v)}"${v === chk ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}<button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div></div>
+      <div class="row"><button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div></div>
     <div class="cal-key"><span class="ck is-plan">Planned <b class="num">${counts.plan}</b></span><span class="ck is-sched">Scheduled on YouTube <b class="num">${counts.sched}</b></span><span class="ck is-live">Published <b class="num">${counts.live}</b></span>
-      ${nolinked ? '<a class="note" href="#channels">Link a YouTube channel to see its uploads here</a>' : ''}</div>
+      ${un ? `<a class="note" href="#saved" data-act="cal-none">${un} planned pack${un === 1 ? ' has' : 's have'} no channel yet</a>` : ''}${nolinked ? '<a class="note" href="#channels">Link a YouTube channel to see its uploads here</a>' : ''}</div>
     <div class="panel cal-panel"><div class="cal-grid" role="grid" aria-label="${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}">
       ${DAYS.map(d => `<div class="cal-h" role="columnheader">${d}</div>`).join('')}${cells.join('')}</div>
       <div class="agenda">${agendaDays.length ? agendaDays.map(g => `<div class="ag-day"><h4>${esc(fmtDay(g.d))}</h4>${g.list.join('')}</div>`).join('') : '<p class="note">Nothing planned this month yet. Press Plan with AI to fill your upload days.</p>'}</div></div>`;
@@ -2532,6 +2567,7 @@ document.addEventListener('click', e => {
   if (a === 'cal-prev' || a === 'cal-next') { CAL.m.setMonth(CAL.m.getMonth() + (a === 'cal-next' ? 1 : -1)); renderCalendar(); }
   else if (a === 'cal-today') { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); CAL.m = d; renderCalendar(); }
   else if (a === 'cal-open') { closeSheet(); openCalItem(+t.dataset.i); }
+  else if (a === 'cal-none') SV.none = true;
   else if (a === 'leak-fix') fixLeaked();
   else if (a === 'cal-day') dayList(t.dataset.d);
   else if (a === 'cal-plan') planSheet();
@@ -2539,12 +2575,6 @@ document.addEventListener('click', e => {
   else if (a === 'pl-day') { t.classList.toggle('on'); t.setAttribute('aria-pressed', String(t.classList.contains('on'))); planPreview(); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'planForm') { e.preventDefault(); writePlan(); } });
-document.addEventListener('change', e => {
-  if (e.target.id !== 'calCh') return; // picking a channel here picks it on Home and Saved too
-  const v = e.target.value;
-  if (v === 'all' || v === 'none') CAL.ch = v; else pickCh(v);
-  renderCalendar(); $('#calCh')?.focus();
-});
 
 /* ---------- sign in ---------- */
 const authMsg = e => {
@@ -2710,7 +2740,7 @@ async function onAuth(u) {
     $('#userName').textContent = u.displayName || (u.email || '').split('@')[0];
     try { const m = await FB.api.meta(); if (m.profiles && m.profiles.length) { ST.profiles = m.profiles; ST.prof = m.prof || m.profiles[0].id; saveST(false); syncStudioForm(); } } catch {}
     renderUsage(); syncAiToggle(); renderPlans(); route();
-    loadSaved();
+    loadSaved(); loadChannels(); // the header's channel picker needs the channels on every page
     const intent = LS.get('intent', null); LS.del('intent');
     if (intent && intent !== 'free' && S.mode === 'server' && S.me && S.me.plan === 'free' && !S.me.unlimited) checkout(intent, BILL_IV);
     if (S.mode === 'direct' && isAdmin() && (!cfg.key || !cfg.gkey)) toast('Add the shared YouTube and Gemini keys under Account');

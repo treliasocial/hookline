@@ -123,7 +123,43 @@ function packCh(p) {
   return by.length > 1 && by[1].connectedAt && p.at < by[1].connectedAt ? by[0].id : null;
 }
 // The channel picked on Home, shared with Saved.
-const pickCh = id => { HI.ch = id; LS.set('homeCh', id); SV.ch = CAL.ch = null; renderSavedCount(); };
+const learnedNiche = id => id ? ((HI.data[id] || LS.get('hi:' + id, null) || {}).profile || {}).niche || '' : '';
+// The one channel picker, in the header. Every page works on the picked channel.
+function pickCh(id) {
+  const was = (curCh() || {}).id; HI.ch = id; LS.set('homeCh', id); SV.none = false;
+  // A Studio niche that came from the last channel follows the switch; one the person typed stays.
+  if (was !== id && learnedNiche(id) && (!ST.niche || ST.niche === learnedNiche(was))) { ST.niche = learnedNiche(id); syncStudioForm(); }
+  renderChPick(); renderSavedCount();
+  const v = (location.hash.replace('#', '') || 'home').split(/[/?]/)[0];
+  if (v === 'home') renderHome(); else if (v === 'saved') renderSaved(); else if (v === 'calendar') renderCalendar();
+  else if (v === 'channels' && CH.open && CH.open !== id) { CH.open = id; renderChannels(); }
+}
+function renderChPick() {
+  const w = $('#chWrap'), chs = homeChannels(), c = curCh(); if (!w) return;
+  w.hidden = chs.length < 2; if (w.hidden) return;
+  $('#chBtn').setAttribute('aria-label', `Channel: ${c.title}. Switch channel`);
+  $('#chBtn').innerHTML = `${avatar(c, 32)}<b>${esc(c.title)}</b><span class="cv">${ic('chev')}</span>`;
+}
+function toggleChMenu(open) {
+  const m = $('#chMenu'), b = $('#chBtn'); if (!m) return;
+  const show = open == null ? m.hidden : open, cur = curCh();
+  if (show) m.innerHTML = `<div class="um-sec first"><span class="lbl">Channel</span>${homeChannels().map(c => `<button type="button" role="menuitemradio" class="acc" aria-checked="${c.id === cur.id}" data-pick="${esc(c.id)}">${avatar(c, 36)}<span class="t"><b>${esc(c.title)}</b><span>${esc(subsTxt(c))}</span></span>${c.id === cur.id ? ic('check') : ''}</button>`).join('')}</div>
+    <div class="um-sec"><a role="menuitem" class="acc" href="#channels" data-chall>${ic('user')}<span class="t"><b>Manage channels</b></span></a></div>`;
+  m.hidden = !show; b.setAttribute('aria-expanded', String(show));
+  if (show) setTimeout(() => (m.querySelector('[aria-checked=true]') || m.querySelector('button'))?.focus(), 0);
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#chBtn')) { toggleChMenu(); return; }
+  const p = e.target.closest('[data-pick]');
+  if (p) { pickCh(p.dataset.pick); toggleChMenu(false); $('#chBtn').focus(); return; }
+  if (e.target.closest('[data-chall]')) CH.open = null;
+  if (!e.target.closest('#chMenu') || e.target.closest('[data-chall]')) toggleChMenu(false);
+});
+document.addEventListener('keydown', e => {
+  const m = $('#chMenu'); if (!m || m.hidden) return;
+  if (e.key === 'Escape') { toggleChMenu(false); $('#chBtn').focus(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const l = [...m.querySelectorAll('.acc')], i = l.indexOf(document.activeElement); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); e.preventDefault(); }
+});
 const curCh = () => { const chs = homeChannels(); return chs.find(c => c.id === HI.ch) || chs[0] || null; };
 function comingHTML(ch, chs) {
   // Only this channel's packs. Packs not tied to a channel show only when one channel is linked.
@@ -143,12 +179,10 @@ function renderHomeChannel(o, chs) {
   const need = hasFeat('learn4') ? 4 : hasFeat('learn3') ? 3 : 0, stale = d && (d.profile?.v || 0) < need;
   if (!busy && !err && (!d || stale || d.daily?.day !== today || Date.now() - (d.profile?.at || 0) > 20 * 36e5) && !HI.fetched?.[ch.id]) { (HI.fetched = HI.fetched || {})[ch.id] = 1; loadInsights(ch.id); }
   if (!CH.ov[ch.id]) loadOv(ch.id);
-  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div>
-    ${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="hiCh">${chs.map(c => `<option value="${esc(c.id)}"${c.id === ch.id ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select></label>` : ''}</div>`;
+  const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div></div>`;
   const usage = S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'Usage (admin, no limits)' : esc(planInfo().name) + ' plan usage'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>` : '';
   o.innerHTML = `${strip}<div class="home-grid"><div class="stack">${todayHTML(ch, d, busy, err)}${pulseHTML(ch)}${breakoutsHTML(ch, d)}</div>
     <div class="stack">${learnedHTML(ch, d, busy)}${comingHTML(ch, chs)}${usage}</div></div>`;
-  const sel = $('#hiCh'); if (sel) sel.addEventListener('change', () => { pickCh(sel.value); renderHome(); });
 }
 
 /* ---------- acting on an idea ---------- */

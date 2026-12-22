@@ -25,7 +25,7 @@ async function loadChannels(force) {
   if (S.mode !== 'server') return;
   if (CH.list && !force) return;
   try {
-    const r = await api('/api/youtube/channels'); CH.list = r.channels; renderSavedCount(); CH.max = r.max; CH.configured = r.configured; CH.err = '';
+    const r = await api('/api/youtube/channels'); CH.list = r.channels; renderChPick(); renderSavedCount(); CH.max = r.max; CH.configured = r.configured; CH.err = '';
     (r.removed || []).forEach(c => toast(`${c.title} was removed from this account: it's linked to a different HookLine account.`));
   }
   catch (e) { CH.err = e.message; CH.list = CH.list || []; }
@@ -40,7 +40,7 @@ function channelReturn(raw) {
   else {
     const id = p.get('ch'); CH.err = ''; CH.open = id; CH.list = null; delete CH.ov[id]; toast(p.get('yt') === 'reconnected' ? 'Channel reconnected' : 'Channel linked');
     // Start learning the channel right away, and make it the one Home shows.
-    if (id) { HI.ch = id; LS.set('homeCh', id); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
+    if (id) { HI.ch = id; LS.set('homeCh', id); renderChPick(); delete HI.data[id]; LS.del('hi:' + id); if (HI.fetched) delete HI.fetched[id]; if (hasFeat('insights')) loadInsights(id, { refresh: true }); }
   }
 }
 
@@ -150,7 +150,7 @@ async function linkChannel(btn, reconnect) {
 async function unlinkChannel(id) {
   const c = chById(id); if (!c) return;
   if (!confirm(`Unlink ${c.title}? HookLine loses access to it right away and deletes what it stored about it. Videos on YouTube stay as they are.`)) return;
-  try { await api('/api/youtube/channels/' + encodeURIComponent(id), undefined, 'DELETE'); CH.list = CH.list.filter(x => x.id !== id); delete CH.ov[id]; CH.open = null; toast('Unlinked'); renderChannels(); }
+  try { await api('/api/youtube/channels/' + encodeURIComponent(id), undefined, 'DELETE'); CH.list = CH.list.filter(x => x.id !== id); renderChPick(); renderSavedCount(); delete CH.ov[id]; CH.open = null; toast('Unlinked'); renderChannels(); }
   catch (e) { toast(e.message); }
 }
 
@@ -159,7 +159,7 @@ const nextHour = () => { const d = new Date(Date.now() + 2 * 36e5); d.setMinutes
 function uploadSheet({ channelId, pack } = {}) {
   const L = (CH.list || []).filter(c => c.status !== 'reauth');
   if (!L.length) { go('channels'); toast('Link a YouTube channel first'); return; }
-  const ch = chById(channelId) || L[0];
+  const own = pack && packCh(pack), ch = L.find(c => c.id === (channelId || own || (curCh() || {}).id)) || L[0];
   const at = pack && pack.postAt && pack.postAt > Date.now() + 15 * 6e4 ? pack.postAt : nextHour();
   const tagsOut = pack ? (pack.hashtags || []).filter(h => !String(pack.description || '').toLowerCase().includes(String(h).toLowerCase())) : [];
   const desc = pack ? [pack.description, tagsOut.join(' ')].filter(Boolean).join('\n\n') : '';
@@ -420,7 +420,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act, d = t.dataset;
   if (a === 'ch-link') linkChannel(t, d.re);
-  else if (a === 'ch-open') { CH.open = d.id; renderChannels(); window.scrollTo(0, 0); }
+  else if (a === 'ch-open') { CH.open = d.id; pickCh(d.id); renderChannels(); window.scrollTo(0, 0); }
   else if (a === 'ch-back') { CH.open = null; renderChannels(); }
   else if (a === 'ch-refresh') renderChannel(d.id, true);
   else if (a === 'ch-unlink') unlinkChannel(d.id);

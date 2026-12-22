@@ -12,8 +12,8 @@ async function loadCalendarData() {
     await Promise.all(todo.map(c => api('/api/youtube/channels/' + encodeURIComponent(c.id)).then(ov => { CH.ov[c.id] = ov; }).catch(() => {})));
   }
 }
-// One channel at a time, the one picked on Home. CAL.ch 'all' or 'none' overrides it for this visit.
-const calCh = () => homeChannels().length > 1 ? CAL.ch || curCh().id : 'all';
+// One channel at a time, the one picked in the header.
+const calCh = () => homeChannels().length > 1 ? curCh().id : 'all';
 const calIn = (items, k) => k === 'all' ? items : items.filter(it => (it.ch || 'none') === k);
 function calItems() {
   const now = Date.now(), out = [], byVid = new Map();
@@ -45,7 +45,7 @@ async function renderCalendar() {
     await loadCalendarData(); CAL.loading = false; CAL.loaded = true;
   }
   const every = calItems(), chs = homeChannels();
-  if (CAL.ch === 'none' && !calIn(every, 'none').length) CAL.ch = null;
+  const un = chs.length > 1 ? calIn(every, 'none').length : 0;
   const chk = calCh(), items = CAL.ITEMS = calIn(every, chk), m = CAL.m, today = new Date();
   const first = new Date(m), start = new Date(first); start.setDate(1 - (first.getDay() + 6) % 7);
   const last = new Date(m.getFullYear(), m.getMonth() + 1, 0), end = new Date(last); end.setDate(last.getDate() + (7 - (last.getDay() + 6) % 7 - 1));
@@ -64,9 +64,9 @@ async function renderCalendar() {
   o.innerHTML = (bad.length ? `<div class="test-note leak">${ic('info')}<p><b>${bad.length} planned pack${bad.length === 1 ? '' : 's'} picked up tags and hashtags from “${esc(ST.seed.title)}”</b>, a video from a different niche. HookLine can redo them from each pack's own niche.</p><button class="btn sm pri" data-act="leak-fix"${CAL.fixing ? ' disabled' : ''}>${CAL.fixing ? '<span class="spin"></span>Fixing…' : 'Fix them'}</button></div>` : '') + `<div class="cal-bar">
       <div class="cal-nav"><button class="ib" data-act="cal-prev" aria-label="Previous month">${ic('back')}</button><h3>${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</h3><button class="ib" data-act="cal-next" aria-label="Next month">${ic('chev')}</button>
         <button class="btn sm ghost" data-act="cal-today">Today</button></div>
-      <div class="row">${chs.length > 1 ? `<label class="hc-pick"><span class="sr">Channel</span><select id="calCh">${[...chs.map(c => [c.id, c.title]), ...(calIn(every, 'none').length ? [['none', 'No channel yet']] : []), ['all', 'All channels']].map(([v, l]) => `<option value="${esc(v)}"${v === chk ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}<button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div></div>
+      <div class="row"><button class="btn pri" data-act="cal-plan">${ic('studio')}Plan with AI</button></div></div>
     <div class="cal-key"><span class="ck is-plan">Planned <b class="num">${counts.plan}</b></span><span class="ck is-sched">Scheduled on YouTube <b class="num">${counts.sched}</b></span><span class="ck is-live">Published <b class="num">${counts.live}</b></span>
-      ${nolinked ? '<a class="note" href="#channels">Link a YouTube channel to see its uploads here</a>' : ''}</div>
+      ${un ? `<a class="note" href="#saved" data-act="cal-none">${un} planned pack${un === 1 ? ' has' : 's have'} no channel yet</a>` : ''}${nolinked ? '<a class="note" href="#channels">Link a YouTube channel to see its uploads here</a>' : ''}</div>
     <div class="panel cal-panel"><div class="cal-grid" role="grid" aria-label="${esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' }))}">
       ${DAYS.map(d => `<div class="cal-h" role="columnheader">${d}</div>`).join('')}${cells.join('')}</div>
       <div class="agenda">${agendaDays.length ? agendaDays.map(g => `<div class="ag-day"><h4>${esc(fmtDay(g.d))}</h4>${g.list.join('')}</div>`).join('') : '<p class="note">Nothing planned this month yet. Press Plan with AI to fill your upload days.</p>'}</div></div>`;
@@ -187,6 +187,7 @@ document.addEventListener('click', e => {
   if (a === 'cal-prev' || a === 'cal-next') { CAL.m.setMonth(CAL.m.getMonth() + (a === 'cal-next' ? 1 : -1)); renderCalendar(); }
   else if (a === 'cal-today') { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); CAL.m = d; renderCalendar(); }
   else if (a === 'cal-open') { closeSheet(); openCalItem(+t.dataset.i); }
+  else if (a === 'cal-none') SV.none = true;
   else if (a === 'leak-fix') fixLeaked();
   else if (a === 'cal-day') dayList(t.dataset.d);
   else if (a === 'cal-plan') planSheet();
@@ -194,9 +195,3 @@ document.addEventListener('click', e => {
   else if (a === 'pl-day') { t.classList.toggle('on'); t.setAttribute('aria-pressed', String(t.classList.contains('on'))); planPreview(); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'planForm') { e.preventDefault(); writePlan(); } });
-document.addEventListener('change', e => {
-  if (e.target.id !== 'calCh') return; // picking a channel here picks it on Home and Saved too
-  const v = e.target.value;
-  if (v === 'all' || v === 'none') CAL.ch = v; else pickCh(v);
-  renderCalendar(); $('#calCh')?.focus();
-});

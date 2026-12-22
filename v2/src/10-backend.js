@@ -135,7 +135,7 @@ async function aiPacks(ctxs, past, angle, channel) {
   return HLE.readPacks(text);
 }
 async function aiIdeas(ctxs, idea, past) {
-  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'ideas', ctxs: ctxs.map(slimCtx), idea, past }); refreshMe(); return r; }
+  if (S.mode === 'server') { const r = await api('/api/ai', { kind: 'ideas', ctxs: ctxs.map(slimCtx), idea, past, channel: homeChannels().length > 1 ? curCh().id : undefined }); refreshMe(); return r; }
   return HLE.readIdeas(await directJSON(HLE.ideasPrompt(ctxs, { idea, past }), HLE.IDEAS_SCHEMA, [], idea ? 0.6 : 1.0));
 }
 async function aiScript(p) {

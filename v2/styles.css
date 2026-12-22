@@ -224,7 +224,17 @@ label.check{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:
 .user:hover,.user[aria-expanded="true"]{background:rgba(255,255,255,.1)}
 .user:focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* Account menu */
+.cluster{position:relative;z-index:2}
 .umenu-wrap{position:relative}
+.chbtn .ch-av.ph{background:#dfe5ff;color:#2438a8}
+.chbtn{display:flex;align-items:center;gap:8px;min-height:44px;max-width:220px;padding:4px 10px 4px 5px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font:inherit;font-size:13px;cursor:pointer}
+.chbtn:hover{background:rgba(255,255,255,.14)}
+.chbtn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.chbtn .ch-av,#chMenu .ch-av{flex:none;border-radius:50%}
+.chbtn .cv{display:flex;transform:rotate(90deg);opacity:.75}
+#chMenu .um-sec.first{border-top:0;margin-top:0;padding-top:0}
+#chMenu a.acc{text-decoration:none}
+@media (max-width:900px){.chbtn b{display:none}.chbtn{padding-right:6px;gap:4px}}
 .umenu{position:absolute;right:0;top:calc(100% + 8px);z-index:60;width:320px;max-width:calc(100vw - 24px);padding:8px;border-radius:18px;background:#f6f7fe;color:var(--ink);box-shadow:0 18px 48px rgba(10,16,60,.35);border:1px solid rgba(255,255,255,.6)}
 .um-me{display:flex;gap:12px;align-items:center;padding:10px 10px 12px}
 .um-me .t,.acc .t{min-width:0;flex:1}
