@@ -290,6 +290,19 @@ const YouTube = require('../src/youtube');
     await store.set('globalml/niche_old-test', { key: 'niche_old-test', s: { old1: { t: 'x', sh: 1, d: 30, sub: 1, v: 1, a: 1, tg: 0, at: Date.now() - 40 * 864e5 } } });
     await Global.absorb({ store, now: Date.now() }, { q: 'old test', videos: [1, 2, 3].map(i => ({ id: 'pub' + i, title: 'Video ' + i, views: 10, subs: 5, ageH: 30, dur: 30, isShort: true, tags: [], cat: '1' })) });
     const od = await store.get('globalml/niche_old-test'); assert.ok(!od.s.old1 && od.s.pub1); ok('niche samples older than 30 days are dropped');
+    // Only posted and scheduled videos feed the learning: never unlisted, private or old unposted ones.
+    { const mk = (id, status, title) => ({ id, snippet: { channelId: G.channel, title, description: '', publishedAt: new Date(Date.now() - 5 * 864e5).toISOString(), categoryId: '20', tags: ['fortnite', 'ninja'], thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mq.jpg' } } }, status, statistics: { viewCount: '99999', likeCount: '1', commentCount: '1' }, contentDetails: { duration: 'PT45S' } });
+      G.extra = [mk('unl0vvvvvvv', { privacyStatus: 'unlisted', uploadStatus: 'processed' }, 'Fortnite ninja stream unlisted'), mk('prv0vvvvvvv', { privacyStatus: 'private', uploadStatus: 'processed' }, 'Old Fortnite broadcast')];
+      await store.set('chprofiles/alice_' + G.channel, { dirty: true }, { merge: true });
+      const rx = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.equal(rx.status, 200, rx.text);
+      assert.equal(rx.json.profile.studied, 24); assert.ok(!rx.json.profile.pillars.some(p => (p.terms || []).includes('fortnite')), JSON.stringify(rx.json.profile.pillars.map(p => p.terms)));
+      const lx = await store.get('chvids/alice_' + G.channel); assert.ok(!lx.v.unl0vvvvvvv && !lx.v.prv0vvvvvvv);
+      G.extra = []; ok('unlisted, private and unposted videos never feed the learning'); }
+    { const w = await Learn.writeIdeas({ store, env: ENV, fetch: fakeFetch }, { uid: 'alice', plan: 'free' }, { pillars: [], niche: '', channel: { title: 'Tiny Shows' } }); assert.equal(w.ideas.length, 0); assert.ok(/Tiny Shows has no public or scheduled videos/.test(w.note)); ok('a channel with nothing posted gets no borrowed ideas, just a note'); }
+    { const u0 = { uid: 'alice', plan: 'free', tz: 'UTC' }, dl = { store, env: ENV, fetch: fakeFetch };
+      assert.equal((await Learn.learnedFor(dl, u0, { niche: 'stickman' })).channel.id, G.channel); assert.equal(await Learn.learnedFor(dl, u0, { niche: 'fortnite pasta cooking' }), null); ok('Studio only applies a channel\'s learning on a clear niche match'); }
+    { G.nochannel = true; const rm = await call('GET', '/api/youtube/channels/' + G.channel + '?fresh=1', { token: 'tokA' }); G.nochannel = false;
+      assert.equal(rm.status, 409); assert.equal(rm.json.error, 'reauth'); ok('if YouTube returns a different channel, HookLine asks to reconnect instead of showing it'); }
     const at1 = (await store.get('chprofiles/alice_' + G.channel)).at; await new Promise(res => setTimeout(res, 5));
     await store.set('chprofiles/alice_' + G.channel, { dirty: true }, { merge: true });
     r = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); assert.ok(r.json.profile.at > at1 && !r.json.profile.dirty); ok('a finished upload makes the next visit relearn');
@@ -309,7 +322,7 @@ const YouTube = require('../src/youtube');
   r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
-  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2', 'learn3']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
   { const cn = (await call('GET', '/api/connections', { token: 'tokA' })).json; assert.equal(cn.tools.length, require('../src/mcp').TOOLS.length); assert.ok(cn.tools.some(t => t.name === 'upload_video')); ok('AI connections lists every tool the server has'); }
   // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
   { const rev0 = G.revoked.length;

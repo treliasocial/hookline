@@ -25,7 +25,8 @@ async function gather(deps, user, ch) {
   let units = 0;
   const get = async (path, p) => { units += 1; return callJSON(deps, user.uid, ch, qs(YT + path, p)); };
   const cj = await get('channels', { part: 'snippet,brandingSettings,status,statistics,contentDetails', mine: 'true' });
-  const item = (cj.items || []).find(x => x.id === ch.id) || (cj.items || [])[0];
+  const item = (cj.items || []).find(x => x.id === ch.id);
+  if (!item) throw new ApiError(409, 'reauth', `YouTube didn't return ${ch.title || 'this channel'} for its sign-in. Reconnect it so HookLine reads the right channel.`);
   if (!item) throw new ApiError(404, 'notfound', 'YouTube didn\'t return this channel.');
   const uploadsId = item.contentDetails && item.contentDetails.relatedPlaylists && item.contentDetails.relatedPlaylists.uploads;
   // Every playlist (up to 100) and every video in each one (up to 250 per playlist). Reading only the first

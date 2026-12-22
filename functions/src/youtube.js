@@ -228,8 +228,10 @@ async function overview(deps, user, id, { fresh } = {}) {
   const hit = await store.get(ckey);
   if (hit && !fresh && now - hit.at < CACHE_TTL && ch.status !== 'reauth') return { ...hit.data, cached: true };
   const cj = await callJSON(deps, user.uid, ch, qs(YT + 'channels', { part: 'snippet,statistics,contentDetails', mine: 'true' }));
-  const item = (cj.items || []).find(x => x.id === ch.id) || (cj.items || [])[0];
-  const cur = item ? snap(item) : ch;
+  // Only ever this channel: never fall back to another channel the sign-in can see.
+  const item = (cj.items || []).find(x => x.id === ch.id);
+  if (!item) throw new ApiError(409, 'reauth', `YouTube didn't return ${ch.title || 'this channel'} for its sign-in. Reconnect it so HookLine reads the right channel.`);
+  const cur = snap(item);
   await store.set(chPath(user.uid, ch.id), { ...cur, id: ch.id, statsAt: now }, { merge: true });
   let videos = [];
   if (cur.uploads) {

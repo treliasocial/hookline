@@ -119,7 +119,7 @@ function buildPack(c, base, { mode, at = Date.now(), slot = null, warn = '', id 
     endScreen: base.endScreen || '', shortsCuts: c.fmt === 'long' ? (base.shortsCuts || []) : [], chan: c.chan,
     times: c.slots.map(s => ({ label: `${DAYS[s.d]} ${blk(s.b, true)}`, next: fmtWhen(nextSlot(s.d, s.b)), avg: s.avg, n: s.n })),
     slot, postAt: slot ? slot.at : null, status: 'idea', n: c.n, warn, tz: TZ,
-    learned: base.learned || null, forecast: base.forecast || null, nicheLearning: base.nicheLearning || null
+    learned: base.learned || null, forecast: base.forecast || null, nicheLearning: base.nicheLearning || null, ch: (base.learned && base.learned.channelId) || null
   };
   p.prompt = HLE.buildPrompt(p, c);
   const nk = 'names:' + c.niche.toLowerCase() + '|' + c.fmt, names = LS.get(nk, []);
@@ -144,7 +144,7 @@ async function generate() {
   if (!niche) { toast('Add a niche first'); $('#stNiche').focus(); return; }
   const btn = $('#stGo'); btn.disabled = true; ST.savedView = false;
   ST.fromIdeas = !!(ST.angle && ST.fromIdeas);
-  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle; ST.angle = ST.ideaTitle = null; // set by a Home or Studio idea
+  const angle = ST.angle || undefined, ideaTitle = ST.ideaTitle, forCh = ST.forCh || undefined; ST.angle = ST.ideaTitle = ST.forCh = null; // set by a Home or Studio idea
   $$('[data-act=regen]').forEach(b => b.disabled = true);
   try {
     out.innerHTML = `<p class="status"><span class="spin"></span>Reading the “${esc(niche)}” niche…</p>`;
@@ -157,7 +157,7 @@ async function generate() {
     if (aiReady() && $('#stAi').checked) {
       out.innerHTML = `<p class="status"><span class="spin"></span>${esc(aiName())} is writing your pack…</p>`;
       const past = ctxs.flatMap(c => LS.get('names:' + c.niche.toLowerCase() + '|' + c.fmt, [])).slice(0, 15);
-      try { ai = await aiPacks(ctxs, past, angle); mode = 'ai'; }
+      try { ai = await aiPacks(ctxs, past, angle, forCh); mode = 'ai'; }
       catch (e) { if (e.status === 402) { out.innerHTML = ''; return; } warn += (warn ? ' ' : '') + `${aiName()} couldn't write this one (${e.message}), so the template engine was used.`; }
     }
     const at = Date.now(), prevView = ST.view, prevLen = ST.packs.length;

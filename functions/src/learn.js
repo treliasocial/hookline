@@ -46,7 +46,8 @@ async function gather(deps, user, ch) {
   const { callJSON, qs, vidOut, snap, YT, YTA, day } = YT_(), now = deps.now || Date.now();
   const cj = await callJSON(deps, user.uid, ch, qs(YT + 'channels', { part: 'snippet,statistics,contentDetails', mine: 'true' }));
   const item = (cj.items || []).find(x => x.id === ch.id) || (cj.items || [])[0];
-  const info = item ? snap(item) : ch;
+  if (!item) throw new ApiError(409, 'reauth', `YouTube didn't return ${ch.title || 'this channel'} for its sign-in. Reconnect it so HookLine reads the right channel.`);
+  const info = { ...snap(item), about: String((item.snippet || {}).description || '').slice(0, 800) };
   let videos = [];
   if (info.uploads) {
     const pl = await callJSON(deps, user.uid, ch, qs(YT + 'playlistItems', { part: 'contentDetails', playlistId: info.uploads, maxResults: 50 }));
@@ -151,6 +152,8 @@ async function track(deps, user, ch, { videos, live, adj, model, stats, now, rec
   const path = `chvids/${user.uid}_${String(ch.id).replace(/[^\w-]/g, '')}`, led = (await deps.store.get(path)) || {}, L = led.v || {};
   const liveIds = new Set(live.map(v => v.id));
   for (const v of videos) {
+    const isSched = !!v.publishAt && Date.parse(v.publishAt) > now;
+    if (!(v.privacy === 'public' && v.publishedAt) && !isSched) { delete L[v.id]; continue; } // unlisted, private, unposted: not tracked
     const e = L[v.id] || (L[v.id] = { snaps: [] }); e.t = String(v.title || '').slice(0, 100); e.s = !!v.isShort; e.r = now;
     e.p = Date.parse(v.publishedAt || v.publishAt || '') || null;
     if (v.privacy === 'public' && v.publishedAt) {
@@ -184,11 +187,11 @@ async function track(deps, user, ch, { videos, live, adj, model, stats, now, rec
 async function learn(deps, user, ch, { unattended } = {}) {
   const now = deps.now || Date.now(), tz = user.tz || 'UTC';
   const { info, videos, stats } = await gather(deps, user, ch);
-  // Topics are learned from every video the channel has made public or scheduled, so new and small channels
-  // get a niche and pillars right away. Performance (views, what drives them, best times) only uses public
-  // videos older than 2 days, so brand-new uploads don't skew it.
-  const topics = videos.filter(v => v.privacy === 'public' || v.privacy === 'unlisted' || (v.publishAt && Date.parse(v.publishAt) > now - 864e5));
-  const topicSet = topics.length ? topics : videos;
+  // Learning only uses what the channel has posted (public) or scheduled to post. Unlisted, private and old
+  // unposted videos are left out: they aren't the channel's content anymore, or never were. Performance (views,
+  // what drives them, best times) only uses public videos older than 2 days, so brand-new uploads don't skew it.
+  const sched = v => !!v.publishAt && Date.parse(v.publishAt) > now;
+  const topicSet = videos.filter(v => (v.privacy === 'public' && v.publishedAt) || sched(v));
   const live = videos.filter(v => v.privacy === 'public' && v.publishedAt && now - Date.parse(v.publishedAt) > 2 * 864e5);
   const medBy = { short: median(live.filter(v => v.isShort).map(v => v.views)) || 1, long: median(live.filter(v => !v.isShort).map(v => v.views)) || 1 };
   const mult = v => v.views / (v.isShort ? medBy.short : medBy.long);
@@ -208,6 +211,13 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
       niche = String(r.value.niche || niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
       focus = String(r.value.focus || '').replace(/[<>]/g, '').slice(0, 200);
     } catch (e) { /* keep the word-based names */ }
+  } else if (info.about || info.title) {
+    // Nothing posted or scheduled yet: no pillars of its own. The niche comes from the channel's own title and
+    // description, so ideas can start from the niche without borrowing anything from another channel.
+    try {
+      const r = await geminiJSON(deps, { prompt: `A new YouTube channel has no public or scheduled videos yet. From its name and description only, name its niche as a YouTube search phrase (2-4 lowercase words), or return an empty string if they don't say what it's about.\nName: ${JSON.stringify(info.title)}\nDescription: ${JSON.stringify(info.about || '')}`, temp: 0.2, tier: 'lite', schema: { type: 'OBJECT', required: ['niche'], properties: { niche: { type: 'STRING' } } } });
+      niche = String(r.value.niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    } catch (e) { niche = ''; }
   }
   const pills = P.clusters.map((c, i) => {
     const all = topicSet.filter((_, k) => P.assign[k] === i), vs = live.filter(v => clusterOf.get(v.id) === i), ret = vs.map(v => stats[v.id] && stats[v.id].retention).filter(Boolean);
@@ -251,7 +261,7 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
   const cats = {}; topicSet.forEach(v => { if (v.categoryId) cats[v.categoryId] = (cats[v.categoryId] || 0) + 1; });
   const history = [...((old && old.history) || []).filter(h => h.d !== today), { d: today, subs: info.subs, views: info.views, videos: info.videos }].slice(-28);
   const profile = {
-    at: now, tz, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length, studied: topicSet.length,
+    v: 3, empty: !topicSet.length, at: now, tz, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length, studied: topicSet.length,
     span: live.length ? { from: new Date(Math.min(...live.map(v => Date.parse(v.publishedAt)))).toISOString(), to: new Date(Math.max(...live.map(v => Date.parse(v.publishedAt)))).toISOString() } : null,
     niche: niche || '', focus, pillars: pills,
     drivers: Model.effects(model), fit: model ? model.fit : null, confidence: live.length >= 30 ? 'high' : live.length >= 12 ? 'medium' : 'low',
@@ -269,7 +279,8 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
 async function profileFor(deps, user, chId, { refresh } = {}) {
   const { getCh } = YT_(), ch = await getCh(deps.store, user.uid, chId), now = deps.now || Date.now();
   const cur = await deps.store.get(pkey(user.uid, ch.id));
-  if (cur && cur.pillars && !cur.dirty && (now - cur.at < (refresh ? MANUAL_GAP : PROFILE_TTL))) return { profile: cur, ch };
+  // Profiles from before v3 learned from unlisted and unposted videos too, so they're relearned once.
+  if (cur && cur.pillars && cur.v === 3 && !cur.dirty && (now - cur.at < (refresh ? MANUAL_GAP : PROFILE_TTL))) return { profile: cur, ch };
   return { profile: await learn(deps, user, ch), ch };
 }
 
@@ -365,13 +376,15 @@ async function learnedFor(deps, user, { channelId, niche } = {}) {
     const words = x => new Set(HLE.tok(String(x || '')).filter(w => !HLE.STOP.has(w) && w.length > 2));
     const q = words(niche); if (!q.size) return null;
     const chans = await deps.store.list(`users/${user.uid}/youtube`, { limit: 20 });
-    let best = null, bs = 0;
+    let best = null, bs = 0, second = 0;
     for (const c of chans) {
-      const p = await deps.store.get(pkey(user.uid, c.id)); if (!p || !p.pillars) continue;
+      const p = await deps.store.get(pkey(user.uid, c.id)); if (!p || !p.pillars || p.v !== 3 || p.empty) continue;
       const pw = new Set([...words(p.niche), ...words(p.focus), ...p.pillars.flatMap(x => [...words(x.name), ...(x.terms || [])])]);
-      const sc = [...q].filter(w => pw.has(w)).length / q.size; if (sc > bs) { bs = sc; best = { p, id: c.id }; }
+      const sc = [...q].filter(w => pw.has(w)).length / q.size;
+      if (sc > bs) { second = bs; bs = sc; best = { p, id: c.id }; } else if (sc > second) second = sc;
     }
-    if (!best || bs < 0.34) return null;
+    // Only a clear match: most of the niche's words, and clearly ahead of any other linked channel.
+    if (!best || bs < 0.5 || bs - second < 0.25) return null;
     if (best.p.dirty || (deps.now || Date.now()) - best.p.at > 3 * PROFILE_TTL) { try { return (await profileFor(deps, user, best.id)).profile; } catch (e) { /* use the stored one */ } }
     return best.p;
   } catch (e) { return null; }
@@ -387,7 +400,7 @@ async function relearnAll(deps, { limit = 500 } = {}) {
       const u = o.uid && await deps.store.get('users/' + o.uid);
       if (!u || u.role === 'blocked') { out.skipped++; continue; }
       const cur = await deps.store.get(pkey(o.uid, o.id));
-      if (cur && cur.pillars && !cur.dirty && now - cur.at < 12 * 36e5) { out.skipped++; continue; }
+      if (cur && cur.pillars && cur.v === 3 && !cur.dirty && now - cur.at < 12 * 36e5) { out.skipped++; continue; }
       const { getCh } = YT_(), ch = await getCh(deps.store, o.uid, o.id);
       if (ch.status === 'reauth') { out.skipped++; continue; }
       await learn(deps, { ...u, uid: o.uid }, ch, { unattended: true }); out.learned++;
@@ -404,6 +417,7 @@ const IDEA_SCHEMA = { type: 'OBJECT', required: ['focus', 'ideas'], properties: 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const blk = b => { const h = x => ((x % 12) || 12) + (x % 24 < 12 ? ' AM' : ' PM'); return h(b * 3) + ' to ' + h(b * 3 + 3); };
 async function writeIdeas(deps, user, profile, { past = [] } = {}) {
+  if (!profile.pillars.length && !profile.niche) return { focus: '', ideas: [], note: `${profile.channel.title} has no public or scheduled videos yet, and its description doesn't say what it's about, so HookLine has nothing of its own to learn from. Post or schedule a video, or add a channel description, and ideas start the next morning.` };
   let research = null, pool = new Map();
   if (profile.niche) {
     try { const { scan } = await scanNiche(deps, user, { q: profile.niche, days: 30, free: true }); research = HLE.research(HLE.scanContext(scan, profile.formats.short.n >= profile.formats.long.n ? 'short' : 'long', { niche: profile.niche }));
@@ -452,7 +466,8 @@ ${HLE.VOICE}`;
   return { focus, ideas, niche: profile.niche, trending: !!research, model: r.model };
 }
 // Profile + today's ideas. The first set each day is included with every plan; "New ideas" uses one AI brief.
-async function insights(deps, user, chId, { refresh, more } = {}) {
+async function insights(deps, user, chId, { refresh, more: more0 } = {}) {
+  let more = more0;
   const before = refresh ? await deps.store.get(pkey(user.uid, String(chId).replace(/[^\w-]/g, ''))) : null;
   const { profile, ch } = await profileFor(deps, user, chId, { refresh });
   const now = deps.now || Date.now(), today = HLPlans.dayKey(new Date(now), user.tz).slice(1), k = dkey(user.uid, ch.id);
@@ -460,7 +475,7 @@ async function insights(deps, user, chId, { refresh, more } = {}) {
   // After a relearn that changed what the channel is about, today's ideas are rewritten to match (no charge).
   const shifted = refresh && before && profile.at !== before.at && (profile.niche !== before.niche || profile.pillars.map(p => p.name).join('|') !== before.pillars.map(p => p.name).join('|'));
   if (!daily || daily.day !== today || more || shifted || (daily.ideas || []).length === 0) {
-    if (more) await charge(deps.store, user, 'insights', 1, { now });
+    if (more && (profile.pillars.length || profile.niche)) await charge(deps.store, user, 'insights', 1, { now }); else more = false;
     const past = [...((daily && daily.ideas) || []).map(x => x.title), ...((daily && daily.past) || [])].filter(Boolean).slice(0, 15);
     try { daily = { day: today, at: now, ...(await writeIdeas(deps, user, profile, { past })), past }; await deps.store.set(k, daily); }
     catch (e) { if (more) await refund(deps.store, user, 'insights', 1, now); if (!daily || more) daily = { day: today, at: now, ideas: [], focus: '', error: e.message }; }
@@ -468,4 +483,4 @@ async function insights(deps, user, chId, { refresh, more } = {}) {
   return { profile, daily, playbook: playbook(profile) };
 }
 
-module.exports = { insights, learn, pillars, drivers, median, playbook, mixPlan, learnedFor, relearnAll, profileFor, ageAdjusted, pkey };
+module.exports = { insights, learn, pillars, drivers, median, playbook, mixPlan, learnedFor, relearnAll, profileFor, ageAdjusted, pkey, writeIdeas };
