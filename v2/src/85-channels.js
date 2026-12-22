@@ -25,7 +25,7 @@ async function loadChannels(force) {
   if (S.mode !== 'server') return;
   if (CH.list && !force) return;
   try {
-    const r = await api('/api/youtube/channels'); CH.list = r.channels; CH.max = r.max; CH.configured = r.configured; CH.err = '';
+    const r = await api('/api/youtube/channels'); CH.list = r.channels; renderSavedCount(); CH.max = r.max; CH.configured = r.configured; CH.err = '';
     (r.removed || []).forEach(c => toast(`${c.title} was removed from this account: it's linked to a different HookLine account.`));
   }
   catch (e) { CH.err = e.message; CH.list = CH.list || []; }

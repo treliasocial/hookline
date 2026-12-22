@@ -208,6 +208,7 @@ const HANDLERS = {
         onNiche: g.onNiche, nicheNote: g.nicheNote, hookPlan: g.hookPlan, thumbs: g.thumbs, endScreen: g.endScreen, shortsCuts: c.fmt === 'long' ? g.shortsCuts : [],
         times: best, slot: first ? { when: fmtLocal(first.at, tz), label: `${HLE.DAYS[first.d]} ${HLE.blk(first.b, true)}`, avg: first.avg, n: first.n, source: first.mine ? 'channel' : 'niche' } : null,
         postAt: first ? first.at : null, status: 'idea', source: 'connector', forecast: g.forecast || null, learned: g.learned || null, nicheLearning: g.nicheLearning || null };
+      p.ch = (g.learned && g.learned.channelId) || null; // the channel it was written for
       p.prompt = HLE.buildPrompt(p, c);
       if (a.save !== false) await deps.store.set(`userdata/${user.uid}/packs/${p.id}`, p);
       out.push(packFull(p));

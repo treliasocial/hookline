@@ -627,6 +627,8 @@ table.mini th{color:var(--faint);font-weight:700;border-top:0;font-size:11.5px}
 .thumbbox img{width:100%;border-radius:12px;display:block;margin-bottom:10px}
 
 /* ---------- saved: simple list ---------- */
+.sv-move{width:auto;max-width:180px}
+#savedList .lrow .acts{align-items:center}
 .saved-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .saved-bar input{flex:1 1 260px;max-width:420px;min-height:40px}
 .slist{border-radius:20px;background:var(--card);border:1px solid var(--card-edge);box-shadow:var(--card-shadow),inset 0 1px 0 rgba(255,255,255,.6);padding:4px 16px}
@@ -900,3 +902,5 @@ input[type=file]{padding:9px 10px;font-size:16px}
 label .cnt.over{color:var(--bad);font-weight:700}
 fieldset.pl-pick{border:0;margin:0;padding:0;display:grid;gap:6px}
 fieldset.pl-pick legend{padding:0;margin-bottom:6px}
+
+@media (max-width:760px){#savedList .lrow .acts{flex-wrap:wrap}#savedList .lrow .acts .sv-move{flex:1 0 100%;width:100%;max-width:none}}
