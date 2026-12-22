@@ -91,7 +91,7 @@ function exportCsv() {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'svCh') { // picking a channel here picks it on Home too
-    if (t.value === 'all' || t.value === 'none') SV.ch = t.value; else { SV.ch = null; HI.ch = t.value; LS.set('homeCh', HI.ch); }
+    if (t.value === 'all' || t.value === 'none') SV.ch = t.value; else pickCh(t.value);
     renderSavedCount(); renderSaved(); $('#svCh')?.focus();
   } else if (t.classList.contains('sv-move') && t.value) {
     const c = homeChannels().find(x => x.id === t.value);

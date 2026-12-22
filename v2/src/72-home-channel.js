@@ -123,6 +123,7 @@ function packCh(p) {
   return by.length > 1 && by[1].connectedAt && p.at < by[1].connectedAt ? by[0].id : null;
 }
 // The channel picked on Home, shared with Saved.
+const pickCh = id => { HI.ch = id; LS.set('homeCh', id); SV.ch = CAL.ch = null; renderSavedCount(); };
 const curCh = () => { const chs = homeChannels(); return chs.find(c => c.id === HI.ch) || chs[0] || null; };
 function comingHTML(ch, chs) {
   // Only this channel's packs. Packs not tied to a channel show only when one channel is linked.
@@ -147,7 +148,7 @@ function renderHomeChannel(o, chs) {
   const usage = S.me ? `<div class="panel"><div class="panel-h"><span>${S.me.unlimited ? 'Usage (admin, no limits)' : esc(planInfo().name) + ' plan usage'}</span>${S.me.unlimited ? '' : '<a href="#plans">Plans</a>'}</div><div class="meters">${Object.keys(HLP.METERS).map(k => meterHTML(k)).join('')}</div></div>` : '';
   o.innerHTML = `${strip}<div class="home-grid"><div class="stack">${todayHTML(ch, d, busy, err)}${pulseHTML(ch)}${breakoutsHTML(ch, d)}</div>
     <div class="stack">${learnedHTML(ch, d, busy)}${comingHTML(ch, chs)}${usage}</div></div>`;
-  const sel = $('#hiCh'); if (sel) sel.addEventListener('change', () => { HI.ch = sel.value; LS.set('homeCh', HI.ch); SV.ch = null; renderSavedCount(); renderHome(); });
+  const sel = $('#hiCh'); if (sel) sel.addEventListener('change', () => { pickCh(sel.value); renderHome(); });
 }
 
 /* ---------- acting on an idea ---------- */
