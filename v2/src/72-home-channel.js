@@ -128,7 +128,7 @@ function renderHomeChannel(o, chs) {
   const d = HI.data[ch.id], busy = HI.busy[ch.id], err = HI.err[ch.id];
   const today = (S.me && S.me.day ? S.me.day : HLP.dayKey(new Date(), TZ)).replace(/^d/, '');
   // A profile cached from before the server learned only from posted and scheduled videos is fetched again.
-  const stale = d && hasFeat('learn3') && d.profile?.v !== 3;
+  const need = hasFeat('learn4') ? 4 : hasFeat('learn3') ? 3 : 0, stale = d && (d.profile?.v || 0) < need;
   if (!busy && !err && (!d || stale || d.daily?.day !== today || Date.now() - (d.profile?.at || 0) > 20 * 36e5) && !HI.fetched?.[ch.id]) { (HI.fetched = HI.fetched || {})[ch.id] = 1; loadInsights(ch.id); }
   if (!CH.ov[ch.id]) loadOv(ch.id);
   const strip = `<div class="hc-strip">${avatar(ch, 40)}<div class="t"><b>${esc(ch.title)}</b><span>${esc(subsTxt(ch))}${d ? `, learned from ${d.profile.studied || d.profile.n} videos` : ''}</span></div>

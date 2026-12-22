@@ -298,6 +298,19 @@ const YouTube = require('../src/youtube');
       assert.equal(rx.json.profile.studied, 24); assert.ok(!rx.json.profile.pillars.some(p => (p.terms || []).includes('fortnite')), JSON.stringify(rx.json.profile.pillars.map(p => p.terms)));
       const lx = await store.get('chvids/alice_' + G.channel); assert.ok(!lx.v.unl0vvvvvvv && !lx.v.prv0vvvvvvv);
       G.extra = []; ok('unlisted, private and unposted videos never feed the learning'); }
+    { const one = Learn.pillars([{ title: 'Tiny Bear Bakes a Cake', tags: ['animation', 'short film'] }]); assert.ok(one.clusters[0].terms.length >= 2, JSON.stringify(one)); ok('a channel with one video still gets pillar words from that video'); }
+    { const cur = await store.get('chprofiles/alice_' + G.channel);
+      await store.set('chprofiles/alice_' + G.channel, { ...cur, v: 3, dirty: true, pillars: [{ name: 'Fortnite Gaming', terms: ['fortnite', 'ninja'], n: 3 }] }); G.prompts.length = 0;
+      await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' });
+      const np = G.prompts.find(x => /was clustered by the words/.test(x)); assert.ok(np && !np.includes('Fortnite Gaming') && /Never add a genre/.test(np) && /youtubeCategories/.test(np)); ok('pillar names never reuse names from a profile learned the old way, and stay on the real videos and categories');
+      const c2 = await store.get('chprofiles/alice_' + G.channel);
+      await store.set('chprofiles/alice_' + G.channel, { ...c2, dirty: true, pillars: c2.pillars.map((x, i) => i === 0 ? { ...x, name: 'Robot Wars Old' } : x) }); G.prompts.length = 0;
+      await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' });
+      assert.ok(G.prompts.find(x => /was clustered by the words/.test(x)).includes('"lastName":"Robot Wars Old"')); ok('names from a profile learned the same way are kept for the same topic'); }
+    { const dk = 'chdaily/alice_' + G.channel, d0 = await store.get(dk); const u0 = JSON.stringify(await store.get('usage/alice'));
+      await store.set(dk, { ...d0, basis: 'old|gaming short films|Fortnite Gaming', at: 1 });
+      const rb = await call('GET', '/api/youtube/channels/' + G.channel + '/insights', { token: 'tokA' }); const d1 = await store.get(dk);
+      assert.ok(d1.at > 1 && d1.basis !== 'old|gaming short films|Fortnite Gaming' && rb.json.daily.ideas.length === 3); assert.equal(JSON.stringify(await store.get('usage/alice')), u0); ok('today\'s ideas are rewritten for free when the profile they were written for changed'); }
     { const w = await Learn.writeIdeas({ store, env: ENV, fetch: fakeFetch }, { uid: 'alice', plan: 'free' }, { pillars: [], niche: '', channel: { title: 'Tiny Shows' } }); assert.equal(w.ideas.length, 0); assert.ok(/Tiny Shows has no public or scheduled videos/.test(w.note)); ok('a channel with nothing posted gets no borrowed ideas, just a note'); }
     { const u0 = { uid: 'alice', plan: 'free', tz: 'UTC' }, dl = { store, env: ENV, fetch: fakeFetch };
       assert.equal((await Learn.learnedFor(dl, u0, { niche: 'stickman' })).channel.id, G.channel); assert.equal(await Learn.learnedFor(dl, u0, { niche: 'fortnite pasta cooking' }), null); ok('Studio only applies a channel\'s learning on a clear niche match'); }
@@ -322,7 +335,7 @@ const YouTube = require('../src/youtube');
   r = await call('POST', '/api/ai', { token: 'tokA', body: { kind: 'script', pack: { niche: 'stickman animation', fmt: 'short', style: 'talking', make: 'film', idea: { name: 'n', logline: 'l', hook: 'h', beats: ['0-2s · hook'] }, titles: ['t'] } } });
   assert.equal(r.status, 200, r.text); assert.ok(r.json.script.sections.length === 2 && r.json.script.shots.length && r.json.script.sections[0].say);
   assert.equal((await call('GET', '/api/me', { token: 'tokA' })).json.used.packs, packsB + 1); ok('scripts: words to read, what to show and a shot list, one AI pack');
-  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2', 'learn3']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
+  assert.deepEqual((await call('GET', '/api/health')).json.features, ['insights', 'ideas', 'script', 'audit', 'audit2', 'audit3', 'learn2', 'learn3', 'learn4']); assert.equal((await call('GET', '/api/me', { token: 'tokA' })).headers.get('cache-control'), 'no-store'); ok('server lists its features; API answers are never cached');
   { const cn = (await call('GET', '/api/connections', { token: 'tokA' })).json; assert.equal(cn.tools.length, require('../src/mcp').TOOLS.length); assert.ok(cn.tools.some(t => t.name === 'upload_video')); ok('AI connections lists every tool the server has'); }
   // One channel, one HookLine account: a second account can't link (or keep) a channel someone else linked first.
   { const rev0 = G.revoked.length;

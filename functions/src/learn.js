@@ -29,6 +29,7 @@ const PROFILE_TTL = 20 * 36e5, MANUAL_GAP = 2 * 6e4; // Relearn re-reads the cha
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // Weighted median: each value counts as much as its weight (recent videos weigh more).
 const wmedian = (vals, ws) => { if (!vals.length) return 0; const z = vals.map((v, i) => [v, ws[i] || 1]).sort((a, b) => a[0] - b[0]), half = z.reduce((a, x) => a + x[1], 0) / 2; let acc = 0; for (const [v, w] of z) { acc += w; if (acc >= half) return v; } return z[z.length - 1][0]; };
+const PROFILE_V = 4; // v4: names come only from posted/scheduled videos, their categories and the channel description
 const HALF_LIFE = 60; // days: a video from 2 months ago counts half as much as one from today
 const r1 = x => Math.round(x * 10) / 10;
 const pkey = (uid, ch) => `chprofiles/${uid}_${String(ch).replace(/[^\w-]/g, '')}`;
@@ -70,7 +71,11 @@ function pillars(vids) {
   const docs = vids.map(v => { const words = HLE.tok(v.title + ' ' + (v.tags || []).slice(0, 15).join(' ')).filter(w => !HLE.STOP.has(w) && !/^\d+$/.test(w) && w.length > 2); return words; });
   const df = new Map(); docs.forEach(d => new Set(d).forEach(w => df.set(w, (df.get(w) || 0) + 1)));
   const vocab = [...df.entries()].filter(([, n]) => n >= 2 && n < docs.length * 0.9).map(([w]) => w);
-  if (vids.length < 6 || vocab.length < 4) return { assign: vids.map(() => 0), clusters: [{ terms: vocab.slice(0, 4) }] };
+  if (vids.length < 6 || vocab.length < 4) {
+    // Too few videos to cluster: one pillar, described by the words its videos actually use most.
+    const all = [...df.entries()].sort((a, b) => b[1] - a[1]).map(([w]) => w);
+    return { assign: vids.map(() => 0), clusters: [{ terms: (vocab.length >= 2 ? vocab : all).slice(0, 5) }] };
+  }
   const ix = new Map(vocab.map((w, i) => [w, i])), N = docs.length;
   const vecs = docs.map(d => {
     const v = new Float64Array(vocab.length), tf = new Map(); d.forEach(w => ix.has(w) && tf.set(w, (tf.get(w) || 0) + 1));
@@ -203,9 +208,17 @@ async function learn(deps, user, ch, { unattended } = {}) {
   let names = P.clusters.map(c => c.terms.slice(0, 2).join(' ') || 'Main topic'), niche = P.clusters[0] && P.clusters[0].terms.slice(0, 2).join(' '), focus = '';
   if (topicSet.length) {
     try {
-      const prompt = `A YouTube channel called "${info.title}" was clustered by the words in its video titles and tags. Name each cluster as a content pillar (2-4 plain words a viewer would recognise), name the channel's niche as a YouTube search phrase (2-4 lowercase words), and describe its content focus in one short sentence.
-Clusters: ${JSON.stringify(P.clusters.map((c, i) => ({ cluster: i, topWords: c.terms, exampleTitles: topicSet.filter((_, k) => P.assign[k] === i).sort((a, b) => b.views - a.views).slice(0, 5).map(v => v.title) })))}${old && (old.pillars || []).length ? `
-Pillar names from the last time this channel was studied: ${JSON.stringify(old.pillars.map(x => x.name))}. When a cluster is the same topic as one of these, reuse that name exactly so the creator can follow it over time.` : ''}`;
+      const catName = id => (HLE.CATS && HLE.CATS[id]) || '';
+      // Last time's names are offered only from a profile learned the same way (v4+), and only for a cluster that
+      // shares words with that pillar, so names stay stable without dragging in topics from old or hidden videos.
+      const prev = old && old.v >= PROFILE_V ? (old.pillars || []) : [];
+      const clusters = P.clusters.map((c, i) => { const vs = topicSet.filter((_, k) => P.assign[k] === i).sort((a, b) => b.views - a.views);
+        const hint = prev.find(p => (p.terms || []).filter(t => c.terms.includes(t)).length >= 2);
+        return { cluster: i, topWords: c.terms, exampleTitles: vs.slice(0, 5).map(v => v.title), tags: [...new Set(vs.flatMap(v => (v.tags || []).slice(0, 8)))].slice(0, 12), youtubeCategories: [...new Set(vs.map(v => catName(v.categoryId)).filter(Boolean))], ...(hint ? { lastName: hint.name } : {}) }; });
+      const prompt = `A YouTube channel called "${info.title}" was clustered by the words in its posted and scheduled videos. Name each cluster as a content pillar (2-4 plain words a viewer would recognise), name the channel's niche as a YouTube search phrase (2-4 lowercase words), and describe its focus in one sentence.
+Base every name only on these videos (titles, tags, YouTube categories) and the channel description. Never add a genre, game or topic that they don't show (for example, don't call an animation channel "gaming" unless its videos are about games). If a cluster has a lastName and is still that topic, reuse lastName exactly.
+Channel description: ${JSON.stringify(info.about || '')}
+Clusters: ${JSON.stringify(clusters)}`;
       const r = await geminiJSON(deps, { prompt, temp: 0.2, tier: 'lite', schema: { type: 'OBJECT', required: ['niche', 'focus', 'pillars'], properties: { niche: { type: 'STRING' }, focus: { type: 'STRING' }, pillars: { type: 'ARRAY', items: { type: 'STRING' } } } } });
       names = P.clusters.map((c, i) => String((r.value.pillars || [])[i] || names[i]).replace(/[<>]/g, '').slice(0, 40));
       niche = String(r.value.niche || niche || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -237,7 +250,7 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
   // what was trending around the time it went out. The daily job only reads a scan someone already made.
   let hot = [];
   if (niche) { try { const { scan } = await scanNiche(deps, user, { q: niche, days: 30, free: true, cachedOnly: !!unattended }); hot = trendWords(scan, niche, topicSet); } catch (e) { hot = []; } }
-  const trends = [...((old && old.trends) || []).filter(t => t.d !== today), ...(hot.length ? [{ d: today, kw: hot }] : [])].slice(-28);
+  const trends = [...((old && old.niche === niche && old.trends) || []).filter(t => t.d !== today), ...(hot.length ? [{ d: today, kw: hot }] : [])].slice(-28);
   const kwAt = t => { let b = null, bd = Infinity; for (const x of trends) { const dd = Math.abs(Date.parse(x.d) - t); if (dd < bd) { bd = dd; b = x; } } return b && bd <= 10 * 864e5 ? b.kw : trends.length ? trends[trends.length - 1].kw : []; };
   const pIdx = v => { const ci = clusterOf.get(v.id); if (ci == null) return -1; return pills.findIndex(p => p.terms === P.clusters[ci].terms); };
   const rec = v => { const at = Date.parse(v.publishedAt || v.publishAt || '') || null, kw = new Set(at ? kwAt(at) : []); return { title: v.title, tags: v.tags || [], at, isShort: v.isShort, dur: v.dur, pillar: pIdx(v), trend: [...Model.words(v.title), ...Model.words((v.tags || []).join(' '))].some(w => kw.has(w)) }; };
@@ -261,7 +274,7 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
   const cats = {}; topicSet.forEach(v => { if (v.categoryId) cats[v.categoryId] = (cats[v.categoryId] || 0) + 1; });
   const history = [...((old && old.history) || []).filter(h => h.d !== today), { d: today, subs: info.subs, views: info.views, videos: info.videos }].slice(-28);
   const profile = {
-    v: 3, empty: !topicSet.length, at: now, tz, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length, studied: topicSet.length,
+    v: PROFILE_V, empty: !topicSet.length, about: (info.about || '').slice(0, 300), titles: topicSet.slice(0, 10).map(v => String(v.title).slice(0, 100)), at: now, tz, channel: { id: ch.id, title: info.title, subs: info.subs, views: info.views, videos: info.videos }, n: live.length, studied: topicSet.length,
     span: live.length ? { from: new Date(Math.min(...live.map(v => Date.parse(v.publishedAt)))).toISOString(), to: new Date(Math.max(...live.map(v => Date.parse(v.publishedAt)))).toISOString() } : null,
     niche: niche || '', focus, pillars: pills,
     drivers: Model.effects(model), fit: model ? model.fit : null, confidence: live.length >= 30 ? 'high' : live.length >= 12 ? 'medium' : 'low',
@@ -279,8 +292,8 @@ Pillar names from the last time this channel was studied: ${JSON.stringify(old.p
 async function profileFor(deps, user, chId, { refresh } = {}) {
   const { getCh } = YT_(), ch = await getCh(deps.store, user.uid, chId), now = deps.now || Date.now();
   const cur = await deps.store.get(pkey(user.uid, ch.id));
-  // Profiles from before v3 learned from unlisted and unposted videos too, so they're relearned once.
-  if (cur && cur.pillars && cur.v === 3 && !cur.dirty && (now - cur.at < (refresh ? MANUAL_GAP : PROFILE_TTL))) return { profile: cur, ch };
+  // Older profiles learned from unlisted and unposted videos, or reused names from them, so they're relearned once.
+  if (cur && cur.pillars && cur.v === PROFILE_V && !cur.dirty && (now - cur.at < (refresh ? MANUAL_GAP : PROFILE_TTL))) return { profile: cur, ch };
   return { profile: await learn(deps, user, ch), ch };
 }
 
@@ -378,7 +391,7 @@ async function learnedFor(deps, user, { channelId, niche } = {}) {
     const chans = await deps.store.list(`users/${user.uid}/youtube`, { limit: 20 });
     let best = null, bs = 0, second = 0;
     for (const c of chans) {
-      const p = await deps.store.get(pkey(user.uid, c.id)); if (!p || !p.pillars || p.v !== 3 || p.empty) continue;
+      const p = await deps.store.get(pkey(user.uid, c.id)); if (!p || !p.pillars || p.v !== PROFILE_V || p.empty) continue;
       const pw = new Set([...words(p.niche), ...words(p.focus), ...p.pillars.flatMap(x => [...words(x.name), ...(x.terms || [])])]);
       const sc = [...q].filter(w => pw.has(w)).length / q.size;
       if (sc > bs) { second = bs; bs = sc; best = { p, id: c.id }; } else if (sc > second) second = sc;
@@ -400,7 +413,7 @@ async function relearnAll(deps, { limit = 500 } = {}) {
       const u = o.uid && await deps.store.get('users/' + o.uid);
       if (!u || u.role === 'blocked') { out.skipped++; continue; }
       const cur = await deps.store.get(pkey(o.uid, o.id));
-      if (cur && cur.pillars && cur.v === 3 && !cur.dirty && now - cur.at < 12 * 36e5) { out.skipped++; continue; }
+      if (cur && cur.pillars && cur.v === PROFILE_V && !cur.dirty && now - cur.at < 12 * 36e5) { out.skipped++; continue; }
       const { getCh } = YT_(), ch = await getCh(deps.store, o.uid, o.id);
       if (ch.status === 'reauth') { out.skipped++; continue; }
       await learn(deps, { ...u, uid: o.uid }, ch, { unattended: true }); out.learned++;
@@ -427,7 +440,8 @@ async function writeIdeas(deps, user, profile, { past = [] } = {}) {
   }
   const ch = profile.channel, now = deps.now || Date.now();
   const summary = {
-    channel: ch.title, niche: profile.niche, focus: profile.focus, videosStudied: profile.n,
+    channel: ch.title, niche: profile.niche, focus: profile.focus, videosStudied: profile.n, youtubeCategory: (HLE.CATS && HLE.CATS[profile.cat]) || '',
+    channelDescription: profile.about || '', postedAndScheduledTitles: profile.titles || [],
     pillars: profile.pillars.map(p => ({ name: p.name, shareOfUploads: p.share + '%', typicalViewsVsChannel: p.mult + 'x', retention: p.retention, bestTitles: p.top })),
     whatDrivesViews: profile.drivers.map(d => `${d.label}: ${d.effect > 0 ? '+' : ''}${d.effect}% views (${d.on} videos)`),
     bestWindows: profile.bestBy ? { shorts: profile.bestBy.short.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`), longform: profile.bestBy.long.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`) } : profile.best.map(b => `${DAYS[b.d]} ${blk(b.b)}: ${b.mult}x typical`),
@@ -445,7 +459,8 @@ ${JSON.stringify(research)}
 
 Return:
 - focus: one or two short sentences telling the creator the single most useful thing to do today, based on the rhythm, best windows and what's working (for example: post a Short tonight because the last upload was 5 days ago and evenings do 2x).
-- ideas: exactly 3 ORIGINAL video ideas that fit the channel's pillars (one channel, one topic) and ride something working in the niche now. Prefer the formats and pillars that perform best for this channel, but make one idea a fresh angle the channel hasn't tried. Follow the mix in the rules above: most ideas from the pillars that are doing best now, one new angle.
+- ideas: exactly 3 ORIGINAL video ideas that fit the channel's pillars (one channel, one topic) and ride something working in the niche now. Prefer the formats and pillars that perform best for this channel, but make one idea a fresh angle the channel hasn't tried. Stay inside what this channel actually makes (its posted and scheduled titles, YouTube category and description). Never move it into another genre, game or topic it doesn't make, even if that is trending.
+Follow the mix in the rules above: most ideas from the pillars that are doing best now, one new angle.
 Fresh and trending: at least 2 of the 3 ideas must ride something breaking out or rising fast in this niche right now (breakouts and trendingNow in the research). For those, set rides to that video's exact title from the research, and in why say what about it is working (its views, speed or age). Take the trend's format, topic or hook, never its characters, channel name or title, and keep the idea inside this channel's pillars and cast. Leave rides empty only for an idea that rides nothing.${past.length ? `
 Do NOT repeat or lightly reword the ideas from the last few days: ${JSON.stringify(past.slice(0, 15))}` : ''}
 Each: title under ${pb ? pb.titleMax : 70} characters in the style that works for this channel; format "short" or "long"; pillar (one of the pillar names, or "New angle"); why: one sentence naming the specific evidence (a pillar's performance, a driver, or a breakout in the niche); hook: the first line or first 2 seconds.
@@ -468,16 +483,18 @@ ${HLE.VOICE}`;
 // Profile + today's ideas. The first set each day is included with every plan; "New ideas" uses one AI brief.
 async function insights(deps, user, chId, { refresh, more: more0 } = {}) {
   let more = more0;
-  const before = refresh ? await deps.store.get(pkey(user.uid, String(chId).replace(/[^\w-]/g, ''))) : null;
   const { profile, ch } = await profileFor(deps, user, chId, { refresh });
   const now = deps.now || Date.now(), today = HLPlans.dayKey(new Date(now), user.tz).slice(1), k = dkey(user.uid, ch.id);
   let daily = await deps.store.get(k);
   // After a relearn that changed what the channel is about, today's ideas are rewritten to match (no charge).
-  const shifted = refresh && before && profile.at !== before.at && (profile.niche !== before.niche || profile.pillars.map(p => p.name).join('|') !== before.pillars.map(p => p.name).join('|'));
+  // Ideas are rewritten (no charge) whenever the profile they were written for changed: a relearn that moved
+  // the niche or pillars, or a profile learned the new way.
+  const basis = `${profile.v}|${profile.niche}|${profile.pillars.map(p => p.name).join('|')}`;
+  const shifted = !!daily && daily.basis !== basis;
   if (!daily || daily.day !== today || more || shifted || (daily.ideas || []).length === 0) {
     if (more && (profile.pillars.length || profile.niche)) await charge(deps.store, user, 'insights', 1, { now }); else more = false;
     const past = [...((daily && daily.ideas) || []).map(x => x.title), ...((daily && daily.past) || [])].filter(Boolean).slice(0, 15);
-    try { daily = { day: today, at: now, ...(await writeIdeas(deps, user, profile, { past })), past }; await deps.store.set(k, daily); }
+    try { daily = { day: today, at: now, ...(await writeIdeas(deps, user, profile, { past: shifted ? [] : past })), past: shifted ? [] : past, basis }; await deps.store.set(k, daily); }
     catch (e) { if (more) await refund(deps.store, user, 'insights', 1, now); if (!daily || more) daily = { day: today, at: now, ideas: [], focus: '', error: e.message }; }
   }
   return { profile, daily, playbook: playbook(profile) };
